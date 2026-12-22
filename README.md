@@ -21,6 +21,8 @@ npm start
 
 ## Put it online
 
+For an Ubuntu or Debian server, follow the steps in [deploy/README.md](deploy/README.md). For anything else:
+
 Use one server that keeps a permanent disk, with HTTPS in front. Set `NODE_ENV=production`, `SITE_URL`, a random `APP_SECRET` of 32 or more characters, `DATA_DIR` on the permanent disk, and `TRUST_PROXY` to the number of proxies in front. Back up `DATA_DIR` and keep `APP_SECRET` somewhere safe. Run a single copy of the app, because the database is one file and login limits are held in memory.
 
 ## First steps in admin (`/admin`)
@@ -42,6 +44,8 @@ Use one server that keeps a permanent disk, with HTTPS in front. Set `NODE_ENV=p
 | --- | --- |
 | `src/public.js`, `src/account.js`, `src/admin.js` | Pages for visitors, customers and admins |
 | `src/ai.js`, `src/tickets.js`, `src/mail.js` | AI providers, ticket flow, email in and out |
+| `src/rates.js` | Competitor rate tracking |
+| `deploy/` | Server install, updates and backups |
 | `src/defaults.js`, `content/articles/` | Starting text, plans, settings and guides |
 | `src/auth.js`, `src/security.js` | Logins, roles, encryption |
 | `public/` | Styles, scripts, fonts, icons and app files |

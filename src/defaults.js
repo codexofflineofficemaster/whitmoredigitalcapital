@@ -12,7 +12,7 @@ export const SETTINGS = {
   anthropic_model: 'claude-opus-5-6', openai_model: 'gpt-6.2-sol', deepseek_model: 'deepseek-v4-pro',
   anthropic_on: '0', openai_on: '0', deepseek_on: '0',
   job_support_provider: 'anthropic', job_support_mode: 'manual', job_sales_provider: 'anthropic', job_sales_mode: 'manual',
-  job_marketing_provider: 'anthropic', job_marketing_mode: 'manual', ai_notes: '',
+  job_marketing_provider: 'anthropic', job_marketing_mode: 'manual', job_research_provider: 'anthropic', rates_weekly: '0', ai_notes: '',
 };
 export const PROVIDERS = { anthropic: 'Anthropic', openai: 'OpenAI', deepseek: 'DeepSeek' };
 export const JOBS = { support: 'Support chat, email and tickets', sales: 'Sales questions', marketing: 'Marketing articles' };

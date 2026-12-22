@@ -1,0 +1,7 @@
+# Caddy gets and renews the HTTPS certificate by itself.
+__DOMAIN__ {
+	reverse_proxy 127.0.0.1:3000
+}
+www.__DOMAIN__ {
+	redir https://__DOMAIN__{uri} permanent
+}

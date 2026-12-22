@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 try { process.loadEnvFile('.env'); } catch { /* no .env file: use the real environment */ }
 export const PROD = process.env.NODE_ENV === 'production';
+export const HOST = process.env.HOST || '0.0.0.0';
 export const PORT = Number(process.env.PORT || 3000);
 export const SITE_URL = (process.env.SITE_URL || `http://localhost:${PORT}`).replace(/\/$/, '');
 export const DATA_DIR = path.resolve(process.env.DATA_DIR || './data');

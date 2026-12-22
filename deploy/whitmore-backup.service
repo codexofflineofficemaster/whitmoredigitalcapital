@@ -1,0 +1,14 @@
+[Unit]
+Description=Back up the Whitmore database
+
+[Service]
+Type=oneshot
+User=whitmore
+Group=whitmore
+UMask=0077
+ExecStart=/opt/whitmore/node/bin/node --disable-warning=ExperimentalWarning /opt/whitmore/app/scripts/backup.js /var/lib/whitmore/whitmore.db /var/backups/whitmore
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/whitmore /var/backups/whitmore

@@ -1,0 +1,29 @@
+[Unit]
+Description=Whitmore Digital Capital website
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=whitmore
+Group=whitmore
+WorkingDirectory=/opt/whitmore/app
+EnvironmentFile=/etc/whitmore/env
+ExecStart=/opt/whitmore/node/bin/node --disable-warning=ExperimentalWarning src/server.js
+Restart=always
+RestartSec=3
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+ReadWritePaths=/var/lib/whitmore
+
+[Install]
+WantedBy=multi-user.target

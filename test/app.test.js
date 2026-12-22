@@ -89,7 +89,7 @@ test('password reset works once and ends old sessions', async () => {
 });
 test('admin roles are enforced', async () => {
   const boss = await newAdmin('boss@example.com', 'super'), helper = await newAdmin('helper@example.com', 'admin', ['tickets']);
-  for (const p of ['tickets', 'customers', 'plans', 'pages', 'articles', 'contacts', 'email', 'ai', 'settings', 'team', 'activity']) {
+  for (const p of ['tickets', 'customers', 'plans', 'rates', 'pages', 'articles', 'contacts', 'email', 'ai', 'settings', 'team', 'activity']) {
     assert.equal((await boss(`/admin/${p}`)).status, 200, p);
     assert.equal((await helper(`/admin/${p}`)).status, p === 'tickets' ? 200 : 403, p);
   }
@@ -145,4 +145,31 @@ test('chat keeps each visitor separate', async () => {
   const cookie = r.headers.getSetCookie()[0].split(';')[0];
   assert.equal((await (await fetch(`${base}/chat`, { headers: { cookie } })).json()).messages.length, 1);
   assert.equal((await (await fetch(`${base}/chat`)).json()).messages.length, 0);
+});
+test('competitor checks refuse private addresses and keep the last good result', async () => {
+  const { isPublic, fetchPage, checkRates, toText } = await import('../src/rates.js');
+  for (const ip of ['127.0.0.1', '10.1.2.3', '172.20.0.1', '192.168.1.1', '169.254.169.254', '100.64.0.1', '0.0.0.0', '::1', '::ffff:127.0.0.1']) assert.equal(isPublic(ip), false, ip);
+  assert.equal(isPublic('8.8.8.8'), true);
+  for (const u of ['http://example.com', 'https://127.0.0.1/', 'https://[::1]/', 'https://localhost/', 'https://2130706433/', 'https://example.com:8443/', 'file:///etc/passwd']) await assert.rejects(fetchPage(u), undefined, u);
+  assert.equal(toText('<script>x</script><p>Rate&nbsp;5%</p>'), 'Rate 5%');
+  const real = globalThis.fetch; let asked;
+  globalThis.fetch = async (_u, o) => { asked = JSON.parse(o.body); return new Response(JSON.stringify({ choices: [{ message: { content: '{"rates":"- Loans from 9%","advice":"Keep the fee."}' } }] })); };
+  try {
+    setSetting('deepseek_on', '1'); setSetting('deepseek_key', 'k'); setSetting('job_research_provider', 'deepseek');
+    const id = Number(run("INSERT INTO competitors(name,url) VALUES('Rival','https://rival.example/rates')").lastInsertRowid), get = () => one('SELECT * FROM competitors WHERE id=?', id);
+    assert.equal(await checkRates(get(), async () => `<p>Loans from 9%. ${'word '.repeat(80)}</p>`), true);
+    assert.match(asked.messages[1].content, /Loans from 9%/); assert.equal(get().rates, '- Loans from 9%');
+    assert.equal(await checkRates(get(), async () => { throw new Error('down'); }), false);
+    assert.equal(get().rates, '- Loans from 9%'); assert.equal(get().error, 'down');
+  } finally { globalThis.fetch = real; }
+});
+test('backups open and hold the data', async () => {
+  const { execFileSync } = await import('node:child_process'); const { DatabaseSync } = await import('node:sqlite');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wdc-b-'));
+  fs.writeFileSync(path.join(dir, 'keep-me.db'), 'other');
+  for (let i = 0; i < 16; i++) fs.writeFileSync(path.join(dir, `whitmore-2020-01-${String(i + 1).padStart(2, '0')}T00-00-00-000Z.db`), '');
+  execFileSync(process.execPath, ['--disable-warning=ExperimentalWarning', 'scripts/backup.js', path.join(process.env.DATA_DIR, 'whitmore.db'), dir]);
+  const files = fs.readdirSync(dir).filter((f) => f.startsWith('whitmore-')).sort();
+  assert.equal(files.length, 14); assert.ok(fs.existsSync(path.join(dir, 'keep-me.db')));
+  assert.ok(new DatabaseSync(path.join(dir, files.at(-1))).prepare('SELECT count(*) n FROM plans').get().n >= 8);
 });

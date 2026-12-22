@@ -10,12 +10,13 @@ import { checkClaims } from './claims.js';
 import { sendTemplate, link, testSmtp, design } from './mail.js';
 import { complete, draftArticle } from './ai.js';
 import { history, sendReply, addMessage, answer, ref } from './tickets.js';
+import { checkRates } from './rates.js';
 import { thread, badPw, PW } from './account.js';
 import { isEmail } from './public.js';
 
 export const admin = Router();
 const bare = (req, title, body, msg) => page(req, { title, index: false, chat: false, cls: 'admin', body: h`${hero(title)}<section class="wrap band narrow">${msg}${body}</section>` });
-const MENU = [['/admin', 'Overview', null], ['/admin/tickets', 'Tickets', 'tickets'], ['/admin/customers', 'Customers', 'customers'], ['/admin/plans', 'Plans and loans', 'plans'], ['/admin/pages', 'Pages', 'content'], ['/admin/articles', 'Articles', 'content'], ['/admin/contacts', 'Contacts', 'contacts'], ['/admin/email', 'Email', 'email'], ['/admin/ai', 'AI', 'ai'], ['/admin/settings', 'Settings', 'settings'], ['/admin/team', 'Team', 'super'], ['/admin/activity', 'Activity', 'audit']];
+const MENU = [['/admin', 'Overview', null], ['/admin/tickets', 'Tickets', 'tickets'], ['/admin/customers', 'Customers', 'customers'], ['/admin/plans', 'Plans and loans', 'plans'], ['/admin/rates', 'Competitors', 'plans'], ['/admin/pages', 'Pages', 'content'], ['/admin/articles', 'Articles', 'content'], ['/admin/contacts', 'Contacts', 'contacts'], ['/admin/email', 'Email', 'email'], ['/admin/ai', 'AI', 'ai'], ['/admin/settings', 'Settings', 'settings'], ['/admin/team', 'Team', 'super'], ['/admin/activity', 'Activity', 'audit']];
 const show = (req, title, body, msg) => {
   const said = msg || (req.query.ok ? note('good', 'Saved.') : '');
   return page(req, { title, index: false, chat: false, cls: 'admin', body: h`<div class="desk"><nav aria-label="Admin">${MENU.filter(([, , p]) => !p || req.admin.can(p)).map(([u, t]) => h`<a href="${u}" ${raw((u === '/admin' ? req.path === '/' : (req.baseUrl + req.path).startsWith(u)) ? 'aria-current="page"' : '')}>${t}</a>`)}<form method="post" action="/admin/logout"><button class="linkish">Log out</button></form></nav><section><h1>${title}</h1>${said}${body}</section></div>` });
@@ -168,6 +169,23 @@ admin.post('/plans', need('plans'), (req, res) => {
   else run('INSERT INTO plans(kind,slug,name,data,pos,visible) VALUES(?,?,?,?,?,?)', loan ? 'loan' : 'invest', `${b.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now()}`, b.name.trim(), JSON.stringify(data), n('pos') || 0, b.visible === '0' ? 0 : 1);
   audit(req.admin, old ? 'Changed plan' : 'Added plan', `${b.name}: ${old ? `${old.data} to ` : ''}${JSON.stringify(data)}`);
   res.redirect('/admin/plans?ok=1');
+});
+
+// ---- Competitor rates
+const ratesPage = (req, msg) => show(req, 'Competitors', h`<p>AI reads each public page you list and reports the rates it shows. It advises on your fees and loan rates only. A plan's return comes from its own results.</p>
+${all('SELECT * FROM competitors ORDER BY name').map((c) => h`<section class="rival"><h2>${c.name}</h2><p><a href="${c.url}" rel="noreferrer">${c.url}</a>${c.checked && h`<br><small>Read ${when(c.checked)}</small>`}</p>${c.error && note('bad', `Last check failed. ${c.error}`)}${c.rates && h`<h3>Rates on the page</h3>${md(c.rates)}<h3>What AI suggests</h3>${md(c.advice)}`}<form method="post" class="row"><input type="hidden" name="id" value="${c.id}"><button class="btn small" name="do" value="check">Check now</button><button class="btn small plain" name="do" value="remove">Remove</button></form></section>`)}
+<h2>Add a competitor</h2><form method="post" class="form">${field('Company', 'name', { attrs: 'maxlength="80"' })}${field('Page that shows its rates', 'url', { type: 'url', attrs: 'placeholder="https://" maxlength="500"' })}<button class="btn" name="do" value="add">Add</button></form>
+<h2>How checks run</h2><form method="post" class="form cols">${select('AI provider', 'provider', Object.entries(PROVIDERS), setting('job_research_provider'))}${select('Check every week by itself', 'weekly', [[0, 'No'], [1, 'Yes']], setting('rates_weekly'))}<button class="btn" name="do" value="save">Save</button></form><p>AI can misread a page. Open the page yourself before you act on a rate.</p>`, msg);
+admin.get('/rates', need('plans'), (req, res) => res.send(ratesPage(req)));
+admin.post('/rates', need('plans'), limit('rates', 60, 60), async (req, res) => {
+  const b = req.body, c = one('SELECT * FROM competitors WHERE id=?', Number(b.id) || 0);
+  if (b.do === 'add') {
+    if (!b.name?.trim() || !/^https:\/\/[^\s/]+\.[^\s]+$/i.test(b.url || '') || b.url.length > 500) return res.status(400).send(ratesPage(req, note('bad', 'Add a name and a web address that starts with https://')));
+    run('INSERT INTO competitors(name,url) VALUES(?,?)', b.name.trim().slice(0, 80), b.url.trim()); audit(req.admin, 'Added competitor', `${b.name}: ${b.url}`);
+  } else if (b.do === 'save' && PROVIDERS[b.provider]) { setSetting('job_research_provider', b.provider); setSetting('rates_weekly', b.weekly === '1' ? '1' : '0'); audit(req.admin, 'Changed competitor checks', `${PROVIDERS[b.provider]}, weekly ${b.weekly === '1' ? 'on' : 'off'}`);
+  } else if (c && b.do === 'remove') { run('DELETE FROM competitors WHERE id=?', c.id); audit(req.admin, 'Removed competitor', c.name);
+  } else if (c && b.do === 'check') { await checkRates(c); return res.redirect('/admin/rates'); }
+  res.redirect('/admin/rates?ok=1');
 });
 
 // ---- Pages
