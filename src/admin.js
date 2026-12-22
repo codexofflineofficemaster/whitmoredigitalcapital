@@ -1,0 +1,317 @@
+import { Router } from 'express';
+import QRCode from 'qrcode';
+import { h, raw, md, when } from './html.js';
+import { page, hero, field, area, select, note } from './views.js';
+import { all, one, run, now, setting, setSetting, block, plans, audit, db } from './db.js';
+import { hashPassword, checkPassword, newTotpSecret, checkTotp, seal, unseal } from './security.js';
+import { startSession, endSession, endAll, needAdmin, need, makeToken, peekToken, useToken, limit } from './auth.js';
+import { PERMS, PROVIDERS, JOBS, MODES, BLOCKS, REGIONS, countryName, SETTINGS } from './defaults.js';
+import { checkClaims } from './claims.js';
+import { sendTemplate, link, testSmtp, design } from './mail.js';
+import { complete, draftArticle } from './ai.js';
+import { history, sendReply, addMessage, answer, ref } from './tickets.js';
+import { thread, badPw, PW } from './account.js';
+import { isEmail } from './public.js';
+
+export const admin = Router();
+const bare = (req, title, body, msg) => page(req, { title, index: false, chat: false, cls: 'admin', body: h`${hero(title)}<section class="wrap band narrow">${msg}${body}</section>` });
+const MENU = [['/admin', 'Overview', null], ['/admin/tickets', 'Tickets', 'tickets'], ['/admin/customers', 'Customers', 'customers'], ['/admin/plans', 'Plans and loans', 'plans'], ['/admin/pages', 'Pages', 'content'], ['/admin/articles', 'Articles', 'content'], ['/admin/contacts', 'Contacts', 'contacts'], ['/admin/email', 'Email', 'email'], ['/admin/ai', 'AI', 'ai'], ['/admin/settings', 'Settings', 'settings'], ['/admin/team', 'Team', 'super'], ['/admin/activity', 'Activity', 'audit']];
+const show = (req, title, body, msg) => {
+  const said = msg || (req.query.ok ? note('good', 'Saved.') : '');
+  return page(req, { title, index: false, chat: false, cls: 'admin', body: h`<div class="desk"><nav aria-label="Admin">${MENU.filter(([, , p]) => !p || req.admin.can(p)).map(([u, t]) => h`<a href="${u}" ${raw((u === '/admin' ? req.path === '/' : (req.baseUrl + req.path).startsWith(u)) ? 'aria-current="page"' : '')}>${t}</a>`)}<form method="post" action="/admin/logout"><button class="linkish">Log out</button></form></nav><section><h1>${title}</h1>${said}${body}</section></div>` });
+};
+const stopped = (list) => list.length > 0 && h`<div class="note bad" role="alert"><p>Not saved. The site cannot say this:</p><ul>${list.map((x) => h`<li>${x}</li>`)}</ul></div>`;
+const table = (heads, rows, empty) => (rows.length ? h`<div class="scroll"><table><thead><tr>${heads.map((x) => h`<th>${x}</th>`)}</tr></thead><tbody>${rows.map((r) => h`<tr>${r.map((c) => h`<td>${c}</td>`)}</tr>`)}</tbody></table></div>` : h`<p class="empty">${empty}</p>`);
+
+// ---- Signing in. Two-step login is required for every admin.
+const login = h`<form method="post" class="form">${field('Email', 'email', { type: 'email', attrs: 'autocomplete="username"' })}${field('Password', 'password', { type: 'password', attrs: 'autocomplete="current-password"' })}<button class="btn">Log in</button></form>`;
+const codeForm = h`<form method="post" action="/admin/code" class="form">${field('Six-digit code', 'code', { attrs: 'inputmode="numeric" autocomplete="one-time-code" autofocus' })}<button class="btn">Continue</button></form>`;
+const enrol = async (req, u, msg) => { const s = newTotpSecret(); return bare(req, 'Set up two-step login', h`<p>Every admin needs this. Scan the code with an authenticator app, then enter the number it shows.</p><img class="qr" alt="QR code for your authenticator app" src="${await QRCode.toDataURL(`otpauth://totp/Whitmore%20Admin:${encodeURIComponent(u.email)}?secret=${s}&issuer=Whitmore%20Admin`)}"><p>Or type this key: <code>${s}</code></p><form method="post" action="/admin/enrol" class="form"><input type="hidden" name="secret" value="${seal(s)}">${field('Code', 'code', { attrs: 'inputmode="numeric" autocomplete="one-time-code"' })}<button class="btn">Finish</button></form>`, msg); };
+admin.get('/login', (req, res) => (req.admin ? res.redirect('/admin') : res.send(bare(req, 'Admin log in', login))));
+admin.post('/login', limit('alogin', 15, 15), limit('alogin-mail', 8, 15, (r) => String(r.body.email).toLowerCase()), async (req, res) => {
+  const u = one('SELECT * FROM admins WHERE email=? AND disabled=0', String(req.body.email || '').toLowerCase().trim());
+  if (!(await checkPassword(req.body.password || '', u?.password))) return res.status(401).send(bare(req, 'Admin log in', login, note('bad', 'That email and password do not match.')));
+  startSession(res, 'admin', u.id, u.totp ? 'code' : 'enrol');
+  res.send(u.totp ? bare(req, 'Two-step login', codeForm) : await enrol(req, u));
+});
+admin.post('/code', limit('acode', 10, 15), (req, res) => {
+  const u = req.adminPending;
+  if (!u?.totp || req.adminStage !== 'code') return res.redirect('/admin/login');
+  const step = checkTotp(unseal(u.totp), req.body.code, u.totp_step);
+  if (!step) return res.status(401).send(bare(req, 'Two-step login', codeForm, note('bad', 'That code is not right or has been used. Try the next one.')));
+  run('UPDATE admins SET totp_step=? WHERE id=?', step, u.id);
+  endSession(req, res, 'admin'); startSession(res, 'admin', u.id, 'full'); audit(u, 'Logged in');
+  res.redirect('/admin');
+});
+admin.post('/enrol', limit('aenrol', 15, 15), async (req, res) => {
+  const u = req.adminPending;
+  if (!u || u.totp || req.adminStage !== 'enrol') return res.redirect('/admin/login');
+  let s = ''; try { s = unseal(req.body.secret); } catch { /* altered */ }
+  const step = s && checkTotp(s, req.body.code);
+  if (!step) return res.status(400).send(await enrol(req, u, note('bad', 'That code did not match. Scan the new QR code and try again.')));
+  run('UPDATE admins SET totp=?,totp_step=? WHERE id=?', seal(s), step, u.id);
+  endSession(req, res, 'admin'); startSession(res, 'admin', u.id, 'full'); audit(u, 'Turned on two-step login');
+  res.redirect('/admin');
+});
+const setup = h`<form method="post" class="form">${field('Password', 'password', { type: 'password', hint: 'At least 12 characters', attrs: PW })}<button class="btn">Continue</button></form>`;
+admin.get('/setup', (req, res) => (peekToken('invite', req.query.t) ? res.send(bare(req, 'Welcome to the team', setup)) : res.status(400).send(bare(req, 'Link expired', h`<p>Ask a super admin for a new link.</p>`))));
+admin.post('/setup', limit('asetup', 10, 60), async (req, res) => {
+  const err = badPw(req.body.password);
+  if (err) return res.status(400).send(bare(req, 'Welcome to the team', setup, note('bad', err)));
+  const t = useToken('invite', req.query.t);
+  if (!t) return res.redirect('/admin/login');
+  run('UPDATE admins SET password=?,totp=NULL WHERE id=?', await hashPassword(req.body.password), t.user_id);
+  endAll('admin', t.user_id); startSession(res, 'admin', t.user_id, 'enrol');
+  res.send(await enrol(req, one('SELECT * FROM admins WHERE id=?', t.user_id)));
+});
+admin.use(needAdmin);
+admin.post('/logout', (req, res) => { endSession(req, res, 'admin'); res.redirect('/admin/login'); });
+
+// ---- Overview
+admin.get('/', (req, res) => {
+  const n = (s) => one(s).n;
+  const todo = [[!setting('smtp_host'), 'Email server is not set up, so emails wait in the outbox.', '/admin/settings', 'settings'], [!['anthropic', 'openai', 'deepseek'].some((p) => setting(`${p}_on`) === '1'), 'No AI provider is switched on.', '/admin/ai', 'ai'], [!setting('postal_address') || !setting('legal_name'), 'Legal name and postal address are missing from the footer and emails.', '/admin/settings', 'settings'], [n("SELECT count(*) n FROM outbox WHERE status='failed'") > 0, 'Some emails could not be sent.', '/admin/email', 'email']].filter(([on, , , p]) => on && req.admin.can(p));
+  const waiting = all("SELECT * FROM tickets WHERE status='open' ORDER BY updated LIMIT 8");
+  res.send(show(req, 'Overview', h`<dl class="figures"><div><dt>Waiting for a reply</dt><dd>${n("SELECT count(*) n FROM tickets WHERE status='open'")}</dd></div><div><dt>AI drafts to review</dt><dd>${n("SELECT count(DISTINCT ticket_id) n FROM messages WHERE author='draft'")}</dd></div><div><dt>Customers</dt><dd>${n('SELECT count(*) n FROM customers')}</dd></div><div><dt>Published articles</dt><dd>${n("SELECT count(*) n FROM articles WHERE status='published'")}</dd></div></dl>
+${todo.length > 0 && h`<h2>To finish setting up</h2><ul class="list">${todo.map(([, t, u]) => h`<li><a href="${u}">${t}</a></li>`)}</ul>`}
+${req.admin.can('tickets') && h`<h2>Waiting longest</h2>${table(['Ticket', 'From', 'Last message'], waiting.map((t) => [h`<a href="/admin/tickets/${t.id}">${t.subject}</a>`, t.name, when(t.updated)]), 'Nothing is waiting. New questions will appear here.')}`}
+<h2>Phase 2</h2><p>Deposits, investing, loan applications, payouts and lead emails are not part of this version. Work on them starts after the licences are checked in the public registers.</p>`));
+});
+
+// ---- Tickets
+const CAT = { support: 'Support', sales: 'Sales', security: 'Security', complaint: 'Complaint' };
+const ST = { open: 'Waiting for us', waiting: 'Answered', closed: 'Closed' };
+admin.get('/tickets', need('tickets'), (req, res) => {
+  const s = ST[req.query.status] ? req.query.status : 'open';
+  const q = String(req.query.q || '').trim();
+  const list = q ? all("SELECT * FROM tickets WHERE subject LIKE ? OR email LIKE ? OR name LIKE ? OR ('WDC-'||id)=? ORDER BY updated DESC LIMIT 200", `%${q}%`, `%${q}%`, `%${q}%`, q.toUpperCase()) : all('SELECT * FROM tickets WHERE status=? ORDER BY updated DESC LIMIT 200', s);
+  const drafts = new Set(all("SELECT ticket_id FROM messages WHERE author='draft'").map((x) => x.ticket_id));
+  res.send(show(req, 'Tickets', h`<div class="bar"><nav class="seg" aria-label="Status">${Object.entries(ST).map(([k, t]) => h`<a href="?status=${k}" ${raw(!q && s === k ? 'aria-current="page"' : '')}>${t}</a>`)}</nav><form class="find"><input name="q" aria-label="Search tickets" placeholder="Name, email, subject or reference" value="${q}"><button class="btn small">Search</button></form></div>
+${table(['Reference', 'Subject', 'From', 'Type', 'Came by', 'Updated'], list.map((t) => [ref(t.id), h`<a href="/admin/tickets/${t.id}">${t.subject}</a>${drafts.has(t.id) && h` <span class="tag">AI draft</span>`}`, h`${t.name}<br><small>${t.email}</small>`, CAT[t.category], t.channel, when(t.updated)]), q ? 'No tickets match that search.' : 'No tickets here.')}`));
+});
+const ticketPage = (req, t, msg, text) => {
+  const list = history(t.id, true);
+  const draft = list.find((m) => m.author === 'draft');
+  const c = t.customer_id && one('SELECT * FROM customers WHERE id=?', t.customer_id);
+  return show(req, t.subject, h`<p>${ref(t.id)}, from ${t.name} (${t.email}), by ${t.channel}. ${c && h`<a href="/admin/customers/${c.id}">Open customer</a>`}</p>
+<form method="post" action="/admin/tickets/${t.id}/set" class="bar">${select('Type', 'category', Object.entries(CAT), t.category)}${select('Status', 'status', Object.entries(ST), t.status)}${select('Handled by', 'assigned', [['', 'Nobody yet'], ...all('SELECT id,name FROM admins WHERE disabled=0').map((a) => [a.id, a.name])], t.assigned ?? '')}<button class="btn small">Update</button></form>
+${thread(list.filter((m) => m.author !== 'draft'))}
+<form method="post" class="form reply">${draft && text === undefined && h`<p class="note">AI wrote this draft. Check and edit it before sending.</p>`}${area('Reply', 'message', text ?? draft?.body ?? '', { rows: 9 })}<div class="row"><button class="btn" name="do" value="send">Send reply</button><button class="btn plain" name="do" value="note">Save as internal note</button><button class="btn plain" name="do" value="draft" formnovalidate>Ask AI for a draft</button></div></form>`, msg);
+};
+const getTicket = (req, res, next) => { req.ticket = one('SELECT * FROM tickets WHERE id=?', Number(req.params.id) || 0); return req.ticket ? next() : res.status(404).send(show(req, 'Ticket not found', '')); };
+admin.get('/tickets/:id', need('tickets'), getTicket, (req, res) => res.send(ticketPage(req, req.ticket)));
+admin.post('/tickets/:id', need('tickets'), getTicket, async (req, res) => {
+  const t = req.ticket, text = String(req.body.message || '').trim();
+  if (req.body.do === 'draft') {
+    // Drafting by hand never sends, whatever mode is set.
+    const r = await answer(t.id, true);
+    return res.send(ticketPage(req, t, r === 'off' ? note('bad', 'The AI provider for this kind of ticket is switched off. Turn it on under AI.') : r === 'error' ? note('bad', 'AI could not write a draft. The reason is in the notes.') : ''));
+  }
+  if (!text) return res.send(ticketPage(req, t, note('bad', 'Write a message first.')));
+  if (req.body.do === 'note') addMessage(t.id, 'note', text, req.admin.id);
+  else {
+    const bad = checkClaims(text);
+    if (bad.length) return res.status(400).send(ticketPage(req, t, stopped(bad), text));
+    sendReply(t, 'agent', text, req.admin.id, `${req.admin.name}\nWhitmore Digital Capital`);
+    audit(req.admin, 'Replied to ticket', ref(t.id));
+  }
+  res.redirect(`/admin/tickets/${t.id}?ok=1`);
+});
+admin.post('/tickets/:id/set', need('tickets'), getTicket, (req, res) => {
+  const b = req.body, a = Number(b.assigned) || null;
+  if (CAT[b.category] && ST[b.status] && (!a || one('SELECT 1 FROM admins WHERE id=?', a))) { run('UPDATE tickets SET category=?,status=?,assigned=? WHERE id=?', b.category, b.status, a, req.ticket.id); audit(req.admin, 'Updated ticket', `${ref(req.ticket.id)}: ${CAT[b.category]}, ${ST[b.status]}`); }
+  res.redirect(`/admin/tickets/${req.ticket.id}?ok=1`);
+});
+
+// ---- Customers
+admin.get('/customers', need('customers'), (req, res) => {
+  const q = `%${String(req.query.q || '').trim()}%`;
+  const list = all('SELECT * FROM customers WHERE name LIKE ? OR email LIKE ? OR company LIKE ? ORDER BY id DESC LIMIT 200', q, q, q);
+  res.send(show(req, 'Customers', h`<form class="find"><input name="q" aria-label="Search customers" placeholder="Name, email or company" value="${req.query.q || ''}"><button class="btn small">Search</button></form>${table(['Name', 'Email', 'Country', 'Currency', 'Joined', 'State'], list.map((c) => [h`<a href="/admin/customers/${c.id}">${c.company || c.name}</a>`, c.email, countryName(c.country), c.currency, when(c.created), c.disabled ? 'Blocked' : c.verified ? 'Email confirmed' : 'Email not confirmed']), 'No customers found.')}`));
+});
+admin.get('/customers/:id', need('customers'), (req, res) => {
+  const c = one('SELECT * FROM customers WHERE id=?', Number(req.params.id) || 0);
+  if (!c) return res.status(404).send(show(req, 'Customer not found', ''));
+  const t = all('SELECT * FROM tickets WHERE customer_id=? ORDER BY id DESC', c.id);
+  res.send(show(req, c.company || c.name, h`<dl class="facts"><div><dt>Contact</dt><dd>${c.name}, ${c.email}</dd></div><div><dt>Account</dt><dd>${c.kind === 'company' ? 'Company' : 'Individual'}</dd></div><div><dt>Country</dt><dd>${countryName(c.country)}</dd></div><div><dt>Home currency</dt><dd>${c.currency}</dd></div><div><dt>Email</dt><dd>${c.verified ? 'Confirmed' : 'Not confirmed'}</dd></div><div><dt>Two-step login</dt><dd>${c.totp ? 'On' : 'Off'}</dd></div></dl>
+<form method="post" class="row"><button class="btn ${c.disabled ? '' : 'danger'}" name="do" value="${c.disabled ? 'enable' : 'disable'}">${c.disabled ? 'Allow log in again' : 'Block this account'}</button>${c.totp && h`<button class="btn plain" name="do" value="no2fa">Remove two-step login</button>`}</form><h2>Tickets</h2>${table(['Reference', 'Subject', 'Status'], t.map((x) => [ref(x.id), req.admin.can('tickets') ? h`<a href="/admin/tickets/${x.id}">${x.subject}</a>` : x.subject, ST[x.status]]), 'No tickets yet.')}`));
+});
+admin.post('/customers/:id', need('customers'), (req, res) => {
+  const id = Number(req.params.id) || 0, act = req.body.do;
+  const c = one('SELECT * FROM customers WHERE id=?', id);
+  if (!c) return res.redirect('/admin/customers');
+  if (act === 'disable' || act === 'enable') { run('UPDATE customers SET disabled=? WHERE id=?', act === 'disable' ? 1 : 0, id); endAll('customer', id); audit(req.admin, act === 'disable' ? 'Blocked customer' : 'Unblocked customer', c.email); }
+  if (act === 'no2fa') { run('UPDATE customers SET totp=NULL WHERE id=?', id); endAll('customer', id); audit(req.admin, 'Removed two-step login for customer', c.email); }
+  res.redirect(`/admin/customers/${id}?ok=1`);
+});
+
+// ---- Plans and loans
+const num = (label, name, v, min = 0) => field(label, name, { type: 'number', value: v, attrs: `min="${min}" step="any"` });
+const planForm = (p, kind) => h`<details class="edit" ${raw(p.id ? '' : 'data-new')}><summary>${p.id ? h`<b>${p.name}</b> ${!p.visible && h`<span class="tag">Hidden</span>`}` : `Add ${kind === 'loan' ? 'a loan' : 'an investment plan'}`}</summary><form method="post" class="form cols"><input type="hidden" name="id" value="${p.id || ''}"><input type="hidden" name="kind" value="${kind}">${field('Name', 'name', { value: p.name, attrs: 'maxlength="60"' })}${kind === 'loan' ? h`${num('Months', 'months', p.months, 1)}${num('Smallest loan, $', 'min', p.min)}${num('Largest loan, $', 'max', p.max)}${num('Security, % of the loan', 'security', p.security, 115)}` : h`${field('Term', 'term', { value: p.term })}${field('Withdrawing', 'notice', { value: p.notice })}${num('Minimum, $', 'minimum', p.minimum)}`}${area('Description', 'about', p.about || '', { rows: 2 })}${num('Position in the list', 'pos', p.pos ?? 9)}${select('Shown on the site', 'visible', [[1, 'Yes'], [0, 'No']], p.visible ?? 1)}<button class="btn">Save</button></form></details>`;
+const plansPage = (req, msg) => show(req, 'Plans and loans', h`<p>Plans have no field for a return. In Phase 2, returns are worked out from each plan's recorded results and costs.</p>${[['invest', 'Investment plans'], ['loan', 'Loans']].map(([k, t]) => h`<h2>${t}</h2>${plans(k, true).map((p) => planForm(p, k))}${planForm({}, k)}`)}
+<h2>Fees</h2><form method="post" action="/admin/plans/fees" class="form cols">${num('Management fee, % a year', 'management_fee', setting('management_fee'))}${num('Loan arrangement fee, % of the loan', 'loan_fee', setting('loan_fee'))}<button class="btn">Save fees</button></form>`, msg);
+admin.get('/plans', need('plans'), (req, res) => res.send(plansPage(req)));
+admin.post('/plans/fees', need('plans'), (req, res) => {
+  for (const k of ['management_fee', 'loan_fee']) { const v = Number(req.body[k]); if (!(v >= 0 && v <= 20)) return res.status(400).send(plansPage(req, note('bad', 'Fees must be between 0 and 20%.'))); }
+  for (const k of ['management_fee', 'loan_fee']) { audit(req.admin, 'Changed fee', `${k}: ${setting(k)} to ${req.body[k]}`); setSetting(k, Number(req.body[k])); }
+  res.redirect('/admin/plans?ok=1');
+});
+admin.post('/plans', need('plans'), (req, res) => {
+  const b = req.body, loan = b.kind === 'loan', n = (k) => Number(b[k]);
+  const data = loan ? { months: n('months'), min: n('min'), max: n('max'), security: n('security'), about: String(b.about) } : { term: String(b.term), notice: String(b.notice), minimum: n('minimum'), about: String(b.about) };
+  if (!b.name?.trim() || Object.values(data).some((v) => (typeof v === 'number' ? !(v >= 0) : !v.trim()))) return res.status(400).send(plansPage(req, note('bad', 'Fill in every box, using numbers where asked.')));
+  if (loan && (data.max < data.min || data.security < 115 || data.months < 1)) return res.status(400).send(plansPage(req, note('bad', 'The largest loan must be above the smallest, security at least 115%, and the length at least one month.')));
+  const bad = checkClaims(b.name, data.about, data.term || '', data.notice || '');
+  if (bad.length) return res.status(400).send(plansPage(req, stopped(bad)));
+  const old = b.id && one('SELECT * FROM plans WHERE id=?', Number(b.id));
+  if (old) run('UPDATE plans SET name=?,data=?,pos=?,visible=? WHERE id=?', b.name.trim(), JSON.stringify(data), n('pos') || 0, b.visible === '0' ? 0 : 1, old.id);
+  else run('INSERT INTO plans(kind,slug,name,data,pos,visible) VALUES(?,?,?,?,?,?)', loan ? 'loan' : 'invest', `${b.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now()}`, b.name.trim(), JSON.stringify(data), n('pos') || 0, b.visible === '0' ? 0 : 1);
+  audit(req.admin, old ? 'Changed plan' : 'Added plan', `${b.name}: ${old ? `${old.data} to ` : ''}${JSON.stringify(data)}`);
+  res.redirect('/admin/plans?ok=1');
+});
+
+// ---- Pages
+const pagesView = (req, msg, tried = {}) => show(req, 'Pages', h`<p>Use a blank line between paragraphs, <code>## </code> for a heading, <code>- </code> for a list and <code>**bold**</code>. The "not open yet" notice is fixed until Phase 2.</p>${[...new Set(Object.values(BLOCKS).map((b) => b.page))].map((p) => h`<details class="edit" ${raw(Object.keys(tried).some((k) => BLOCKS[k].page === p) ? 'open' : '')}><summary><b>${p}</b></summary><form method="post" class="form">${Object.entries(BLOCKS).filter(([, b]) => b.page === p).map(([k, b]) => area(b.label, k, tried[k] ?? block(k), { rows: Math.min(18, 2 + Math.ceil(block(k).length / 90)) }))}<button class="btn">Save ${p}</button></form></details>`)}`, msg);
+admin.get('/pages', need('content'), (req, res) => res.send(pagesView(req)));
+admin.post('/pages', need('content'), (req, res) => {
+  const e = Object.entries(req.body).filter(([k, v]) => k in BLOCKS && typeof v === 'string' && v.trim());
+  const bad = checkClaims(...e.map(([, v]) => v));
+  if (bad.length) return res.status(400).send(pagesView(req, stopped(bad), Object.fromEntries(e)));
+  for (const [k, v] of e) if (v !== block(k)) { audit(req.admin, 'Edited page', `${BLOCKS[k].page}, ${BLOCKS[k].label}. Before: ${block(k)}`); run('INSERT INTO blocks VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', k, v); }
+  res.redirect('/admin/pages?ok=1');
+});
+
+// ---- Articles
+admin.get('/articles', need('content'), (req, res) => res.send(show(req, 'Articles', h`<form method="post" action="/admin/articles/draft" class="bar">${field('Ask AI to write about', 'topic', { attrs: 'maxlength="200" placeholder="For example, how bitcoin halving works"' })}<button class="btn small">Write it</button><a class="btn small plain" href="/admin/articles/new">Write my own</a></form><p>Marketing AI is in <b>${MODES[setting('job_marketing_mode')]}</b> mode. ${setting('job_marketing_mode') === 'auto' ? 'Articles that pass the wording check are published straight away.' : 'Articles are saved as drafts for you to publish.'}</p>${table(['Title', 'Topic', 'State', 'Updated'], all('SELECT * FROM articles ORDER BY updated DESC').map((a) => [h`<a href="/admin/articles/${a.id}">${a.title}</a>`, a.topic, a.status === 'published' ? 'Published' : 'Draft', when(a.updated)]), 'No articles yet.')}`)));
+const artForm = (req, a, msg) => show(req, a.id ? 'Edit article' : 'New article', h`<form method="post" action="/admin/articles/${a.id || 'new'}" class="form">${field('Title', 'title', { value: a.title, attrs: 'maxlength="120"' })}${area('Summary', 'summary', a.summary || '', { rows: 2, hint: 'One or two sentences that answer the title. Search engines and AI tools quote this.' })}${select('Topic', 'topic', ['Basics', 'Investing', 'Lending', 'Trading', 'Risk'].map((t) => [t, t]), a.topic)}${area('Article', 'body', a.body || '', { rows: 24 })}<div class="row"><button class="btn" name="status" value="published">Publish</button><button class="btn plain" name="status" value="draft">${a.status === 'published' ? 'Unpublish and save' : 'Save draft'}</button>${a.status === 'published' && h`<a href="/learn/${a.slug}">View on the site</a>`}</div></form>`, msg);
+admin.post('/articles/draft', need('content'), limit('aiart', 20, 60), async (req, res) => {
+  try {
+    const a = await draftArticle(String(req.body.topic || '').slice(0, 200));
+    const live = setting('job_marketing_mode') === 'auto' && !a.problems.length;
+    const id = Number(run('INSERT INTO articles(slug,title,summary,topic,body,status,updated) VALUES(?,?,?,?,?,?,?)', a.slug, a.title, a.summary, a.topic, a.body, live ? 'published' : 'draft', now()).lastInsertRowid);
+    audit(req.admin, live ? 'AI published article' : 'AI drafted article', a.title);
+    res.redirect(`/admin/articles/${id}`);
+  } catch (e) { res.send(show(req, 'Articles', h`<p><a href="/admin/articles">Back to articles</a></p>`, note('bad', `AI could not write this. ${e.message}`))); }
+});
+admin.get('/articles/:id', need('content'), (req, res) => { const a = req.params.id === 'new' ? {} : one('SELECT * FROM articles WHERE id=?', Number(req.params.id) || 0); return a ? res.send(artForm(req, a)) : res.redirect('/admin/articles'); });
+admin.post('/articles/:id', need('content'), (req, res) => {
+  const b = req.body, old = one('SELECT * FROM articles WHERE id=?', Number(req.params.id) || 0);
+  const a = { ...old, title: String(b.title || '').trim(), summary: String(b.summary || '').trim(), topic: b.topic, body: String(b.body || '').trim() };
+  if (!a.title || !a.summary || !a.body || !['Basics', 'Investing', 'Lending', 'Trading', 'Risk'].includes(a.topic)) return res.status(400).send(artForm(req, a, note('bad', 'Add a title, summary, topic and text.')));
+  const st = b.status === 'published' ? 'published' : 'draft';
+  const bad = st === 'published' ? checkClaims(a.title, a.summary, a.body) : [];
+  if (bad.length) return res.status(400).send(artForm(req, a, stopped(bad)));
+  let id = old?.id;
+  if (old) run('UPDATE articles SET title=?,summary=?,topic=?,body=?,status=?,updated=? WHERE id=?', a.title, a.summary, a.topic, a.body, st, now(), id);
+  else { const s = a.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 70) || 'article'; id = Number(run('INSERT INTO articles(slug,title,summary,topic,body,status,updated) VALUES(?,?,?,?,?,?,?)', one('SELECT 1 FROM articles WHERE slug=?', s) ? `${s}-${Date.now()}` : s, a.title, a.summary, a.topic, a.body, st, now()).lastInsertRowid); }
+  audit(req.admin, st === 'published' ? 'Published article' : 'Saved article draft', a.title);
+  res.redirect(`/admin/articles/${id}?ok=1`);
+});
+
+// ---- Marketing contacts
+const contactsPage = (req, msg) => show(req, 'Contacts', h`<p>Add people who agreed to hear from Whitmore. Emails to leads are part of Phase 2, so nothing is sent from here yet.</p><form method="post" class="form">${field('Where these contacts came from', 'source', { hint: 'For example, newsletter sign-ups at the March event', attrs: 'maxlength="120"' })}<label>Contact file<small>A CSV with an "email" column. "name" and "company" are optional.</small><input type="file" id="csv-file" accept=".csv,text/csv"></label>${area('Or paste the rows', 'csv', '', { rows: 6 })}<label class="check"><input type="checkbox" name="agree" required> <span>These people gave permission to be contacted.</span></label><button class="btn">Add contacts</button></form>${table(['Email', 'Name', 'Company', 'Source', 'State'], all('SELECT * FROM contacts ORDER BY id DESC LIMIT 300').map((c) => [c.email, c.name, c.company, c.source, c.unsubscribed ? 'Unsubscribed' : 'Active']), 'No contacts yet.')}`, msg);
+export function parseCsv(s) {
+  const rows = []; let row = [], cell = '', q = false;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (q) { if (c === '"' && s[i + 1] === '"') { cell += '"'; i++; } else if (c === '"') q = false; else cell += c; } else if (c === '"') q = true;
+    else if (c === ',') { row.push(cell); cell = ''; } else if (c === '\n') { row.push(cell); rows.push(row); row = []; cell = ''; } else if (c !== '\r') cell += c;
+  }
+  row.push(cell); rows.push(row);
+  return rows.map((r) => r.map((x) => x.trim())).filter((r) => r.some(Boolean));
+}
+admin.get('/contacts', need('contacts'), (req, res) => res.send(contactsPage(req)));
+admin.post('/contacts', need('contacts'), (req, res) => {
+  const [head = [], ...rows] = parseCsv(String(req.body.csv || '').replace(/^\uFEFF/, ''));
+  const at = (k) => head.findIndex((x) => x.toLowerCase() === k);
+  if (at('email') < 0 || !req.body.agree || !req.body.source?.trim()) return res.status(400).send(contactsPage(req, note('bad', 'The first row needs a column named "email", and the source and permission boxes must be filled in.')));
+  let added = 0, skipped = 0;
+  db.exec('BEGIN');
+  try {
+    for (const r of rows) { const e = (r[at('email')] || '').toLowerCase(); if (isEmail(e) && run('INSERT INTO contacts(email,name,company,source,created) VALUES(?,?,?,?,?) ON CONFLICT(email) DO NOTHING', e, r[at('name')] ?? null, r[at('company')] ?? null, req.body.source.trim().slice(0, 120), now()).changes) added++; else skipped++; }
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
+  audit(req.admin, 'Added contacts', `${added} added, ${skipped} skipped. Source: ${req.body.source}`);
+  res.send(contactsPage(req, note('good', `${added} added. ${skipped} skipped because they were already listed, had unsubscribed or were not valid.`)));
+});
+
+// ---- Email designs and outbox
+const TN = { verify: 'Confirm email', reset: 'Reset password', invite: 'Admin invitation', received: 'Message received', reply: 'Ticket reply' };
+const emailPage = (req, msg) => show(req, 'Email', h`<h2>Designs</h2><p>Words in double braces, such as <code>{{name}}</code>, are filled in when the email is sent.</p>${all('SELECT * FROM templates').map((t) => h`<details class="edit"><summary><b>${TN[t.key]}</b></summary><form method="post" class="form"><input type="hidden" name="key" value="${t.key}">${field('Subject', 'subject', { value: t.subject })}${area('Message', 'body', t.body, { rows: 9 })}<div class="row"><button class="btn">Save</button><a href="/admin/email/preview/${t.key}" target="_blank">Preview the saved design</a></div></form></details>`)}<h2>Outbox</h2>${table(['To', 'Subject', 'State', 'Created'], all('SELECT * FROM outbox ORDER BY id DESC LIMIT 100').map((m) => [m.recipient, m.subject, m.status === 'sent' ? 'Sent' : m.status === 'failed' ? `Failed: ${m.error}` : setting('smtp_host') ? 'Sending' : 'Waiting for email server', when(m.created)]), 'No emails yet.')}<form method="post" action="/admin/email/retry"><button class="btn small plain">Retry failed emails</button></form>`, msg);
+admin.get('/email', need('email'), (req, res) => res.send(emailPage(req)));
+admin.get('/email/preview/:key', need('email'), (req, res) => { const t = one('SELECT * FROM templates WHERE key=?', req.params.key); res.set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'").send(design((t?.body || '').replace(/\{\{link\}\}/g, 'https://example.com').replace(/\{\{(\w+)\}\}/g, '[$1]'))); });
+admin.post('/email/retry', need('email'), (req, res) => { run("UPDATE outbox SET status='queued',tries=0 WHERE status='failed'"); res.redirect('/admin/email?ok=1'); });
+admin.post('/email', need('email'), (req, res) => {
+  const { key, subject = '', body = '' } = req.body, t = one('SELECT * FROM templates WHERE key=?', key);
+  if (!t || !subject.trim() || !body.trim()) return res.redirect('/admin/email');
+  const must = { verify: 'link', reset: 'link', invite: 'link', reply: 'message' }[key];
+  if (must && !body.includes(`{{${must}}}`)) return res.status(400).send(emailPage(req, note('bad', `This email needs {{${must}}} in the message, or it will not work.`)));
+  if (['received', 'reply'].includes(key) && !subject.includes('[{{ref}}]')) return res.status(400).send(emailPage(req, note('bad', 'Keep [{{ref}}] in the subject so replies reach the right ticket.')));
+  const bad = checkClaims(subject, body);
+  if (bad.length) return res.status(400).send(emailPage(req, stopped(bad)));
+  run('UPDATE templates SET subject=?,body=? WHERE key=?', subject, body, key); audit(req.admin, 'Changed email design', TN[key]);
+  res.redirect('/admin/email?ok=1');
+});
+
+// ---- AI
+const secret = (label, name) => field(label, name, { type: 'password', optional: true, hint: setting(name) ? 'Saved. Leave empty to keep it.' : 'Not set', attrs: 'autocomplete="off"' });
+const aiPage = (req, msg) => show(req, 'AI', h`<h2>What each job does</h2><form method="post" class="form"><input type="hidden" name="part" value="jobs"><div class="jobs">${Object.entries(JOBS).map(([j, t]) => h`<fieldset><legend>${t}</legend>${select('Provider', `job_${j}_provider`, Object.entries(PROVIDERS), setting(`job_${j}_provider`))}<div class="modes">${Object.entries(MODES).map(([m, mt]) => h`<label><input type="radio" name="job_${j}_mode" value="${m}" ${raw(setting(`job_${j}_mode`) === m ? 'checked' : '')}><b>${mt}</b><small>${j === 'marketing' ? { auto: 'Publishes articles that pass the wording check', semi: 'Saves a draft for you to publish', manual: 'Saves a draft for you to publish' }[m] : { auto: 'Answers customers itself and passes hard cases to a person', semi: 'Answers simple questions and drafts the rest', manual: 'Drafts only, your team sends' }[m]}</small></label>`)}</div></fieldset>`)}</div>${area('Notes for the AI', 'ai_notes', setting('ai_notes'), { optional: true, hint: 'Facts it may use, such as office hours. It cannot override the safety rules.' })}<button class="btn">Save jobs</button></form>
+<p class="note">In every mode, AI cannot say the service is open, ask for money, promise returns or claim licences. Replies that do are held for a person.</p>
+<h2>Providers</h2><div class="jobs">${Object.entries(PROVIDERS).map(([p, t]) => h`<form method="post" class="form panel"><h3>${t}</h3><input type="hidden" name="part" value="${p}">${select('Switched on', `${p}_on`, [[0, 'No'], [1, 'Yes']], setting(`${p}_on`))}${field('Model', `${p}_model`, { value: setting(`${p}_model`) })}${secret('API key', `${p}_key`)}<div class="row"><button class="btn small">Save</button><button class="btn small plain" name="test" value="1">Save and test</button></div></form>`)}</div>`, msg);
+admin.get('/ai', need('ai'), (req, res) => res.send(aiPage(req)));
+admin.post('/ai', need('ai'), async (req, res) => {
+  const b = req.body;
+  if (b.part === 'jobs') {
+    for (const j of Object.keys(JOBS)) { if (PROVIDERS[b[`job_${j}_provider`]] && MODES[b[`job_${j}_mode`]]) { setSetting(`job_${j}_provider`, b[`job_${j}_provider`]); setSetting(`job_${j}_mode`, b[`job_${j}_mode`]); audit(req.admin, 'Set AI job', `${JOBS[j]}: ${PROVIDERS[b[`job_${j}_provider`]]}, ${MODES[b[`job_${j}_mode`]]}`); } }
+    setSetting('ai_notes', String(b.ai_notes || '').slice(0, 4000));
+  } else if (PROVIDERS[b.part]) {
+    const p = b.part;
+    setSetting(`${p}_on`, b[`${p}_on`] === '1' ? '1' : '0'); if (b[`${p}_model`]?.trim()) setSetting(`${p}_model`, b[`${p}_model`].trim()); if (b[`${p}_key`]?.trim()) setSetting(`${p}_key`, b[`${p}_key`].trim());
+    audit(req.admin, 'Changed AI provider', `${PROVIDERS[p]}: ${setting(`${p}_on`) === '1' ? 'on' : 'off'}, ${setting(`${p}_model`)}`);
+    if (b.test) { try { await complete(p, 'Reply with one word.', [{ role: 'user', content: 'Say ready.' }]); return res.send(aiPage(req, note('good', `${PROVIDERS[p]} answered. It is working.`))); } catch (e) { return res.send(aiPage(req, note('bad', `Test failed. ${e.message}`))); } }
+  }
+  res.redirect('/admin/ai?ok=1');
+});
+
+// ---- Settings
+const settingsPage = (req, msg) => { const off = setting('countries_off').split(','); return show(req, 'Settings', h`<h2>Company</h2><form method="post" class="form"><input type="hidden" name="part" value="company">${['legal_name', 'postal_address', 'support_email'].map((k) => field({ legal_name: 'Registered legal name', postal_address: 'Postal address', support_email: 'Support email' }[k], k, { value: setting(k), optional: k !== 'support_email' }))}<button class="btn">Save company</button></form>
+<h2>Email server</h2><form method="post" class="form cols"><input type="hidden" name="part" value="mail">${field('Sending server (SMTP)', 'smtp_host', { value: setting('smtp_host'), optional: true, attrs: 'placeholder="smtp.example.com"' })}${field('Port', 'smtp_port', { type: 'number', value: setting('smtp_port') })}${field('Username', 'smtp_user', { value: setting('smtp_user'), optional: true, attrs: 'autocomplete="off"' })}${secret('Password', 'smtp_pass')}${field('Send from', 'smtp_from', { value: setting('smtp_from'), optional: true, attrs: 'placeholder="Whitmore <support@whitmoredigitalcapital.com>"' })}<span></span>${field('Receiving server (IMAP)', 'imap_host', { value: setting('imap_host'), optional: true, hint: 'New mail in this inbox becomes tickets', attrs: 'placeholder="imap.example.com"' })}${field('Port', 'imap_port', { type: 'number', value: setting('imap_port'), hint: 'Usually 993' })}${field('Username', 'imap_user', { value: setting('imap_user'), optional: true, attrs: 'autocomplete="off"' })}${secret('Password', 'imap_pass')}<div class="row"><button class="btn">Save email server</button><button class="btn plain" name="test" value="1">Save and test sending</button></div></form>
+<h2>Countries where people can register</h2><p>African countries and sanctioned countries are not on this list and cannot be added here.</p><form method="post" class="form"><input type="hidden" name="part" value="countries">${Object.entries(REGIONS).map(([r, l]) => h`<details class="edit"><summary><b>${r}</b> ${l.filter((c) => !off.includes(c)).length} of ${l.length} open</summary><div class="checks">${l.map((c) => [countryName(c), c]).sort().map(([n, c]) => h`<label class="check"><input type="checkbox" name="on" value="${c}" ${raw(off.includes(c) ? '' : 'checked')}> <span>${n}</span></label>`)}</div></details>`)}<button class="btn">Save countries</button></form>`, msg); };
+admin.get('/settings', need('settings'), (req, res) => res.send(settingsPage(req)));
+admin.post('/settings', need('settings'), async (req, res) => {
+  const b = req.body;
+  if (b.part === 'countries') { const on = [b.on || []].flat(); setSetting('countries_off', Object.values(REGIONS).flat().filter((c) => !on.includes(c)).join(',')); } else {
+    const keys = b.part === 'company' ? ['legal_name', 'postal_address', 'support_email'] : b.part === 'mail' ? Object.keys(SETTINGS).filter((k) => /^(smtp|imap)_/.test(k)) : [];
+    const bad = b.part === 'company' ? checkClaims(b.legal_name || '', b.postal_address || '') : [];
+    if (bad.length) return res.status(400).send(settingsPage(req, stopped(bad)));
+    for (const k of keys) if (k in b && !(k.endsWith('_pass') && !b[k])) setSetting(k, String(b[k]).trim().slice(0, 400));
+  }
+  audit(req.admin, 'Changed settings', b.part);
+  if (b.test) { try { await testSmtp(); return res.send(settingsPage(req, note('good', 'Connected to the sending server.'))); } catch (e) { return res.send(settingsPage(req, note('bad', `Could not connect. ${e.message}`))); } }
+  res.redirect('/admin/settings?ok=1');
+});
+
+// ---- Team (super admins only)
+const teamPage = (req, msg) => show(req, 'Team', h`${all('SELECT * FROM admins ORDER BY id').map((a) => h`<details class="edit"><summary><b>${a.name}</b> ${a.email}, ${a.role === 'super' ? 'super admin' : 'admin'}${a.disabled ? ', blocked' : a.totp ? '' : ', not set up yet'}</summary>${a.id === req.admin.id ? h`<p>This is you. Another super admin can change your access.</p>` : h`<form method="post" class="form"><input type="hidden" name="id" value="${a.id}">${roleFields(a)}<div class="row"><button class="btn" name="do" value="save">Save access</button><button class="btn plain" name="do" value="invite">Send a new setup link</button><button class="btn ${a.disabled ? 'plain' : 'danger'}" name="do" value="${a.disabled ? 'enable' : 'disable'}">${a.disabled ? 'Allow log in' : 'Block'}</button></div></form>`}</details>`)}
+<h2>Add an admin</h2><form method="post" class="form">${field('Name', 'name', { attrs: 'maxlength="80"' })}${field('Email', 'email', { type: 'email' })}${roleFields({ role: 'admin', perms: '["tickets"]' })}<button class="btn" name="do" value="add">Send invitation</button></form>`, msg);
+const roleFields = (a) => h`${select('Role', 'role', [['admin', 'Admin, only what is ticked below'], ['super', 'Super admin, everything']], a.role)}<fieldset><legend>Can use</legend><div class="checks">${Object.entries(PERMS).map(([k, t]) => h`<label class="check"><input type="checkbox" name="perms" value="${k}" ${raw(JSON.parse(a.perms).includes(k) ? 'checked' : '')}> <span>${t}</span></label>`)}</div></fieldset>`;
+admin.get('/team', need('super'), (req, res) => res.send(teamPage(req)));
+export function invite(id) { const a = one('SELECT * FROM admins WHERE id=?', id); const url = link(`/admin/setup?t=${makeToken('invite', id, 2 * 864e5)}`); sendTemplate('invite', a.email, { name: a.name, link: url }); return url; }
+admin.post('/team', need('super'), (req, res) => {
+  const b = req.body, role = b.role === 'super' ? 'super' : 'admin', perms = JSON.stringify([b.perms || []].flat().filter((p) => p in PERMS));
+  if (b.do === 'add') {
+    const email = String(b.email || '').toLowerCase().trim();
+    if (!isEmail(email) || !b.name?.trim() || one('SELECT 1 FROM admins WHERE email=?', email)) return res.status(400).send(teamPage(req, note('bad', 'Enter a name and a valid email address that is not already on the team.')));
+    const id = Number(run('INSERT INTO admins(email,name,role,perms,created) VALUES(?,?,?,?,?)', email, b.name.trim().slice(0, 80), role, perms, now()).lastInsertRowid);
+    const url = invite(id); audit(req.admin, 'Added admin', `${email}, ${role}`);
+    return res.send(teamPage(req, h`<div class="note good"><p>Invitation created. It is emailed once the email server is set up. You can also pass on this link, which works for 48 hours:</p><p><code>${url}</code></p></div>`));
+  }
+  const a = one('SELECT * FROM admins WHERE id=?', Number(b.id) || 0);
+  if (!a || a.id === req.admin.id) return res.redirect('/admin/team');
+  if (b.do === 'save') { run('UPDATE admins SET role=?,perms=? WHERE id=?', role, perms, a.id); audit(req.admin, 'Changed admin access', `${a.email}: ${role} ${perms}`); }
+  if (b.do === 'disable' || b.do === 'enable') { run('UPDATE admins SET disabled=? WHERE id=?', b.do === 'disable' ? 1 : 0, a.id); endAll('admin', a.id); audit(req.admin, b.do === 'disable' ? 'Blocked admin' : 'Unblocked admin', a.email); }
+  if (b.do === 'invite') { const url = invite(a.id); audit(req.admin, 'Sent new admin link', a.email); return res.send(teamPage(req, h`<div class="note good"><p>New link, works for 48 hours. It resets this person's password and two-step login:</p><p><code>${url}</code></p></div>`)); }
+  res.redirect('/admin/team?ok=1');
+});
+admin.get('/activity', need('audit'), (req, res) => { const p = Math.max(1, Number(req.query.p) || 1); const l = all('SELECT * FROM audit ORDER BY id DESC LIMIT 100 OFFSET ?', (p - 1) * 100); res.send(show(req, 'Activity', h`${table(['When', 'Who', 'What', 'Detail'], l.map((a) => [when(a.created), a.who, a.action, a.detail]), 'Nothing recorded yet.')}<p class="row">${p > 1 && h`<a href="?p=${p - 1}">Newer</a>`}${l.length === 100 && h`<a href="?p=${p + 1}">Older</a>`}</p>`)); });
+export { md };

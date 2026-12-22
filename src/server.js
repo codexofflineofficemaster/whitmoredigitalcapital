@@ -1,0 +1,14 @@
+import { app } from './app.js';
+import { PORT } from './env.js';
+import { run, one } from './db.js';
+import { flushOutbox, pollInbox } from './mail.js';
+import { openTicket, addMessage, answer } from './tickets.js';
+
+const every = (ms, f) => setInterval(() => Promise.resolve(f()).catch((e) => console.error(e.message)), ms);
+every(5e3, flushOutbox);
+every(60e3, () => pollInbox({ openTicket, addMessage, answer }));
+every(36e5, () => { run('DELETE FROM sessions WHERE expires<?', Date.now()); run('DELETE FROM tokens WHERE expires<?', Date.now()); });
+app.listen(PORT, () => {
+  console.log(`Whitmore is running on port ${PORT}`);
+  if (!one('SELECT 1 FROM admins')) console.log('No admins yet. Run: npm run create-admin -- you@example.com "Your Name"');
+});

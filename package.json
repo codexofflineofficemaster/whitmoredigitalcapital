@@ -1,0 +1,29 @@
+{
+  "name": "whitmore-digital-capital",
+  "version": "1.0.0",
+  "description": "Whitmore Digital Capital website, customer accounts and admin (Phase 1)",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/server.js",
+    "dev": "node --disable-warning=ExperimentalWarning --watch src/server.js",
+    "test": "node --disable-warning=ExperimentalWarning --test",
+    "create-admin": "node --disable-warning=ExperimentalWarning scripts/create-admin.js"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
+    "compression": "^1.8.2",
+    "express": "^5.3.0",
+    "imapflow": "^2.15.1",
+    "mailparser": "^3.15.8",
+    "nodemailer": "^11.1.0",
+    "qrcode": "^1.5.4"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.66.1"
+  },
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  }
+}

@@ -1,0 +1,148 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import http from 'node:http';
+process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'wdc-'));
+const { app } = await import('../src/app.js');
+const { one, all, run, setSetting, setting, now } = await import('../src/db.js');
+const { BLOCKS, TEMPLATES, REGIONS } = await import('../src/defaults.js');
+const { checkClaims } = await import('../src/claims.js');
+const sec = await import('../src/security.js');
+const { invite, parseCsv } = await import('../src/admin.js');
+const { receive } = await import('../src/mail.js');
+const T = await import('../src/tickets.js');
+const { md } = await import('../src/html.js');
+let server, base;
+before(async () => { server = app.listen(0); await new Promise((r) => server.once('listening', r)); base = `http://localhost:${server.address().port}`; });
+after(() => server.close());
+
+const client = () => {
+  const jar = {};
+  return async (url, body, headers = {}) => {
+    const r = await fetch(base + url, { method: body ? 'POST' : 'GET', redirect: 'manual', headers: { cookie: Object.entries(jar).map(([k, v]) => `${k}=${v}`).join('; '), ...(body ? { origin: base } : {}), ...headers }, body: body && new URLSearchParams(body) });
+    for (const c of r.headers.getSetCookie()) { const [k, v] = c.split(';')[0].split('='); if (v) jar[k] = v; else delete jar[k]; }
+    return { status: r.status, to: r.headers.get('location'), text: await r.text() };
+  };
+};
+const person = { kind: 'person', name: 'Test Person', email: 'person@example.com', country: 'US', currency: 'EUR', password: 'a long enough phrase', agree: 'on' };
+async function newAdmin(email, role, perms = []) {
+  const id = Number(run('INSERT INTO admins(email,name,role,perms,created) VALUES(?,?,?,?,?)', email, 'Admin', role, JSON.stringify(perms), now()).lastInsertRowid);
+  const c = client();
+  const r = await c(new URL(invite(id)).pathname + new URL(invite(id)).search, { password: 'another long phrase' });
+  const secret = r.text.match(/name="secret" value="([^"]+)"/)[1];
+  assert.equal((await c('/admin')).to, '/admin/login', 'no access before two-step login');
+  assert.equal((await c('/admin/enrol', { secret, code: sec.totpNow(sec.unseal(secret)) })).to, '/admin');
+  return c;
+}
+
+test('starting content passes its own wording check', () => {
+  for (const [k, b] of Object.entries(BLOCKS)) assert.deepEqual(checkClaims(b.text), [], k);
+  for (const [k, t] of Object.entries(TEMPLATES)) assert.deepEqual(checkClaims(t.subject, t.body), [], k);
+  for (const a of all('SELECT * FROM articles')) assert.deepEqual(checkClaims(a.title, a.summary, a.body), [], a.slug);
+});
+test('wording check stops false claims', () => {
+  for (const s of ['Your money is fully backed by the FDIC.', 'Guaranteed returns every month.', 'Earn 12% a month.', 'A risk-free plan.', 'We are licensed by the SEC.', 'The first AI crypto loan platform.', 'Please send 500 USDC to this wallet.', 'We are an SEC-registered adviser.']) assert.ok(checkClaims(s).length, s);
+  assert.deepEqual(checkClaims('Returns are not guaranteed. Crypto is not FDIC insured.'), []);
+});
+test('one-time codes match the published standard and cannot be reused', () => {
+  const s = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
+  assert.equal(sec.totpNow(s, 59000), '287082');
+  const step = sec.checkTotp(s, '287082', 0, 59000);
+  assert.ok(step); assert.equal(sec.checkTotp(s, '287082', step, 59000), 0);
+});
+test('markdown never lets HTML or script links through', () => {
+  const o = md('<script>x</script> [a](javascript:alert(1)) "q"').toString();
+  assert.ok(!o.includes('<script') && !o.includes('href'));
+});
+test('public pages load, say the service is not open, and list no African country', async () => {
+  const c = client();
+  for (const u of ['/', '/invest', '/loans', '/how-returns-are-earned', '/learn', '/learn/staking-explained', '/help', '/risk', '/security', '/terms', '/privacy', '/contact', '/register']) { const r = await c(u); assert.equal(r.status, 200, u); assert.match(r.text, /not open for investments, deposits or loans yet/, u); }
+  assert.equal((await c('/learn/none')).status, 404);
+  for (const x of ['NG', 'ZA', 'KE', 'EG', 'GH', 'IR', 'KP', 'CU']) assert.ok(!Object.values(REGIONS).flat().includes(x), x);
+});
+test('sign-up rules', async () => {
+  const c = client();
+  assert.equal((await c('/register', { ...person, country: 'NG' })).status, 400);
+  assert.equal((await c('/register', { ...person, password: 'short' })).status, 400);
+  assert.equal((await c('/register', person)).to, '/account');
+  assert.match((await c('/account')).text, /Hello, Test/);
+  const r = await c('/verify?t=' + one("SELECT text FROM outbox WHERE recipient='person@example.com'").text.match(/t=([\w-]+)/)[1]);
+  assert.equal(r.status, 200); assert.equal(one("SELECT verified FROM customers WHERE email='person@example.com'").verified, 1);
+  assert.equal((await client()('/account')).to, '/login');
+  assert.equal((await c('/contact', { name: 'a', email: 'a@b.co', message: 'x' }, { origin: 'https://evil.example' })).status, 403);
+});
+test('customers cannot read each other’s tickets', async () => {
+  const a = client(), b = client();
+  await a('/register', { ...person, email: 'a@example.com' }); await b('/register', { ...person, email: 'b@example.com' });
+  const t = (await a('/account/messages', { subject: 'Private', category: 'support', message: 'Mine' })).to;
+  assert.equal((await a(t)).status, 200); assert.equal((await b(t)).status, 404); assert.equal((await b(t, { message: 'x' })).status, 404);
+});
+test('password reset works once and ends old sessions', async () => {
+  const c = client(); await c('/register', { ...person, email: 'r@example.com' });
+  await c('/forgot', { email: 'r@example.com' });
+  const u = new URL(one("SELECT text FROM outbox WHERE recipient='r@example.com' ORDER BY id DESC").text.match(/http\S+/)[0]);
+  assert.match((await c(u.pathname + u.search, { password: 'brand new long phrase' })).text, /Password changed/);
+  assert.equal((await c('/account')).to, '/login');
+  assert.equal((await c(u.pathname + u.search, { password: 'brand new long phrase' })).status, 400);
+});
+test('admin roles are enforced', async () => {
+  const boss = await newAdmin('boss@example.com', 'super'), helper = await newAdmin('helper@example.com', 'admin', ['tickets']);
+  for (const p of ['tickets', 'customers', 'plans', 'pages', 'articles', 'contacts', 'email', 'ai', 'settings', 'team', 'activity']) {
+    assert.equal((await boss(`/admin/${p}`)).status, 200, p);
+    assert.equal((await helper(`/admin/${p}`)).status, p === 'tickets' ? 200 : 403, p);
+  }
+  assert.equal((await helper('/admin/team', { do: 'add', name: 'x', email: 'x@y.co', role: 'super' })).status, 403);
+  assert.equal((await boss('/admin/pages', { home_title: 'Guaranteed returns for all' })).status, 400);
+  assert.equal((await boss('/admin/pages', { home_title: 'A new headline' })).to, '/admin/pages?ok=1');
+  assert.match((await boss('/')).text, /A new headline/);
+  const plan = one("SELECT * FROM plans WHERE slug='core'");
+  assert.equal((await boss('/admin/plans', { id: plan.id, kind: 'invest', name: 'Whitmore Core', term: '6 months', notice: 'At the end', minimum: '2000', about: 'Steady.', pos: '1', visible: '1' })).to, '/admin/plans?ok=1');
+  assert.match((await boss('/invest')).text, /\$2,000/);
+  await boss('/admin/ai', { part: 'openai', openai_on: '1', openai_model: 'm', openai_key: 'sk-secret-value' });
+  assert.equal(setting('openai_key'), 'sk-secret-value');
+  assert.ok(!one("SELECT value FROM settings WHERE key='openai_key'").value.includes('secret'));
+  assert.ok(!(await boss('/admin/ai')).text.includes('sk-secret-value'));
+  await boss('/admin/contacts', { source: 'event', agree: 'on', csv: 'email,name\nc1@example.com,"Lee, Sam"\nbad\nc1@example.com,x' });
+  assert.equal(all('SELECT * FROM contacts').length, 1); assert.equal(one('SELECT name FROM contacts').name, 'Lee, Sam');
+});
+test('AI modes: auto, semi-auto, manual, and unsafe replies', async () => {
+  let out = {};
+  const ai = http.createServer((q, s) => { q.resume(); s.setHeader('content-type', 'application/json'); s.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(out) } }] })); }).listen(0);
+  const real = globalThis.fetch;
+  globalThis.fetch = (u, o) => real(String(u).startsWith('https://api.deepseek.com') ? `http://localhost:${ai.address().port}` : u, o);
+  try {
+    setSetting('deepseek_on', '1'); setSetting('deepseek_key', 'k'); setSetting('job_support_provider', 'deepseek');
+    const ask = async (mode, reply) => { out = reply; setSetting('job_support_mode', mode); const id = T.openTicket({ subject: 's', category: 'support', channel: 'web', email: 'q@example.com', name: 'Q', body: 'Hi' }); return [await T.answer(id), id]; };
+    const ok = { reply: 'We are not open yet.', simple: true, needs_human: false };
+    assert.equal((await ask('manual', ok))[0], 'draft');
+    assert.equal((await ask('semi', ok))[0], 'sent');
+    assert.equal((await ask('semi', { ...ok, simple: false }))[0], 'draft');
+    assert.equal((await ask('auto', { ...ok, simple: false }))[0], 'sent');
+    assert.equal((await ask('auto', { ...ok, needs_human: true }))[0], 'draft');
+    assert.equal((await ask('auto', { ...ok, reply: 'Guaranteed returns of 10%!' }))[0], 'draft');
+    const [, id] = await ask('auto', ok);
+    T.addMessage(id, 'agent', 'A person here'); T.addMessage(id, 'customer', 'thanks');
+    assert.equal(await T.answer(id), 'draft', 'AI does not talk over a person');
+    assert.ok(!T.history(id).some((m) => m.author === 'draft'), 'customers never see drafts');
+  } finally { globalThis.fetch = real; ai.close(); }
+});
+test('incoming email becomes tickets, and only the right person can add to one', async () => {
+  const mail = (from, subject, body, extra = '') => receive(`From: ${from}\r\nTo: s@x.co\r\nSubject: ${subject}\r\n${extra}\r\n${body}`, T);
+  const a = await mail('Ann <ann@example.com>', 'Question', 'Hello');
+  assert.ok(a.fresh);
+  assert.equal((await mail('ann@example.com', `Re: [WDC-${a.ticket}] Question`, 'More\n\nOn Monday X wrote:\n> old')).fresh, false);
+  assert.equal(T.history(a.ticket).at(-1).body, 'More');
+  assert.notEqual((await mail('eve@example.com', `Re: [WDC-${a.ticket}]`, 'Let me in')).ticket, a.ticket);
+  assert.equal(await mail('ann@example.com', 'Away', 'Out', 'Auto-Submitted: auto-replied\r\n'), null);
+});
+test('csv parsing', () => assert.deepEqual(parseCsv('a,b\r\n"x ""y""",\n'), [['a', 'b'], ['x "y"', '']]));
+test('chat keeps each visitor separate', async () => {
+  const post = (body, cookie = '') => fetch(`${base}/chat`, { method: 'POST', headers: { 'content-type': 'application/json', origin: base, cookie }, body: JSON.stringify(body) });
+  assert.equal((await post({ message: 'hi' })).status, 400);
+  const r = await post({ message: 'hi', name: 'V', email: 'v@example.com' });
+  const cookie = r.headers.getSetCookie()[0].split(';')[0];
+  assert.equal((await (await fetch(`${base}/chat`, { headers: { cookie } })).json()).messages.length, 1);
+  assert.equal((await (await fetch(`${base}/chat`)).json()).messages.length, 0);
+});

@@ -1,0 +1,67 @@
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { DATA_DIR } from './env.js';
+import { seal, unseal } from './security.js';
+import { SETTINGS, PLANS, LOANS, BLOCKS, TEMPLATES } from './defaults.js';
+import { loadArticles } from './articles.js';
+
+export const db = new DatabaseSync(process.env.DB_FILE || path.join(DATA_DIR, 'whitmore.db'));
+db.exec(`
+PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;
+CREATE TABLE IF NOT EXISTS customers(id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, password TEXT NOT NULL, kind TEXT NOT NULL,
+  name TEXT NOT NULL, company TEXT, country TEXT NOT NULL, currency TEXT NOT NULL, verified INTEGER DEFAULT 0, disabled INTEGER DEFAULT 0,
+  totp TEXT, totp_step INTEGER DEFAULT 0, created TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS admins(id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, password TEXT, name TEXT NOT NULL, role TEXT NOT NULL,
+  perms TEXT NOT NULL DEFAULT '[]', disabled INTEGER DEFAULT 0, totp TEXT, totp_step INTEGER DEFAULT 0, created TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY, kind TEXT NOT NULL, user_id INTEGER NOT NULL, stage TEXT NOT NULL, expires INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS tokens(id TEXT PRIMARY KEY, purpose TEXT NOT NULL, user_id INTEGER NOT NULL, expires INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS plans(id INTEGER PRIMARY KEY, kind TEXT NOT NULL, slug TEXT UNIQUE NOT NULL, name TEXT NOT NULL, data TEXT NOT NULL, pos INTEGER, visible INTEGER DEFAULT 1);
+CREATE TABLE IF NOT EXISTS blocks(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS templates(key TEXT PRIMARY KEY, subject TEXT NOT NULL, body TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS articles(id INTEGER PRIMARY KEY, slug TEXT UNIQUE NOT NULL, title TEXT NOT NULL, summary TEXT NOT NULL, topic TEXT NOT NULL,
+  body TEXT NOT NULL, status TEXT NOT NULL, updated TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS tickets(id INTEGER PRIMARY KEY, subject TEXT NOT NULL, category TEXT NOT NULL, channel TEXT NOT NULL, status TEXT NOT NULL,
+  customer_id INTEGER, email TEXT NOT NULL, name TEXT NOT NULL, token TEXT, assigned INTEGER, created TEXT NOT NULL, updated TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY, ticket_id INTEGER NOT NULL REFERENCES tickets(id), author TEXT NOT NULL, body TEXT NOT NULL,
+  admin_id INTEGER, created TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS outbox(id INTEGER PRIMARY KEY, recipient TEXT NOT NULL, subject TEXT NOT NULL, html TEXT NOT NULL, text TEXT NOT NULL, headers TEXT,
+  status TEXT NOT NULL, tries INTEGER DEFAULT 0, error TEXT, created TEXT NOT NULL, sent TEXT);
+CREATE TABLE IF NOT EXISTS contacts(id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT, company TEXT, source TEXT NOT NULL, unsubscribed INTEGER DEFAULT 0, created TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, admin_id INTEGER, who TEXT NOT NULL, action TEXT NOT NULL, detail TEXT, created TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS i_msg ON messages(ticket_id); CREATE INDEX IF NOT EXISTS i_tic ON tickets(status,updated);
+`);
+
+const cache = new Map();
+const prep = (sql) => cache.get(sql) || (cache.set(sql, db.prepare(sql)), cache.get(sql));
+export const all = (sql, ...a) => prep(sql).all(...a);
+export const one = (sql, ...a) => prep(sql).get(...a);
+export const run = (sql, ...a) => prep(sql).run(...a);
+export const now = () => new Date().toISOString();
+
+const SECRET = new Set(['smtp_pass', 'imap_pass', 'anthropic_key', 'openai_key', 'deepseek_key']);
+export function setting(key) {
+  const row = one('SELECT value FROM settings WHERE key=?', key);
+  if (!row) return SETTINGS[key] ?? '';
+  return SECRET.has(key) ? unseal(row.value) : row.value;
+}
+export function setSetting(key, value) {
+  if (!(key in SETTINGS)) throw new Error(`Unknown setting ${key}`);
+  const v = SECRET.has(key) ? (value ? seal(value) : '') : String(value);
+  run('INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', key, v);
+}
+export const block = (key) => one('SELECT value FROM blocks WHERE key=?', key)?.value ?? BLOCKS[key]?.text ?? '';
+export function audit(admin, action, detail = '') {
+  run('INSERT INTO audit(admin_id,who,action,detail,created) VALUES(?,?,?,?,?)', admin?.id ?? null, admin?.name ?? 'System', action, String(detail).slice(0, 2000), now());
+}
+export const plans = (kind, hidden = false) =>
+  all(`SELECT * FROM plans WHERE kind=? ${hidden ? '' : 'AND visible=1'} ORDER BY pos`, kind).map((p) => ({ ...p, ...JSON.parse(p.data) }));
+
+// First run: put the starting plans, email designs and articles in place. Later edits are never overwritten.
+if (!one('SELECT 1 FROM plans')) {
+  for (const [kind, list] of [['invest', PLANS], ['loan', LOANS]]) {
+    list.forEach(({ slug, name, ...data }, i) => run('INSERT INTO plans(kind,slug,name,data,pos) VALUES(?,?,?,?,?)', kind, slug, name, JSON.stringify(data), i));
+  }
+  for (const [k, t] of Object.entries(TEMPLATES)) run('INSERT INTO templates VALUES(?,?,?)', k, t.subject, t.body);
+  for (const a of loadArticles()) run('INSERT INTO articles(slug,title,summary,topic,body,status,updated) VALUES(?,?,?,?,?,?,?)', a.slug, a.title, a.summary, a.topic, a.body, 'published', now());
+}

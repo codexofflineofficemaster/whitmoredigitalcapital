@@ -1,0 +1,31 @@
+import express from 'express';
+import compression from 'compression';
+import { PROD, TRUST_PROXY } from './env.js';
+import { loadUsers, sameOrigin } from './auth.js';
+import { pub } from './public.js';
+import { account } from './account.js';
+import { admin } from './admin.js';
+import { page, hero } from './views.js';
+
+export const app = express();
+app.disable('x-powered-by');
+app.set('trust proxy', TRUST_PROXY);
+app.use((req, res, next) => {
+  res.set({ 'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'", 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'DENY', 'Permissions-Policy': 'camera=(), microphone=(), geolocation=()' });
+  if (PROD) res.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  next();
+});
+app.use(compression());
+app.use(express.static(new URL('../public', import.meta.url).pathname, { maxAge: PROD ? '1h' : 0, setHeaders: (res, p) => { if (p.includes('/fonts/')) res.set('Cache-Control', 'public, max-age=31536000, immutable'); if (p.endsWith('sw.js')) res.set('Cache-Control', 'no-cache'); } }));
+app.get('/healthz', (_q, res) => res.send('ok'));
+app.use(express.urlencoded({ extended: false, limit: '3mb', parameterLimit: 2000 }), express.json({ limit: '50kb' }));
+app.use((req, _res, next) => { req.body ??= {}; next(); });
+app.use((req, res, next) => { if (/^\/(admin|account|chat|login|reset|verify)/.test(req.path)) res.set('Cache-Control', 'no-store'); next(); });
+app.use(sameOrigin, loadUsers, pub, account);
+app.use('/admin', admin);
+app.use((req, res) => res.status(404).send(page(req, { title: 'Page not found', index: false, body: hero('We cannot find that page', 'Check the address, or use the menu to find what you need.') })));
+app.use((err, req, res, _next) => {
+  const code = err.status >= 400 && err.status < 500 ? err.status : 500;
+  if (code === 500) console.error(err);
+  res.status(code).send(page(req, { title: 'Something went wrong', index: false, body: hero('Something went wrong', 'Nothing was lost on our side. Please go back and try again.') }));
+});
