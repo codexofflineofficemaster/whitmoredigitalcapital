@@ -19,17 +19,35 @@ In your hosting company's control panel, allow incoming ports **80** and **443**
 
 Use the "Console" or "Log in" button in your hosting company's control panel. Everything below is typed or pasted there, one block at a time.
 
+Check the server first:
+
+```
+grep PRETTY_NAME /etc/os-release
+sudo ls /var/www /opt
+```
+
+The first line should say Ubuntu 24.04 or newer, or Debian 12 or newer. If the second command lists folders you recognise from another website, stop and ask for help.
+
 ## 3. Let the server read the code
 
 This makes a key that can only read this one repository.
 
 ```
 sudo apt-get update && sudo apt-get install -y git openssh-client
+sudo install -d -m 700 /root/.ssh
 sudo test -f /root/.ssh/whitmore || sudo ssh-keygen -t ed25519 -N "" -C whitmore-server -f /root/.ssh/whitmore
 sudo cat /root/.ssh/whitmore.pub
 ```
 
-Copy the line that starts with `ssh-ed25519`. On GitHub, open the repository, then **Settings, Deploy keys, Add deploy key**. Paste it, leave "Allow write access" **unticked**, and save. This line is public, so it is fine to copy.
+Copy the line that starts with `ssh-ed25519`. Open [Add deploy key](https://github.com/codexofflineofficemaster/whitmoredigitalcapital/settings/keys/new) on GitHub (or in the repository: **Settings, Deploy keys, Add deploy key**). Type `Whitmore server` as the title, paste the line into "Key", leave "Allow write access" **unticked**, and save. This line is public, so it is fine to copy. The other file, `/root/.ssh/whitmore` without `.pub`, is private and never leaves the server.
+
+Test it:
+
+```
+sudo ssh -i /root/.ssh/whitmore -o IdentitiesOnly=yes -T git@github.com
+```
+
+The first time, it asks if you trust github.com. The ED25519 fingerprint should be `SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU`, which is on [GitHub's published list](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints). If it matches, type `yes`. You should then see "Hi codexofflineofficemaster/whitmoredigitalcapital! You've successfully authenticated". It adds that GitHub does not provide shell access, which is normal. "Permission denied" means the key was not saved on GitHub.
 
 ## 4. Download the code
 
@@ -38,7 +56,7 @@ sudo mkdir -p /opt/whitmore
 sudo git clone -c core.sshCommand="ssh -i /root/.ssh/whitmore -o IdentitiesOnly=yes" git@github.com:codexofflineofficemaster/whitmoredigitalcapital.git /opt/whitmore/app
 ```
 
-The first time, it asks if you trust github.com. Check that the fingerprint matches [GitHub's published list](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints), then type `yes`.
+It ends with "Resolving deltas: 100%, done" or goes back to the prompt without an error.
 
 ## 5. Install
 
