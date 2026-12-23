@@ -71,7 +71,7 @@ export async function answer(id, draftOnly = false) {
   if (!before.length) return 'stale';
   // Once a person has replied, AI only drafts, so it never talks over the team.
   const personInvolved = t.handler === 'person';
-  working.add(id);
+  if (!draftOnly) working.add(id); // A draft for the team must not show the customer that someone is typing.
   try {
     const r = await draftReply(t, before);
     if (gone() || talk().length !== before.length) return 'stale';

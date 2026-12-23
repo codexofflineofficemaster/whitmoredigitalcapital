@@ -1,3 +1,5 @@
+import { inline as marks, unmark } from '../public/format.js';
+
 class Raw { constructor(s) { this.s = s; } toString() { return this.s; } }
 export const raw = (s) => new Raw(s);
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -5,9 +7,7 @@ const out = (v) => (v instanceof Raw ? v.s : Array.isArray(v) ? v.map(out).join(
 /** Tagged template: every value is escaped unless it is itself `h` output or `raw()`. */
 export const h = (s, ...v) => new Raw(s.reduce((a, x, i) => a + out(v[i - 1]) + x));
 
-const inline = (s) => esc(s)
-  .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-  .replace(/\[([^\]]+)\]\(((?:https?:\/\/|\/|mailto:)[^\s)]+)\)/g, '<a href="$2">$1</a>');
+const inline = (s) => marks(esc(s));
 /** Small, safe Markdown: headings, lists, tables, paragraphs, bold and links. HTML in the source is shown as text. */
 export const anchor = (t) => t.toLowerCase().replace(/\(.*?\)/g, '').trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 export const headings = (src) => String(src).split('\n').filter((l) => l.startsWith('## ')).map((l) => l.slice(3).trim());
@@ -28,7 +28,8 @@ export function md(src) {
     return `<p>${lines.map(inline).join('<br>')}</p>`;
   }).join('\n'));
 }
-export const plain = (s) => String(s).replace(/\*\*/g, '').replace(/\[([^\]]+)\]\(([^)]+)\)/g, '$1: $2');
+export { unmark };
+export const plain = (s) => unmark(s).replace(/\*\*/g, '').replace(/\[([^\]]+)\]\(([^)]+)\)/g, '$1: $2');
 export const money = (n, cur = 'USD') => new Intl.NumberFormat('en-US', { style: 'currency', currency: cur, maximumFractionDigits: 0 }).format(n);
 export const date = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 export const when = (iso) => `${date(iso)}, ${iso.slice(11, 16)} UTC`;

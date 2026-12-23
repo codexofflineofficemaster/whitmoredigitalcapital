@@ -303,6 +303,21 @@ test('notes about a person follow them, stay with the team, and go when they go'
   await boss(`/admin/tickets/${b.id}/notes`, { note: 'Second note' }); await ab(a.id, { do: 'delete' }); assert.equal((await about(b.id)).length, 2, 'kept while they have another chat');
   await boss(`/admin/tickets/${b.id}/notes`, { drop: String(one('SELECT max(id) n FROM people_notes').n) }); assert.equal((await about(b.id)).length, 1); await ab(b.id, { do: 'delete' }); assert.equal(one('SELECT count(*) n FROM people_notes').n, 0);
 });
+test('formatting: only known fonts, sizes and colours, and each place shows what it can', async () => {
+  const { html } = await import('../src/telegram.js'), { wa } = await import('../src/whatsapp.js'), { plain } = await import('../src/html.js'), x = '{color:red}{i}**Hi**{/i}{/color} {u}you{/u} {font:georgia}there{/font} {s}no{/s}';
+  assert.equal(md(x).toString(), '<p><font color="#a3200d"><em><strong>Hi</strong></em></font> <u>you</u> <font face="Georgia,serif">there</font> <s>no</s></p>');
+  assert.equal(html(x), '<i><b>Hi</b></i> <u>you</u> there <s>no</s>'); assert.equal(wa(x), '_*Hi*_ you there ~no~'); assert.equal(plain(x), 'Hi you there no');
+  assert.equal(md('{font:constructor}<b onclick=x>{/font}{color:"x}').toString(), '<p>&lt;b onclick=x&gt;{color:&quot;x}</p>'); assert.ok(checkClaims('Returns are guar{i}ant{/i}**eed**.').length);
+});
+test('an AI draft comes back to the page without sending or showing the customer that someone types', async () => {
+  const w = outsideWorld(), id = T.openTicket({ subject: 'Fees', category: 'support', channel: 'chat', email: 'dee@example.com', name: 'Dee', body: 'What are the fees?' });
+  const real = globalThis.fetch; const typing = []; globalThis.fetch = async (u, o) => { if (String(u).includes('deepseek')) typing.push(T.working.has(id)); return real(u, o); };
+  try {
+    let r = await boss(`/admin/tickets/${id}/draft`, { x: '1' }); assert.equal(r.status, 400); assert.match(JSON.parse(r.text).error, /switched off/); aiOn(true);
+    r = await boss(`/admin/tickets/${id}/draft`, { x: '1' }); assert.deepEqual(JSON.parse(r.text), { text: 'Read [fees](/fees).' }); assert.deepEqual(typing, [false]); assert.ok(!T.history(id).some((m) => m.author === 'ai'));
+    assert.equal((await client()(`/admin/tickets/${id}/draft`, { x: '1' })).to, '/admin/login');
+  } finally { w.done(); aiOn(false); }
+});
 test('messaging app icons show on the website only when connected and switched on', async () => {
   const home = async () => (await client()('/')).text, was = ['telegram_bot', 'whatsapp_number'].map((k) => [k, setting(k)]);
   try {

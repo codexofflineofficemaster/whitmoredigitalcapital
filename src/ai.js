@@ -1,5 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { setting, all, one, plans, block } from './db.js';
+import { unmark } from '../public/format.js';
 import { STATUS, PROVIDERS, FAQ_KEYS } from './defaults.js';
 import { checkClaims } from './claims.js';
 import { report } from './health.js';
@@ -59,7 +60,7 @@ export async function draftReply(ticket, history) {
   const system = `You answer customers of Whitmore Digital Capital as its AI assistant. Write in plain, warm, short sentences, in the customer's language.${job === 'chat' ? ` This is a live chat, so answer in one to three short sentences. You may link to one page of the website as [words](/path), using only these: /invest, /fixed-term, /loans, /fees, /risk, /opening, /help, /learn, /security, /deposits-and-withdrawals, /how-returns-are-earned. Do not ask for their name or email. They have already been asked.` : ''}\n${RULES}\n\n${FACTS()}\n
 Return only JSON: {"reply": "the message to the customer", "simple": true or false, "needs_human": true or false}.
 "simple" is true only for a general question fully answered by the facts above. "needs_human" is true for complaints, account problems, security, legal, licences, money already sent, distress, or when the customer asks for a person.`;
-  const messages = history.map((m) => ({ role: m.author === 'customer' ? 'user' : 'assistant', content: m.body }));
+  const messages = history.map((m) => ({ role: m.author === 'customer' ? 'user' : 'assistant', content: unmark(m.body) }));
   while (messages.length && messages[0].role !== 'user') messages.shift();
   const r = parseJson(await complete(setting(`job_${job}_provider`), system, messages));
   if (typeof r.reply !== 'string' || !r.reply.trim()) throw new Error('The AI reply was empty.');

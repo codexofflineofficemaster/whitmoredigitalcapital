@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import QRCode from 'qrcode';
 import { h, raw, md, when, date } from './html.js';
-import { field, area, select, note } from './views.js';
+import { asset, field, area, select, note } from './views.js';
 import { all, one, run, now, setting, setSetting, blockRaw, plans, audit, db } from './db.js';
 import { hashPassword, checkPassword, newTotpSecret, checkTotp, seal, unseal } from './security.js';
 import { startSession, endSession, setCookie, readCookie, clearCookie, endAll, needAdmin, need, makeToken, peekToken, useToken, limit } from './auth.js';
@@ -131,7 +131,7 @@ const ticketPage = (req, t, msg, text) => {
 <form method="post" action="/admin/tickets/${t.id}/set" class="bar">${select('Type', 'category', Object.entries(CAT), t.category)}${select('Status', 'status', Object.entries(ST), t.status)}${select('Handled by', 'assigned', [['', 'Nobody yet'], ...all('SELECT id,name FROM admins WHERE disabled=0').map((a) => [a.id, a.name])], t.assigned ?? '')}<button class="btn small">Update</button></form>
 ${card(`Notes about ${t.name}`, notesCard(ofTicket(t), `/admin/tickets/${t.id}/notes`, req.admin))}
 ${thread(list.filter((m) => m.author !== 'draft'))}
-${saved.length > 0 && h`<form class="bar">${select('Saved reply', 'reply', saved.map((r) => [r.id, r.title]))}<button class="btn small plain">Use it</button></form>`}<form method="post" class="form reply">${draft && text === undefined && h`<p class="note">AI wrote this draft. Check and edit it before sending.</p>`}${area('Reply', 'message', text ?? draft?.body ?? '', { rows: 9 })}<div class="row"><button class="btn" name="do" value="send">Send reply</button><button class="btn plain" name="do" value="note">Save as internal note</button><button class="btn plain" name="do" value="draft" formnovalidate>Ask AI for a draft</button></div></form>${mayDelete(t, req.admin) && h`<form method="post" action="/admin/tickets/delete" class="row"><input type="hidden" name="ids" value="${t.id}"><button class="btn danger">Delete this ticket</button></form>`}`, msg);
+${saved.length > 0 && h`<form class="bar" id="use-reply"><label>Saved reply<select name="reply">${saved.map((r) => h`<option value="${r.id}" data-body="${r.body.replaceAll('{{name}}', t.name.split(' ')[0])}">${r.title}</option>`)}</select></label><button class="btn small plain">Use it</button></form>`}<form method="post" class="form reply" data-ticket="${t.id}">${draft && text === undefined && h`<p class="note">AI wrote this draft. Check and edit it before sending.</p>`}${area('Reply', 'message', text ?? draft?.body ?? '', { rows: 9, rich: outside(t.channel) ? t.channel : '' })}<div class="row"><button class="btn" name="do" value="send">Send reply</button><button class="btn plain" name="do" value="note">Save as internal note</button><button class="btn plain" name="do" value="draft" formnovalidate>Ask AI for a draft</button></div></form>${mayDelete(t, req.admin) && h`<form method="post" action="/admin/tickets/delete" class="row"><input type="hidden" name="ids" value="${t.id}"><button class="btn danger">Delete this ticket</button></form>`}<script src="${asset('editor.js')}" type="module"></script>`, msg);
 };
 const getTicket = (req, res, next) => { req.ticket = one('SELECT * FROM tickets WHERE id=?', Number(req.params.id) || 0); return req.ticket ? next() : res.status(404).send(show(req, 'Ticket not found', '')); };
 // Deleting takes two steps: the first shows what would go.
@@ -145,14 +145,20 @@ admin.post('/tickets/delete', need('tickets'), need('remove'), (req, res) => {
 });
 const saveNote = (req, p) => (req.body.drop ? dropNote(p, req.body.drop, req.admin) : addNote(p, req.body.note, req.admin));
 admin.post('/tickets/:id/notes', need('tickets'), getTicket, (req, res) => { saveNote(req, ofTicket(req.ticket)); res.redirect(`/admin/tickets/${req.ticket.id}?ok=1`); });
+/** Asks the AI for a draft and gives back [text, or why there is none]. Drafting by hand never sends, whatever mode is set. */
+async function draftNow(t) {
+  const r = await answer(t.id, true);
+  if (r === 'draft') return [one("SELECT body FROM messages WHERE ticket_id=? AND author='draft' ORDER BY id DESC", t.id)?.body || '', 'The draft is gone. Please ask again.'];
+  return ['', { off: 'The AI provider for this kind of ticket is switched off. Turn it on under AI.', error: 'AI could not write a draft. The reason is in the notes.', refused: aiBarred(t), stale: 'The conversation changed while AI was writing. Please ask again.' }[r]];
+}
+admin.post('/tickets/:id/draft', need('tickets'), limit('draft', 60, 10), getTicket, async (req, res) => { const [text, error] = await draftNow(req.ticket); return text ? res.json({ text }) : res.status(400).json({ error }); });
 admin.get('/tickets/:id', need('tickets'), getTicket, (req, res) => res.send(ticketPage(req, req.ticket)));
 admin.post('/tickets/:id', need('tickets'), getTicket, async (req, res) => {
   const t = req.ticket, text = String(req.body.message || '').trim();
   if (req.body.do === 'draft') {
-    // Drafting by hand never sends, whatever mode is set.
-    const r = await answer(t.id, true);
+    const [body, why] = await draftNow(t);
     if (!one('SELECT 1 FROM tickets WHERE id=?', t.id)) return res.redirect('/admin/tickets');
-    return res.send(ticketPage(req, t, r === 'off' ? note('bad', 'The AI provider for this kind of ticket is switched off. Turn it on under AI.') : r === 'error' ? note('bad', 'AI could not write a draft. The reason is in the notes.') : r === 'refused' ? note('bad', aiBarred(t)) : ''));
+    return res.send(ticketPage(req, t, body ? '' : note('bad', why)));
   }
   if (!text) return res.send(ticketPage(req, t, note('bad', 'Write a message first.')));
   if (req.body.do === 'note') addMessage(t.id, 'note', text, req.admin.id);

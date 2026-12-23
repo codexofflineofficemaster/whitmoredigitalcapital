@@ -2,6 +2,7 @@
  * Statements this site must not make. Checked on every page edit, article, plan, email design,
  * team reply and AI reply. A sentence that denies the claim ("returns are not guaranteed") is fine.
  */
+import { unmark } from '../public/format.js';
 const RULES = [
   [/\bfdic\b/i, 'FDIC cover. Crypto assets are not FDIC insured.'],
   [/\b(sipc|federally insured|government[- ]backed|fully (insured|backed))\b/i, 'insurance or government backing.'],
@@ -17,7 +18,7 @@ const RULES = [
 const DENIES = /\b(no|not|never|none|neither|nor|without|cannot|don't|doesn't|isn't|aren't|won't|can't|nobody|avoid|beware|scam\w*|warning)\b/i;
 export function checkClaims(...texts) {
   const found = new Set();
-  for (const s of texts.join('\n').replace(/<[^>]+>/g, ' ').split(/(?<=[.!?])\s+|\n+/)) {
+  for (const s of unmark(texts.join('\n')).replace(/(?<=\w)\*\*(?=\w)/g, '').replace(/<[^>]+>/g, ' ').split(/(?<=[.!?])\s+|\n+/)) {
     for (const [re, why] of RULES) {
       const m = s.match(re);
       if (!m) continue;

@@ -1,6 +1,6 @@
 /** Telegram, through an official bot. The website asks Telegram for new messages, so nothing has to reach the server from outside. */
 import { run, setting, setSetting } from './db.js';
-import { esc } from './html.js';
+import { esc, unmark } from './html.js';
 import { SITE_URL } from './env.js';
 import { STATUS } from './defaults.js';
 import { report } from './health.js';
@@ -18,7 +18,8 @@ async function api(method, body = {}, { token = setting('telegram_token'), ms = 
   const code = d.error_code || r.status;
   throw Object.assign(new Error(code === 401 ? 'Telegram did not accept the bot key.' : code === 403 ? 'The customer has blocked the bot in Telegram.' : `Telegram: ${d.description || code}`), { code, retry: code === 429 ? (d.parameters?.retry_after || 5) * 1000 : code >= 500 ? 10e3 : code === 401 ? 60e3 : 0 });
 }
-const inline = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|\/[^\s)]*)\)/g, (_m, t, u) => `<a href="${u.startsWith('/') ? SITE_URL + u : u}">${t}</a>`);
+// Telegram shows bold, italic, underline and strike. It has no fonts, sizes or colours, so those are left out.
+const inline = (s) => unmark(esc(s).replace(/\{([ius])\}(.+?)\{\/\1\}/g, '<$1>$2</$1>')).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|\/[^\s)]*)\)/g, (_m, t, u) => `<a href="${u.startsWith('/') ? SITE_URL + u : u}">${t}</a>`);
 export const html = (text) => marks(text, { line: inline, head: (s) => `<b>${esc(s)}</b>` });
 const post = (chat, body, buttons) => api('sendMessage', { chat_id: chat, text: body, parse_mode: 'HTML', link_preview_options: { is_disabled: true }, ...(buttons ? { reply_markup: { inline_keyboard: buttons.map(([t, d]) => [{ text: t, callback_data: d }]) } } : {}) });
 plug('telegram', {

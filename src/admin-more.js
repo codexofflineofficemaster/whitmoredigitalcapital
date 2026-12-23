@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { h, raw, when } from './html.js';
-import { field, area, note } from './views.js';
+import { asset, field, area, note } from './views.js';
 import { all, one, run, now, setting, audit } from './db.js';
 import { need, limit, endAll, endSession, startSession } from './auth.js';
 import { checkClaims } from './claims.js';
@@ -90,7 +90,7 @@ ${x.id && h`<fieldset class="panel"><legend>Send it</legend>${field('Send later,
 
   // ---- Saved replies
   admin.get('/replies', need('tickets'), (req, res) => res.send(repliesPage(req)));
-  const repliesPage = (req, msg) => show(req, 'Saved replies', h`<p>Answers your team uses often. Pick one on a ticket, change what you need, then send. <code>{{name}}</code> becomes the customer's first name.</p>${[...all('SELECT * FROM replies ORDER BY title'), {}].map((r) => h`<details class="edit" ${raw(r.id ? '' : 'data-new')}><summary>${r.id ? h`<b>${r.title}</b>` : 'Add a saved reply'}</summary><form method="post" class="form"><input type="hidden" name="id" value="${r.id || ''}">${field('Name', 'title', { value: r.title, attrs: 'maxlength="80"' })}${area('Message', 'body', r.body || '', { rows: 7 })}<div class="row"><button class="btn">Save</button>${r.id && h`<button class="btn plain" name="do" value="delete" formnovalidate>Delete</button>`}</div></form></details>`)}`, msg);
+  const repliesPage = (req, msg) => show(req, 'Saved replies', h`<p>Answers your team uses often. Pick one on a ticket, change what you need, then send. <code>{{name}}</code> becomes the customer's first name.</p>${[...all('SELECT * FROM replies ORDER BY title'), {}].map((r) => h`<details class="edit" ${raw(r.id ? '' : 'data-new')}><summary>${r.id ? h`<b>${r.title}</b>` : 'Add a saved reply'}</summary><form method="post" class="form"><input type="hidden" name="id" value="${r.id || ''}">${field('Name', 'title', { value: r.title, attrs: 'maxlength="80"' })}${area('Message', 'body', r.body || '', { rows: 7, rich: '' })}<div class="row"><button class="btn">Save</button>${r.id && h`<button class="btn plain" name="do" value="delete" formnovalidate>Delete</button>`}</div></form></details>`)}<script src="${asset('editor.js')}" type="module"></script>`, msg);
   admin.post('/replies', need('tickets'), (req, res) => {
     const { id, title = '', body = '' } = req.body, r = one('SELECT * FROM replies WHERE id=?', Number(id) || 0);
     if (req.body.do === 'delete' && r) { run('DELETE FROM replies WHERE id=?', r.id); audit(req.admin, 'Deleted saved reply', r.title); return res.redirect('/admin/replies?ok=1'); }
@@ -102,7 +102,7 @@ ${x.id && h`<fieldset class="panel"><legend>Send it</legend>${field('Send later,
   });
 
   // ---- Write to someone first
-  const writeForm = (req, v = {}, msg) => show(req, 'Write to someone', h`<p>This opens a ticket, so the answer comes back here. Use it to answer or follow up with one person, not for marketing.</p><form method="post" action="/admin/write" class="form"><div class="form cols">${field('Name', 'name', { value: v.name, attrs: 'maxlength="80"' })}${field('Email', 'email', { type: 'email', value: v.email })}</div>${field('Subject', 'subject', { value: v.subject, attrs: 'maxlength="120"' })}${area('Message', 'message', v.message || '', { rows: 10 })}<button class="btn">Send</button></form>`, msg);
+  const writeForm = (req, v = {}, msg) => show(req, 'Write to someone', h`<p>This opens a ticket, so the answer comes back here. Use it to answer or follow up with one person, not for marketing.</p><form method="post" action="/admin/write" class="form"><div class="form cols">${field('Name', 'name', { value: v.name, attrs: 'maxlength="80"' })}${field('Email', 'email', { type: 'email', value: v.email })}</div>${field('Subject', 'subject', { value: v.subject, attrs: 'maxlength="120"' })}${area('Message', 'message', v.message || '', { rows: 10, rich: '' })}<button class="btn">Send</button></form><script src="${asset('editor.js')}" type="module"></script>`, msg);
   admin.get('/write', need('tickets'), (req, res) => { const c = req.admin.can('customers') && one('SELECT name,email FROM customers WHERE id=?', Number(req.query.to) || 0); res.send(writeForm(req, c || {})); });
   admin.post('/write', need('tickets'), limit('write', 60, 60), (req, res) => {
     const b = req.body, email = String(b.email || '').toLowerCase().trim(), text = String(b.message || '').trim();

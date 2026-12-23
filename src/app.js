@@ -18,7 +18,7 @@ app.use((req, res, next) => {
   next();
 });
 app.use(compression());
-app.use(express.static(new URL('../public', import.meta.url).pathname, { maxAge: PROD ? '1h' : 0, setHeaders: (res, p) => { if (p.includes('/fonts/')) res.set('Cache-Control', 'public, max-age=31536000, immutable'); if (p.endsWith('sw.js')) res.set('Cache-Control', 'no-cache'); } }));
+app.use(express.static(new URL('../public', import.meta.url).pathname, { maxAge: PROD ? '1h' : 0, setHeaders: (res, p) => { if (p.includes('/fonts/')) res.set('Cache-Control', 'public, max-age=31536000, immutable'); if (p.endsWith('sw.js') || (p.endsWith('.js') && !res.req.query.v)) res.set('Cache-Control', 'no-cache'); } }));
 app.get('/healthz', (_q, res) => res.send('ok'));
 // Signed by Meta over the exact bytes, so this comes before anything reads the body.
 app.use('/hooks', limit('hooks', 3000, 1), hooks);

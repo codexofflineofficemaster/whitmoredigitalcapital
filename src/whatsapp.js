@@ -5,6 +5,7 @@
 import crypto from 'node:crypto';
 import express, { Router } from 'express';
 import { one, run, now, setting, setSetting } from './db.js';
+import { unmark } from '../public/format.js';
 import { sha, token as random } from './security.js';
 import { SITE_URL } from './env.js';
 import { report } from './health.js';
@@ -35,7 +36,8 @@ async function api(path, { body, method = body ? 'POST' : 'GET', token = setting
   throw Object.assign(new Error(text), { code, account: code in ACCOUNT, retry: LATER.has(code) || r.status >= 500 ? 30e3 : 0 });
 }
 const link = (u) => (u.startsWith('/') ? SITE_URL + u : u);
-const inline = (s) => s.replace(/\*\*(.+?)\*\*/g, '*$1*').replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|\/[^\s)]*)\)/g, (_m, t, u) => `${t}: ${link(u)}`);
+// WhatsApp shows bold, italic and strike only.
+const inline = (s) => unmark(s.replace(/\{i\}(.+?)\{\/i\}/g, '_$1_').replace(/\{s\}(.+?)\{\/s\}/g, '~$1~')).replace(/\*\*(.+?)\*\*/g, '*$1*').replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|\/[^\s)]*)\)/g, (_m, t, u) => `${t}: ${link(u)}`);
 export const wa = (text) => marks(text, { line: inline, head: (s) => `*${s}*` });
 /** address is JSON: { to } with a phone number, or { recipient } with the ID WhatsApp gives for people who hide their number. */
 async function post(address, text, buttons) {

@@ -76,6 +76,6 @@ ${chat && chatWindow()}
 export const note = (kind, text) => text && h`<p class="note ${kind}" role="${kind === 'bad' ? 'alert' : 'status'}">${text}</p>`;
 export const hero = (title, intro) => h`<section class="lead"><div class="wrap">${raw(TRAIL)}<h1>${title}</h1>${intro && h`<p>${intro}</p>`}</div>${sideSeal}</section>`;
 export const field = (label, name, o = {}) => h`<label>${label}${o.hint && h`<small>${o.hint}</small>`}<input name="${name}" type="${o.type || 'text'}" value="${o.value ?? ''}" ${raw(o.optional ? '' : 'required')} ${raw(o.attrs || '')}></label>`;
-export const area = (label, name, value, o = {}) => h`<label>${label}${o.hint && h`<small>${o.hint}</small>`}<textarea name="${name}" rows="${o.rows || 5}" ${raw(o.optional ? '' : 'required')}>${value}</textarea></label>`;
+export const area = (label, name, value, o = {}) => h`<label>${label}${o.hint && h`<small>${o.hint}</small>`}<textarea name="${name}" rows="${o.rows || 5}" ${raw(o.optional ? '' : 'required')} ${o.rich !== undefined && h`data-rich="${o.rich}"`}>${value}</textarea></label>`;
 export const select = (label, name, options, value, hint) => h`<label>${label}${hint && h`<small>${hint}</small>`}<select name="${name}">${options.map(([v, t]) => h`<option value="${v}" ${raw(String(v) === String(value) ? 'selected' : '')}>${t}</option>`)}</select></label>`;
 export { esc };
