@@ -622,6 +622,11 @@ test('Microsoft mailbox: only a super admin connects it, mail becomes tickets on
     const sent = log.find((x) => x.u.endsWith('/sendMail')), raw = Buffer.from(sent.o.body, 'base64').toString(); assert.match(raw, /From: Whitmore Digital Capital <help@example.com>/); assert.match(raw, /To: ms-boss@example.com/); assert.equal(one('SELECT status FROM outbox ORDER BY id DESC LIMIT 1').status, 'sent');
     assert.equal(await receive('From: help@example.com\r\nSubject: x\r\n\r\ny', T), null, 'our own address is skipped');
     await boss('/admin/microsoft', { do: 'off' }); assert.equal(M.msOn(), false); assert.equal(setting('ms_refresh'), '');
-    refused = 'AADSTS7000222: expired'; assert.match((await boss(back((await go()).searchParams.get('state')))).text, /client secret has expired/);
+    // Without a secret: none is sent, PKCE still is, and a Web address is explained.
+    assert.equal((await save({ secret: '', tenant: 'common', open: '1' })).status, 302); assert.equal(setting('ms_secret'), '');
+    const s3 = await go(); assert.equal(s3.pathname, '/common/oauth2/v2.0/authorize'); assert.equal((await boss(back(s3.searchParams.get('state')))).status, 302);
+    const last = log.findLast((x) => x.u.includes('/token')).o.body; assert.equal(last.get('client_secret'), null); assert.ok(last.get('code_verifier')); assert.equal(M.msOn(), true);
+    refused = 'AADSTS7000218: must contain client_secret'; assert.match((await boss(back((await go()).searchParams.get('state')))).text, /redirect address is saved under Web/);
+    assert.equal((await save({ tenant: 'nonsense' })).status, 400); refused = 'AADSTS7000222: expired'; assert.match((await boss(back((await go()).searchParams.get('state')))).text, /client secret has expired/);
   } finally { globalThis.fetch = real; app.set('trust proxy', 0); M.msDisconnect(); }
 });

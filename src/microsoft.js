@@ -17,20 +17,24 @@ export const isFree = (a) => /@(outlook|hotmail|live|msn)\./i.test(a);
 let access = null, asking = null; // The hour-long pass stays in memory only.
 export function msDisconnect() { access = null; for (const k of ['ms_refresh', 'ms_address', 'ms_since', 'ms_cursor']) setSetting(k, ''); run('DELETE FROM mail_seen'); run("DELETE FROM health WHERE key IN ('mail','inbox')"); }
 /** Returns what is wrong, or null once saved. New keys always need a new sign-in. */
-export function msSave({ app, tenant, secret }) {
+export function msSave({ app, tenant, secret, open = false }) {
   if (!GUID.test(app)) return 'The application (client) ID does not look right. It has 36 characters, with dashes.';
-  if (tenant && !GUID.test(tenant)) return 'The directory (tenant) ID does not look right. It has 36 characters, with dashes.';
+  tenant = tenant.toLowerCase();
+  if (tenant && !GUID.test(tenant) && !['common', 'organizations', 'consumers'].includes(tenant)) return 'The directory (tenant) ID does not look right. It has 36 characters with dashes, or is the word common.';
   if (GUID.test(secret)) return 'That is the Secret ID. Copy the text in the Value column instead.';
-  if (secret ? !/^\S{16,200}$/.test(secret) : !setting('ms_secret')) return 'Paste the client secret value.';
-  if (secret || app !== setting('ms_app') || tenant !== setting('ms_tenant')) { msDisconnect(); setSetting('ms_app', app); setSetting('ms_tenant', tenant); if (secret) setSetting('ms_secret', secret); }
+  if (secret && !/^\S{16,200}$/.test(secret)) return 'The client secret does not look right. Copy the Value again, or leave the box empty.';
+  const kept = open ? '' : secret || setting('ms_secret'); // Without one, the sign-in is proved by PKCE alone.
+  if (kept !== setting('ms_secret') || app !== setting('ms_app') || tenant !== setting('ms_tenant')) { msDisconnect(); setSetting('ms_app', app); setSetting('ms_tenant', tenant); setSetting('ms_secret', kept); }
   return null;
 }
-const SAY = [[/AADSTS7000222/, 'The client secret has expired. Make a new one in Microsoft and save it in Settings.'], [/AADSTS7000215|invalid_client/, 'Microsoft does not accept the client secret. Copy the Value, not the Secret ID, and save it again.'],
+const SAY = [[/AADSTS7000218/, 'Microsoft asks for a client secret, because the redirect address is saved under Web. Add the secret, or move the address to Mobile and desktop applications.'], [/AADSTS700025/, 'This app is set up to work without a secret. Tick Remove the saved secret in Settings and save.'],
+  [/AADSTS9002327/, 'The redirect address is saved under Single-page application. Move it to Web, or to Mobile and desktop applications.'], [/AADSTS50194/, 'This app is for one organization only. Put its Directory (tenant) ID in Settings instead of common.'],
+  [/AADSTS7000222/, 'The client secret has expired. Make a new one in Microsoft and save it in Settings.'], [/AADSTS7000215|invalid_client/, 'Microsoft does not accept the client secret. Copy the Value, not the Secret ID, and save it again.'],
   [/AADSTS700016/, 'Microsoft does not know this application ID. Check both IDs.'], [/AADSTS(65001|90094|90095)|consent_required/, 'The permissions are not approved. In Microsoft, open API permissions and press Grant admin consent.'],
   [/access_denied/, 'The sign-in was cancelled, or the permissions were not accepted.'], [/invalid_grant|interaction_required/, 'Microsoft ended the sign-in. Open Settings and press Sign in with Microsoft again.']];
 const explain = (d) => { const s = `${d.error || ''} ${d.error_description || ''}`; return SAY.find(([r]) => r.test(s))?.[1] || `Microsoft refused the sign-in. ${s.trim().split(/[\r\n]/)[0].slice(0, 200)}`; };
 async function ask(body) {
-  const r = await fetch(`${LOGIN}/${setting('ms_tenant') || 'common'}/oauth2/v2.0/token`, { method: 'POST', signal: AbortSignal.timeout(15e3), body: new URLSearchParams({ client_id: setting('ms_app'), client_secret: setting('ms_secret'), scope: SCOPE, ...body }) });
+  const r = await fetch(`${LOGIN}/${setting('ms_tenant') || 'common'}/oauth2/v2.0/token`, { method: 'POST', signal: AbortSignal.timeout(15e3), body: new URLSearchParams({ client_id: setting('ms_app'), ...(setting('ms_secret') && { client_secret: setting('ms_secret') }), scope: SCOPE, ...body }) });
   const d = await r.json().catch(() => ({}));
   if (!r.ok || !d.access_token) throw new Error(explain(d));
   return d;
