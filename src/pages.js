@@ -46,7 +46,7 @@ export const related = (paths) => { const found = paths.map((p) => [p, PAGES.get
 const LEGAL = new Set(['/terms', '/privacy', '/cookies', '/risk', '/disclosures', '/aml-policy', '/acceptable-use', '/electronic-documents', '/legal', '/complaints']);
 export const legalDate = (path) => LEGAL.has(path) && h`<p class="fine">Current version: ${setting('legal_date')}</p>`;
 const countries = () => h`<section class="tint"><div class="wrap band"><h2>Countries where you can register</h2><div class="lands">${Object.entries(openCountries()).map(([r, l]) => h`<div><h3>${r} <small>${l.length}</small></h3><p>${l.map(countryName).sort().join(', ')}</p></div>`)}</div><p class="fine">Being on this list means that you can open an account. It does not mean that a service is available or permitted in your country.</p></div></section>`;
-for (const p of longPages) add(p.route, p.title, p.desc, () => h`${hero(block(`${p.key}_heading`), block(`${p.key}_intro`))}${p.route === '/who-can-join' && countries()}${doc(block(`${p.key}_text`), legalDate(p.route))}${related(p.related)}`);
+for (const p of longPages) add(p.route, p.title, p.desc, () => h`${hero(block(`${p.key}_heading`), block(`${p.key}_intro`))}${p.route === '/who-can-join' && countries()}${doc(block(`${p.key}_text`), legalDate(p.route))}${p.route === '/deposits-and-withdrawals' && coinBand('tint')}${related(p.related)}`);
 
 // ---- One page for each investment plan and loan
 const facts = (rows) => h`<dl class="factbar">${rows.map(([t, d]) => h`<div><dt>${t}</dt><dd>${d}</dd></div>`)}</dl>`;
@@ -99,7 +99,12 @@ add('/loan-health', 'Loan health and margin calls', 'See how a price fall affect
 
 add('/transparency', 'Transparency', 'What Whitmore will publish, how often, and what is still missing today.', () => h`${hero('Check us, do not just trust us', block('transparency_intro'))}<section class="wrap band">${md(block('transparency_table'))}</section><section class="tint">${prose('transparency_body')}</section>`);
 add('/custody', 'Custody', 'Who holds customer crypto, whether it is lent out, and what happens if a company fails.', () => h`${hero('Who holds your crypto?', 'The questions to ask any crypto company, and our answers today.')}${prose('custody_body')}`);
-add('/assets', 'Supported assets', 'The digital assets Whitmore plans to support, what each would be used for, and its main risk.', () => h`${hero('A short list, on purpose', 'These are the assets we plan to support when the service opens.')}<section class="wrap band">${md(block('assets_table'))}</section><section class="tint">${prose('assets_body')}</section>`);
+/** The planned coins, read from the table that the team edits in admin: name and short name. */
+export const coinList = () => [...block('assets_table').matchAll(/^\|\s*([^|(]+?)\s*\(([^)|]+)\)\s*\|/gm)].map(([, name, sym]) => ({ name, sym }));
+/** A row of coins that links to the full table. */
+export const coinRow = () => { const l = coinList(); return l.length > 0 && h`<ul class="coin-row" aria-label="Coins we plan to accept">${l.map((c) => h`<li><b>${c.sym}</b>${c.name !== c.sym && h`<span>${c.name}</span>`}</li>`)}</ul>`; };
+export const coinBand = (cls = '') => coinList().length > 0 && h`<section class="${cls}"><div class="wrap band"><div class="split"><h2>${coinList().length} coins we plan to accept</h2><p>For deposits into investment plans when the service opens. Nothing can be sent yet. <a href="/assets">Networks, uses and risks of each coin</a></p></div>${coinRow()}</div></section>`;
+add('/assets', 'Coins we plan to accept', 'The cryptocurrencies Whitmore plans to accept for deposits, with the network, planned use and main risk of each one.', () => h`${hero('Coins we plan to accept', `${coinList().length} large cryptocurrencies, including bitcoin, ether and dollar coins. This is the plan for when the service opens.`)}<section class="wrap band"><p class="note warn"><b>Nothing can be deposited today.</b> If anyone gives you an address and says it is ours, it is a scam.</p>${coinRow()}${md(block('assets_table'))}<p class="fine">Planned coins and networks, which may change before opening and may differ by country.</p></section><section class="tint">${prose('assets_body')}</section>`);
 add('/companies', 'For companies', 'Digital asset investment and working capital loans for companies, and what a business needs to register.', () => {
   const loan = plans('loan').find((p) => p.slug === 'business') || plans('loan').at(-1), top = plans('invest').at(-1);
   return h`${hero('Digital assets for company treasuries', block('companies_intro'))}<section class="wrap band pair"><div><h2>Working capital</h2>${loan && h`<p>Raise cash against crypto the company already holds.</p><dl><div><dt>Loan size</dt><dd>${money(loan.min)} to ${money(loan.max)}</dd></div><div><dt>Length</dt><dd>${months(loan.months)}</dd></div><div><dt>Security</dt><dd>${loan.security}% of the loan</dd></div></dl>`}<p><a href="/loans">See all loans</a></p></div>
@@ -142,6 +147,10 @@ const library = () => {
   ] };
   return index.rows;
 };
+/** Pages an answer is read from as a whole. The calculators are left out, so that their example figures are not taken for facts. */
+const SKIP = new Set(['/', '/site-map', '/status', '/tools', '/plan-finder', '/glossary', '/learn', '/markets', '/news', '/contact']);
+const readable = (html) => strip(String(html).replace(/<form[\s\S]*?<\/form>|<section class="tint"><div class="wrap band next">[\s\S]*?<\/section>/g, ' ').replace(/<\/(h\d|p|li|tr|dd|summary|div)>/g, '$& | ')).replace(/( \|)+/g, ' |');
+export const publicPages = () => [...[...PAGES].map(([path, x]) => ({ path, title: x.title, desc: x.desc, text: SKIP.has(path) ? '' : readable(x.body({})) })), ...planPages().map(([path, title, desc]) => ({ path, title, desc, text: '' })), ...guides().map((a) => ({ path: `/learn/${a.slug}`, title: a.title, desc: a.summary, text: a.body, guide: true }))];
 /** Every word has to appear, unless `any` is set: then the closest pages win, for whole sentences typed in chat. */
 export function search(q, any = false) {
   const terms = [...new Set(q.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [])].filter((t) => t.length > 1 && !/^(the|and|for|how|what|can|is|are|do|does|my|to|of|in|it|an|on|or|you|we)$/.test(t)).slice(0, 8).map((t) => (t.length > 4 ? t.replace(/(ing|es|s)$/, '') : t));

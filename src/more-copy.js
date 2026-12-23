@@ -283,7 +283,7 @@ Can I deposit now?
 No. There is no deposit address. If someone gives you one in our name, it is a scam.
 
 Which coins will you accept?
-The planned list is on the [supported assets](/assets) page.
+We plan to accept Bitcoin, Ether, dollar coins such as USDT and USDC, and other large coins. The full list, with the network for each, is on the [planned coins](/assets) page. No company can take every coin, so [tell us](/contact) if yours is missing.
 
 Can I use my bank account?
 That will depend on your country. Each method will be listed before opening.

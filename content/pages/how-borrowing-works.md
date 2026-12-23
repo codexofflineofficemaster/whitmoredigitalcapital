@@ -13,7 +13,7 @@ You own crypto, you need cash, and you do not want to sell. You pledge the crypt
 ## Who can apply
 
 - Adults and companies in a country where loans are open
-- With crypto on the [supported list](/assets), held in their own name
+- With crypto that can be used as [loan security](/assets), held in their own name
 - Who can show how they will repay without relying on the price rising
 
 That last point matters. A loan you can repay only if the market goes up is a bet, not a loan.

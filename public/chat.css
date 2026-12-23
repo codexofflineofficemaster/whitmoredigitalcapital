@@ -18,3 +18,4 @@
 .foot-apps{display:flex;gap:12px;margin-top:18px}
 @media(max-width:940px){.client .chat-apps{bottom:calc(152px + env(safe-area-inset-bottom))}}
 @media(max-width:640px){.chat-apps{right:23px;bottom:84px;gap:8px}.chat-apps a{width:44px;height:44px}.chat-apps .brand-telegram{width:44px;height:44px}.cookie:not([hidden])~.chat-apps{display:none}}
+#chat-human{min-height:65px;margin-bottom:8px}#chat-human[hidden]{display:none}

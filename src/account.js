@@ -12,6 +12,7 @@ import { REGIONS, countryName, CURRENCIES } from './defaults.js';
 import { sendTemplate, link } from './mail.js';
 import { openTicket, addMessage, answer, history, ref } from './tickets.js';
 import { isEmail } from './public.js';
+import { humanBox, isHuman, NOT_HUMAN } from './human.js';
 import { openCountries } from './pages.js';
 import { personalData, closeAccount } from './privacy.js';
 
@@ -29,7 +30,7 @@ ${field('Email', 'email', { type: 'email', value: v.email, attrs: 'autocomplete=
 ${select('Home currency', 'currency', CURRENCIES.map((c) => [c, c]), v.currency || 'USD')}
 ${field('Password', 'password', { type: 'password', hint: 'At least 12 characters', attrs: PW })}
 <label class="check"><input type="checkbox" name="agree" required> <span>I am 18 or over and accept the <a href="/terms" target="_blank">terms of use</a>, the <a href="/privacy" target="_blank">privacy notice</a> and <a href="/electronic-documents" target="_blank">electronic documents</a>.</span></label>
-<button class="btn">Create account</button><p>Already have one? <a href="/login">Log in</a></p></form>`;
+${humanBox()}<button class="btn">Create account</button><p>Already have one? <a href="/login">Log in</a></p></form>`;
 account.get('/register', (req, res) => (req.customer ? res.redirect('/account') : res.send(box(req, 'Create an account', regForm()))));
 account.post('/register', limit('register', 8, 60), async (req, res) => {
   const b = req.body;
@@ -37,6 +38,7 @@ account.post('/register', limit('register', 8, 60), async (req, res) => {
   const err = !b.name?.trim() ? 'Please enter your name.' : !isEmail(email) ? 'Please enter a valid email address.' : b.kind === 'company' && !b.company?.trim() ? 'Please enter the company name.'
     : !Object.values(openCountries()).flat().includes(b.country) ? 'Whitmore is not available in that country.' : !CURRENCIES.includes(b.currency) ? 'Please choose a currency.' : !b.agree ? 'Please accept the terms.' : badPw(b.password);
   if (err) return res.status(400).send(box(req, 'Create an account', regForm(b), note('bad', err)));
+  if (!(await isHuman(req))) return res.status(400).send(box(req, 'Create an account', regForm(b), note('bad', NOT_HUMAN)));
   const pw = await hashPassword(b.password);
   if (one('SELECT 1 FROM customers WHERE email=?', email)) return res.status(400).send(box(req, 'Create an account', regForm(b), note('bad', 'We could not create that account. If you already have one, log in or reset your password.')));
   const id = Number(run('INSERT INTO customers(email,password,kind,name,company,country,currency,created,accepted) VALUES(?,?,?,?,?,?,?,?,?)', email, pw, b.kind === 'company' ? 'company' : 'person', b.name.trim().slice(0, 80), b.kind === 'company' ? b.company.trim().slice(0, 120) : null, b.country, b.currency, now(), `${when(now())}, version of ${setting('legal_date')}`).lastInsertRowid);
@@ -50,12 +52,13 @@ account.get('/verify', (req, res) => {
   res.status(t ? 200 : 400).send(box(req, t ? 'Email confirmed' : 'Link expired', h`<p>${t ? 'Thank you. Your email address is confirmed.' : 'This link has been used or is too old. You can send a new one from your account.'}</p><p><a class="btn" href="/account">Go to my account</a></p>`));
 });
 
-const login = h`<form method="post" class="form">${field('Email', 'email', { type: 'email', attrs: 'autocomplete="username"' })}${field('Password', 'password', { type: 'password', attrs: 'autocomplete="current-password"' })}<button class="btn">Log in</button><p><a href="/forgot">Forgot your password?</a> New here? <a href="/register">Create an account</a></p></form>`;
+const login = () => h`<form method="post" class="form">${field('Email', 'email', { type: 'email', attrs: 'autocomplete="username"' })}${field('Password', 'password', { type: 'password', attrs: 'autocomplete="current-password"' })}${humanBox()}<button class="btn">Log in</button><p><a href="/forgot">Forgot your password?</a> New here? <a href="/register">Create an account</a></p></form>`;
 const code = h`<form method="post" action="/login/code" class="form">${field('Six-digit code from your authenticator app', 'code', { attrs: 'inputmode="numeric" autocomplete="one-time-code" maxlength="7" autofocus' })}<button class="btn">Continue</button></form>`;
-account.get('/login', (req, res) => (req.customer ? res.redirect('/account') : res.send(box(req, 'Log in', login))));
+account.get('/login', (req, res) => (req.customer ? res.redirect('/account') : res.send(box(req, 'Log in', login()))));
 account.post('/login', limit('login', 20, 15), limit('login-mail', 8, 15, (r) => String(r.body.email).toLowerCase()), async (req, res) => {
+  if (!(await isHuman(req))) return res.status(400).send(box(req, 'Log in', login(), note('bad', NOT_HUMAN)));
   const u = one('SELECT * FROM customers WHERE email=? AND disabled=0', String(req.body.email || '').toLowerCase().trim());
-  if (!(await checkPassword(req.body.password || '', u?.password))) return res.status(401).send(box(req, 'Log in', login, note('bad', 'That email and password do not match.')));
+  if (!(await checkPassword(req.body.password || '', u?.password))) return res.status(401).send(box(req, 'Log in', login(), note('bad', 'That email and password do not match.')));
   startSession(res, 'customer', u.id, u.totp ? 'code' : 'full');
   if (u.totp) return res.send(box(req, 'Two-step login', code));
   res.redirect('/account');
@@ -72,17 +75,20 @@ account.post('/login/code', limit('code', 10, 15), (req, res) => {
 });
 account.post('/logout', (req, res) => { endSession(req, res, 'customer'); res.redirect('/'); });
 
-account.get('/forgot', (req, res) => res.send(box(req, 'Reset your password', h`<form method="post" class="form">${field('Email', 'email', { type: 'email' })}<button class="btn">Send a reset link</button></form>`)));
-account.post('/forgot', limit('forgot', 5, 60), (req, res) => {
+const forgot = () => h`<form method="post" class="form">${field('Email', 'email', { type: 'email' })}${humanBox()}<button class="btn">Send a reset link</button></form>`;
+account.get('/forgot', (req, res) => res.send(box(req, 'Reset your password', forgot())));
+account.post('/forgot', limit('forgot', 5, 60), async (req, res) => {
+  if (!(await isHuman(req))) return res.status(400).send(box(req, 'Reset your password', forgot(), note('bad', NOT_HUMAN)));
   const u = one('SELECT * FROM customers WHERE email=? AND disabled=0', String(req.body.email || '').toLowerCase().trim());
   if (u) sendTemplate('reset', u.email, { name: u.name, link: link(`/reset?t=${makeToken('reset', u.id, 36e5)}`) });
   res.send(box(req, 'Check your email', h`<p>If that address has an account, a reset link is on its way.</p>`));
 });
-const reset = h`<form method="post" class="form">${field('New password', 'password', { type: 'password', hint: 'At least 12 characters', attrs: PW })}<button class="btn">Save password</button></form>`;
-account.get('/reset', (req, res) => (peekToken('reset', req.query.t) ? res.send(box(req, 'Choose a new password', reset)) : res.status(400).send(box(req, 'Link expired', h`<p><a href="/forgot">Ask for a new link</a></p>`))));
+const reset = () => h`<form method="post" class="form">${field('New password', 'password', { type: 'password', hint: 'At least 12 characters', attrs: PW })}${humanBox()}<button class="btn">Save password</button></form>`;
+account.get('/reset', (req, res) => (peekToken('reset', req.query.t) ? res.send(box(req, 'Choose a new password', reset())) : res.status(400).send(box(req, 'Link expired', h`<p><a href="/forgot">Ask for a new link</a></p>`))));
 account.post('/reset', limit('reset', 10, 60), async (req, res) => {
   const err = badPw(req.body.password);
-  if (err) return res.status(400).send(box(req, 'Choose a new password', reset, note('bad', err)));
+  if (err) return res.status(400).send(box(req, 'Choose a new password', reset(), note('bad', err)));
+  if (!(await isHuman(req))) return res.status(400).send(box(req, 'Choose a new password', reset(), note('bad', NOT_HUMAN)));
   const t = useToken('reset', req.query.t);
   if (!t) return res.status(400).send(box(req, 'Link expired', h`<p><a href="/forgot">Ask for a new link</a></p>`));
   run('UPDATE customers SET password=? WHERE id=?', await hashPassword(req.body.password), t.user_id);

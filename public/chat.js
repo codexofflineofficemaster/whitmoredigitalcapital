@@ -1,8 +1,11 @@
 // The chat window. The conversation is kept on the server and found again with a cookie.
+import { check } from './turnstile.js';
 const $ = (s, r = document) => r.querySelector(s), open = $('#chat-open'), chat = $('#chat');
 if (open && chat) {
   const log = $('#chat-log'), form = $('#chat-form'), text = $('textarea', form), oops = $('.oops', form), badge = $('i', open);
   const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch { /* storage is off */ } return null; };
+  // New visitors are checked once, when they start a chat.
+  const box = $('#chat-human'), gate = box && check(box), proof = async () => { if (!gate || (state.messages.length && !state.closed)) return {}; box.hidden = false; return { 'cf-turnstile-response': await gate.token() }; };
   let drawn = '', timer, busy = false, typed = 0, shown = 0, state = { messages: [] };
   const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
   const waves = () => { const d = el('div', 'b dots'); d.append(el('i'), el('i'), el('i')); return d; };
@@ -38,9 +41,10 @@ if (open && chat) {
     if (busy) return; busy = true; oops.hidden = true; typed = 0;
     if (data.message) { const e = el('div', 'm you new'); e.append(el('div', 'b', data.message)); $('.hello', log)?.remove(); log.append(e); log.scrollTop = log.scrollHeight; text.value = ''; size(); }
     try {
-      const r = await fetch('/chat', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) }), d = await r.json().catch(() => ({ error: r.status === 429 ? 'That is a lot of messages. Please wait a few minutes.' : 'That did not send. Please try again.' }));
+      const sent = { ...data, ...(await proof()) }, r = await fetch('/chat', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(sent) }), d = await r.json().catch(() => ({ error: r.status === 429 ? 'That is a lot of messages. Please wait a few minutes.' : 'That did not send. Please try again.' }));
       if (!r.ok) throw new Error(d.error); store('chat-on', '1'); drawn = ''; draw(d);
     } catch (e) { oops.textContent = e.message === 'Failed to fetch' ? 'You seem to be offline. Please try again.' : e.message; oops.hidden = false; if (data.message) text.value = data.message; drawn = ''; draw(state); }
+    if (box && !box.hidden) { box.hidden = true; gate.reset(); }
     busy = false; if (!text.closest('[hidden]') && matchMedia('(pointer:fine)').matches) text.focus(); loop();
   };
   const size = () => { text.style.height = 'auto'; text.style.height = `${Math.min(130, text.scrollHeight)}px`; };

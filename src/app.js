@@ -8,12 +8,15 @@ import { account } from './account.js';
 import { hooks } from './whatsapp.js';
 import { admin } from './admin.js';
 import { page, hero } from './views.js';
+import { humanOn, CLOUDFLARE } from './human.js';
 
 export const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', TRUST_PROXY);
 app.use((req, res, next) => {
-  res.set({ 'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'", 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'DENY', 'Permissions-Policy': 'camera=(), microphone=(), geolocation=()' });
+  // Settings shows the check once before it is on, to try the keys.
+  const check = humanOn() || req.path === '/admin/settings' ? `; script-src 'self' ${CLOUDFLARE}; frame-src ${CLOUDFLARE}` : '';
+  res.set({ 'Content-Security-Policy': `default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'${check}`, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'DENY', 'Permissions-Policy': 'camera=(), microphone=(), geolocation=()' });
   if (PROD) res.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   next();
 });

@@ -9,6 +9,7 @@ export const STATUS = 'Whitmore Digital Capital is not open for investments, dep
 export const SETTINGS = {
   company_name: 'Whitmore Digital Capital', legal_name: '', postal_address: '', support_email: 'support@whitmoredigitalcapital.com', socials: '', legal_date: '23 December 2026',
   countries_off: '', min_months: '3', management_fee: '1.5', loan_fee: '1', loan_warn: '130', loan_sale: '115', loan_hours: '48',
+  turnstile_site: '', turnstile_secret: '', turnstile_on: '0', google_tag: '', bing_tag: '', indexnow_on: '1', indexnow_key: '',
   shine: '2', market_on: '1', market_coins: 'BTC, ETH, SOL, XRP, ADA, LINK, LTC, USDC', news_on: '1',
   news_feeds: 'Cointelegraph | https://cointelegraph.com/rss\nDecrypt | https://decrypt.co/feed\nThe Block | https://www.theblock.co/rss.xml',
   news_block: 'sponsored, press release, price prediction, presale, casino, giveaway, airdrop, 100x, 1000x',

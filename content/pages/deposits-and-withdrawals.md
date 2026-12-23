@@ -28,7 +28,7 @@ There is no deposit address to use. If anyone gives you one and says it belongs 
 
 ## Assets and currencies
 
-We plan to accept the assets on the [supported assets](/assets) page. Balances are shown in the asset itself and in your home currency, using a market price with its time beside it. Whether bank transfers are available will depend on your country, and each will be listed before opening.
+We plan to accept the coins on the [planned coins](/assets) page, from bitcoin and dollar coins to other large cryptocurrencies. Balances are shown in the asset itself and in your home currency, using a market price with its time beside it. Whether bank transfers are available will depend on your country, and each will be listed before opening.
 
 ## The mistakes that cost people money
 

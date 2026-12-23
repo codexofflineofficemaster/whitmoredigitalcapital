@@ -13,6 +13,7 @@ import { alertTeam } from './push.js';
 import { search } from './pages.js';
 import { LIVE, channelName, outside } from './channels.js';
 import { gaveEmail } from './people.js';
+import { isHuman } from './human.js';
 
 export const chat = Router();
 const get = (id) => one('SELECT * FROM tickets WHERE id=?', id);
@@ -96,13 +97,14 @@ chat.get('/chat', (req, res) => {
   res.json(view(t));
 });
 const opening = limit('chat-new', 12, 60);
-chat.post('/chat', limit('chat', 60, 10), (req, res, next) => (mine(req) && mine(req).status !== 'closed' ? next() : opening(req, res, next)), (req, res) => {
+chat.post('/chat', limit('chat', 60, 10), (req, res, next) => (mine(req) && mine(req).status !== 'closed' ? next() : opening(req, res, next)), async (req, res) => {
   const b = req.body, text = String(b.message || '').trim().slice(0, 4000);
   let t = mine(req);
   if (b.do === 'end') { if (t && t.status !== 'closed') { say(t.id, 'event', 'You ended this chat.'); run("UPDATE tickets SET status='closed' WHERE id=?", t.id); } return res.json(t ? view(get(t.id)) : { messages: [] }); }
   if (b.do === 'person' && t && t.status !== 'closed' && !t.stage) { wantPerson(t.id); return res.json(view(get(t.id))); }
   if (!text) return res.status(400).json({ error: 'Write a message first.' });
   if (!t || t.status === 'closed') {
+    if (!(await isHuman(req))) return res.status(400).json({ error: 'We could not confirm that you are a person. Please try again.' });
     const k = token(), c = req.customer;
     setCookie(res, 'chat', k, 7 * 864e5);
     const id = Number(run(`INSERT INTO tickets(id,subject,category,channel,status,customer_id,email,name,token,created,updated,handler,stage) VALUES(${NEXT_TICKET},?,'support','chat','open',?,?,?,?,?,?,'ai',?)`, text.slice(0, 80), c?.id ?? null, c?.email || '', c?.name || 'Visitor', sha(k), now(), now(), c ? null : 'name').lastInsertRowid);

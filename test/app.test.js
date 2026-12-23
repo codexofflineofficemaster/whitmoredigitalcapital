@@ -195,13 +195,56 @@ test('AI answers that are not JSON: asked again, kept as a draft, never sent unc
   try {
     assert.equal((await ask('chat', `\`\`\`json\n${good}\n\`\`\``)).reply, 'See [plans](/invest).'); assert.equal(asked.length, 1); assert.deepEqual(asked[0].response_format, { type: 'json_object' });
     for (const bad of ['Hello there.', '   \n ', '{"reply": "cut o', '{"answer": "x"}']) { const r = await ask('chat', bad, good); assert.deepEqual([r.reply, r.needsHuman, asked.length], ['See [plans](/invest).', false, 2], bad); }
-    const plain = await ask('whatsapp', 'Hello, see [plans](/invest) today.'); assert.equal(plain.reply, `Hello, see plans: ${SITE_URL}/invest today.`); assert.deepEqual([plain.simple, plain.needsHuman], [false, true]);
+    const plain = await ask('whatsapp', 'Hello, see [plans](/invest) today.'); assert.equal(plain.reply, `Hello, see plans today.\n${SITE_URL}/invest`); assert.deepEqual([plain.simple, plain.needsHuman], [false, true]);
     assert.equal((await ask('telegram', good)).reply, `See [plans](${SITE_URL}/invest).`);
     await assert.rejects(ask('chat', '{"reply": "cut o'), /expected form/); await assert.rejects(ask('chat', ' '), /empty reply/);
     const id = T.openTicket({ subject: 'Plans', category: 'support', channel: 'chat', email: 'pat@example.com', name: 'Pat', body: 'What plans?' });
     says = ['We have three plans.']; assert.equal(await T.answer(id), 'draft', 'plain words wait for a person, even in auto'); assert.ok(!one("SELECT 1 FROM messages WHERE ticket_id=? AND author='ai'", id));
     says = ['We have three plans.', good]; assert.equal(await T.answer(id), 'sent');
   } finally { globalThis.fetch = real; aiOn(false); }
+});
+test('AI knows the website, and links read well in each app', async () => {
+  const AI = await import('../src/ai.js'), real = globalThis.fetch; let system;
+  globalThis.fetch = async (u, o) => { if (!String(u).includes('api.deepseek.com')) return real(u, o); system = JSON.parse(o.body).messages[0].content; return new Response(JSON.stringify({ choices: [{ message: { content: '{"reply":"Hi","simple":true,"needs_human":false}' } }] })); };
+  aiOn(true); try { await AI.draftReply({ channel: 'chat', category: 'support' }, [{ author: 'customer', body: 'What is a margin call?' }]); } finally { globalThis.fetch = real; aiOn(false); }
+  for (const x of ['(/fees)', 'Dogecoin (DOGE)', 'Whitmore Reserve', '60 days of return', '### Margin calls', 'not open for investments']) assert.ok(system.includes(x), x);
+  const at = (channel, x) => AI.placeLinks({ channel }, x), W = SITE_URL;
+  assert.equal(at('whatsapp', 'Our [investment plans](/invest) run for 3 months. See [fees](/fees).\n\nAnything else?'), `Our investment plans run for 3 months. See fees.\n${W}/invest\n${W}/fees\n\nAnything else?`);
+  assert.equal(at('whatsapp', '- [Fees](/fees)\n- [Loans](/loans)'), `- Fees: ${W}/fees\n- Loans: ${W}/loans`);
+  assert.equal(at('chat', 'See [plans](/invest), [this](/made-up) and [help](/help#loans).'), 'See [plans](/invest), this and [help](/help#loans).');
+  assert.equal(at('telegram', `See [plans](${W}/invest).`), `See [plans](${W}/invest).`);
+});
+test('robot check: off without keys, on only after it passed once, and never closes the forms by itself', async () => {
+  const real = globalThis.fetch, far = { 'x-forwarded-for': '203.0.113.9' }, who = client(), c = (u, b) => who(u, b, far), post = (x = {}) => c('/contact', { name: 'Rob', email: 'rob@example.com', topic: 'support', message: 'Hello', agree: 'on', ...x }); let answer = { success: true }, asked = [];
+  globalThis.fetch = async (u, o) => { if (!String(u).includes('challenges.cloudflare.com')) return real(u, o); asked.push(JSON.parse(o.body)); if (answer === 'down') throw new Error('down'); return new Response(JSON.stringify(answer)); };
+  app.set('trust proxy', 1); // Its own address, so it does not use up the other tests' limits.
+  run("UPDATE admins SET role='super' WHERE email='chatter@example.com'");
+  try {
+    const boss = agent, set = (b) => boss('/admin/settings', { part: 'turnstile', ...b }), csp = async (u) => (await real(base + u)).headers.get('content-security-policy');
+    assert.ok(!(await c('/contact')).text.includes('class="human"')); assert.ok(!(await csp('/')).includes('cloudflare'));
+    await set({ do: 'keys', turnstile_site: '0x4AAAAAAAsitekey', turnstile_secret: '0x4AAAAAAAsecretkey' }); assert.equal(setting('turnstile_on'), '0'); assert.ok(!(await boss('/admin/settings')).text.includes('0x4AAAAAAAsecretkey'));
+    answer = { success: false, 'error-codes': ['invalid-input-secret'] }; assert.equal((await set({ do: 'on', 'cf-turnstile-response': 'x' })).status, 400); assert.equal(setting('turnstile_on'), '0');
+    answer = { success: true }; await set({ do: 'on', 'cf-turnstile-response': 'x' }); assert.equal(setting('turnstile_on'), '1'); assert.equal(asked.at(-1).secret, '0x4AAAAAAAsecretkey');
+    for (const u of ['/contact', '/register', '/login', '/forgot']) assert.match((await c(u)).text, /<div class="human" data-key="0x4AAAAAAAsitekey" ><\/div>/, u);
+    assert.match(await csp('/'), /script-src 'self' https:\/\/challenges.cloudflare.com; frame-src https:\/\/challenges.cloudflare.com/); assert.match((await c('/privacy')).text, /Cloudflare Turnstile/);
+    assert.equal((await post()).status, 400, 'no answer'); answer = { success: false, 'error-codes': ['timeout-or-duplicate'] }; assert.equal((await post({ 'cf-turnstile-response': 'old' })).status, 400);
+    for (const [u, b] of [['/newsletter', { email: 'n@example.com', agree: 'on' }], ['/register', person], ['/login', { email: 'a@example.com', password: 'x' }], ['/forgot', { email: 'a@example.com' }]]) { const r = await c(u, b); assert.equal(r.status, 400, u); assert.match(r.text, /confirm that you are a person/, u); }
+    assert.equal((await fetch(`${base}/chat`, { method: 'POST', headers: { origin: base, ...far, 'content-type': 'application/json' }, body: '{"message":"hi"}' })).status, 400);
+    answer = { success: true }; assert.equal((await post({ 'cf-turnstile-response': 'good' })).status, 200); answer = 'down'; assert.equal((await post({ 'cf-turnstile-response': 'good' })).status, 200, 'open while Cloudflare is down');
+    await set({ do: 'off' }); assert.equal((await post()).status, 200);
+  } finally { globalThis.fetch = real; setSetting('turnstile_on', '0'); app.set('trust proxy', 0); run("UPDATE admins SET role='admin' WHERE email='chatter@example.com'"); }
+});
+test('search engines: tags, key file, and only changed pages are sent', async () => {
+  const S = await import('../src/seo.js'), real = globalThis.fetch, sent = []; let status = 200;
+  globalThis.fetch = async (u, o) => { if (!String(u).includes('api.indexnow.org')) return real(u, o); sent.push(JSON.parse(o.body)); return new Response('', { status }); };
+  try {
+    assert.ok((await S.submit()).error, 'never from a test server'); status = 403; assert.match((await S.submit(false, true)).error, /key file/); status = 200;
+    assert.ok((await S.submit(false, true)).sent > 80); assert.ok(sent.at(-1).urlList.includes(`${SITE_URL}/assets`)); assert.ok(!sent.at(-1).urlList.some((u) => /admin|account|chat/.test(u)));
+    assert.equal((await S.submit(false, true)).sent, 0); run("UPDATE articles SET body=body||' More.' WHERE slug='staking-explained'"); await S.submit(false, true); assert.deepEqual(sent.at(-1).urlList, [`${SITE_URL}/learn/staking-explained`]);
+    const c = client(); assert.equal((await c(`/${sent.at(-1).key}.txt`)).text, sent.at(-1).key); assert.equal((await c('/other.txt')).status, 404);
+    setSetting('google_tag', 'abc_123-XYZ'); assert.match((await c('/')).text, /google-site-verification" content="abc_123-XYZ"/);
+    assert.match((await c('/sitemap.xml')).text, /\/assets<\/loc><lastmod>20/); const full = (await c('/llms-full.txt')).text; assert.ok(full.includes('Dogecoin') && full.includes('## Fees'));
+  } finally { globalThis.fetch = real; setSetting('google_tag', ''); }
 });
 test('phone alerts go only to real push services, to people who answer chats, and carry no customer words', async () => {
   const P = await import('../src/push.js'), a = one("SELECT id FROM admins WHERE email='chatter@example.com'").id, sub = (endpoint) => ({ endpoint, keys: { p256dh: 'p', auth: 'a' } });
@@ -275,7 +318,7 @@ test('whatsapp: only signed messages count, once, and problems show without stop
     assert.match((await boss('/admin/apps', form)).text, /\+1 555 010 0000/); assert.ok(w.calls.some(([u]) => u.endsWith('/102290129340398/subscribed_apps'))); assert.match((await client()('/contact')).text, /wa\.me\/15550100000/);
     assert.equal((await hook({ messages: [] }, 'cd'.repeat(16))).status, 403); await write('How do **loans** work?', 'same'); await write('How do **loans** work?', 'same'); await until(/AI assistant answers here/); await until(/email address/);
     const t = lastOf('whatsapp'); assert.equal(t.name, 'Ana Ruiz'); assert.equal(one("SELECT count(*) n FROM messages WHERE ticket_id=? AND author='customer'", t.id).n, 1, 'a repeated message counts once'); assert.ok(!w.sent.some((m) => m.buttons), 'nothing to agree to first');
-    await write('skip'); await until(/\*AI assistant\*\nRead fees: http/); assert.ok(!rawText().includes('34600000001') && !rawText().includes('EAAtest'));
+    await write('skip'); await until(/\*AI assistant\*\nRead fees\.\nhttp/); assert.ok(!rawText().includes('34600000001') && !rawText().includes('EAAtest'));
     await write('Person'); await until(/A person will join/); const calls = w.ai.length; await write('still there?'); await new Promise((r) => setTimeout(r, 60)); assert.equal(w.ai.length, calls, 'AI waits when a person was asked for');
     assert.equal((await boss(`/admin/chat/${t.id}`, { do: 'release' })).status, 200); await soon(() => w.ai.length === calls + 1); await soon(() => !T.working.has(t.id));
     // A chat from before AI was connected: the team can use AI at once, and the customer is told before it answers.
