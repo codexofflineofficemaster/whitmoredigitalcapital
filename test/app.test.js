@@ -220,6 +220,8 @@ test('robot check: off without keys, on only after it passed once, and never clo
   app.set('trust proxy', 1); // Its own address, so it does not use up the other tests' limits.
   run("UPDATE admins SET role='super' WHERE email='chatter@example.com'");
   try {
+    // Cloudflare's script throws on ready() when it is loaded async, so the box would never show.
+    assert.ok(!(await (await real(base + '/turnstile.js')).text()).includes('.ready('));
     const boss = agent, set = (b) => boss('/admin/settings', { part: 'turnstile', ...b }), csp = async (u) => (await real(base + u)).headers.get('content-security-policy');
     assert.ok(!(await c('/contact')).text.includes('class="human"')); assert.ok(!(await csp('/')).includes('cloudflare'));
     await set({ do: 'keys', turnstile_site: '0x4AAAAAAAsitekey', turnstile_secret: '0x4AAAAAAAsecretkey' }); assert.equal(setting('turnstile_on'), '0'); assert.ok(!(await boss('/admin/settings')).text.includes('0x4AAAAAAAsecretkey'));

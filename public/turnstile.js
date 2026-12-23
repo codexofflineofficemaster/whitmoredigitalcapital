@@ -2,7 +2,7 @@
 let ready;
 const load = () => ready ||= new Promise((ok, no) => {
   const s = document.createElement('script'); s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'; s.async = true;
-  s.onload = () => window.turnstile.ready(() => ok(window.turnstile)); s.onerror = () => { ready = null; s.remove(); no(new Error('The security check did not load. Allow challenges.cloudflare.com, or try another browser.')); }; document.head.append(s);
+  s.onload = () => (window.turnstile ? ok(window.turnstile) : s.onerror()); s.onerror = () => { ready = null; s.remove(); no(new Error('The security check did not load. Allow challenges.cloudflare.com, or try another browser.')); }; document.head.append(s);
 });
 /** Shows the check in a box. token() waits for the answer, which works once. */
 export function check(box) {
