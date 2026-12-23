@@ -130,7 +130,7 @@ pub.all('/newsletter/confirm', (req, res) => {
   const { e = '', t = '', s = '' } = req.query;
   if (sign(`news:${e}:${t}`) !== s || Number(t) < Date.now()) return said(req, res, 'This link is not valid', 'It may be too old. You can subscribe again at the foot of any page.', 400);
   if (req.method !== 'POST') return res.send(page(req, { title: 'Confirm your subscription', index: false, body: h`${hero('Confirm your subscription', e)}<form method="post" class="wrap band"><button class="btn">Yes, subscribe me</button></form>` }));
-  run("INSERT INTO contacts(email,source,created) VALUES(?,?,?) ON CONFLICT(email) DO UPDATE SET unsubscribed=0,source=excluded.source", e, `Website newsletter, confirmed ${now().slice(0, 10)}`, now());
+  run("INSERT INTO contacts(email,source,created,confirmed) VALUES(?,?,?,?) ON CONFLICT(email) DO UPDATE SET unsubscribed=0,source=excluded.source,confirmed=excluded.confirmed", e, `Website newsletter, confirmed ${now().slice(0, 10)}`, now(), now().slice(0, 10));
   said(req, res, 'You are subscribed', 'Thank you. Every email has a link to leave.');
 });
 

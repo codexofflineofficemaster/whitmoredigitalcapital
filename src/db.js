@@ -101,6 +101,16 @@ const STEPS = [
     for (const b of all('SELECT * FROM blocks')) { const v = swap.reduce((t, [a, c]) => t.replaceAll(a, c), b.value); if (v !== b.value) run('UPDATE blocks SET value=? WHERE key=?', v, b.key); }
     audit(null, 'Set the shortest investment time', '3 months, for every plan and fixed term. Shorter ones are hidden.');
   },
+  // 23 December 2026: newsletters, saved replies, system health, alerts to the team.
+  () => {
+    db.exec(`CREATE TABLE IF NOT EXISTS newsletters(id INTEGER PRIMARY KEY, subject TEXT NOT NULL, body TEXT NOT NULL, status TEXT NOT NULL, send_at TEXT, sent_at TEXT, recipients INTEGER, error TEXT, created TEXT NOT NULL, updated TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS replies(id INTEGER PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS health(key TEXT PRIMARY KEY, ok_at TEXT, error TEXT, error_at TEXT);`);
+    const add = (t, c, type) => all(`PRAGMA table_info(${t})`).some((x) => x.name === c) || db.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${type}`);
+    add('contacts', 'confirmed', 'TEXT'); add('outbox', 'newsletter_id', 'INTEGER'); add('outbox', 'next_at', 'INTEGER');
+    run("UPDATE contacts SET confirmed=substr(source,-10) WHERE confirmed IS NULL AND source LIKE 'Website newsletter, confirmed ____-__-__'");
+    run('INSERT OR IGNORE INTO templates VALUES(?,?,?)', 'alert', TEMPLATES.alert.subject, TEMPLATES.alert.body);
+  },
 ];
 db.exec('BEGIN IMMEDIATE');
 try {

@@ -2,9 +2,14 @@ import Anthropic from '@anthropic-ai/sdk';
 import { setting, all, one, plans, block } from './db.js';
 import { STATUS, PROVIDERS, FAQ_KEYS } from './defaults.js';
 import { checkClaims } from './claims.js';
+import { report } from './health.js';
+import { SITE_URL } from './env.js';
 
 /** One call, whichever company's model is switched on. Returns the reply text. */
 export async function complete(provider, system, messages) {
+  try { const text = await ask(provider, system, messages); report('ai'); return text; } catch (e) { report('ai', e); throw e; }
+}
+async function ask(provider, system, messages) {
   if (setting(`${provider}_on`) !== '1') throw new Error(`${PROVIDERS[provider]} is switched off.`);
   const key = setting(`${provider}_key`);
   if (!key) throw new Error(`${PROVIDERS[provider]} has no API key yet.`);
@@ -67,4 +72,12 @@ Return only JSON: {"title","summary","topic","body"}. "summary" answers the titl
   let slug = a.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 70) || 'article';
   while (one('SELECT 1 FROM articles WHERE slug=?', slug)) slug += '-2';
   return { ...a, slug, problems: checkClaims(a.title, a.summary, a.body) };
+}
+export async function draftNewsletter(topic) {
+  const guides = all("SELECT title,slug,summary FROM articles WHERE status='published' ORDER BY updated DESC LIMIT 40").map((a) => `- [${a.title}](${SITE_URL}/learn/${a.slug}): ${a.summary}`).join('\n');
+  const system = `You write the email newsletter of Whitmore Digital Capital for people who asked for it. Plain, calm English, 150 to 300 words. Useful first, never pushy. Do not give prices, forecasts, figures, quotes or news you cannot support from the facts below.\n${RULES}\n\n${FACTS()}\n\nGuides you may link to, using these links only:\n${guides}\n
+Return only JSON: {"subject","body"}. "subject" is under 60 characters. "body" uses only ## headings, paragraphs, - lists, **bold** and [words](link), with a blank line between each. Do not add an unsubscribe line or an address.`;
+  const a = parseJson(await complete(setting('job_marketing_provider'), system, [{ role: 'user', content: `Write about: ${topic || 'recent guides'}` }]));
+  for (const k of ['subject', 'body']) if (typeof a[k] !== 'string' || !a[k].trim()) throw new Error(`The AI newsletter had no ${k}.`);
+  return a;
 }

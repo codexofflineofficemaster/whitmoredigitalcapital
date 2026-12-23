@@ -1,13 +1,26 @@
 import { all, one, run, now, setting } from './db.js';
 import { draftReply } from './ai.js';
-import { sendTemplate } from './mail.js';
+import { sendTemplate, link } from './mail.js';
 
 export const ref = (id) => `WDC-${id}`;
+/** Tells the team there is something new. The customer's words stay in admin. At most 20 an hour, so a flood of messages cannot fill an inbox. */
+function tellTeam(id, category, channel) {
+  const to = setting('alert_email'), hour = new Date(Date.now() - 36e5).toISOString();
+  if (to && one('SELECT count(*) n FROM outbox WHERE recipient=? AND created>?', to, hour).n < 20) sendTemplate('alert', to, { ref: ref(id), kind: category, channel, link: link(`/admin/tickets/${id}`) });
+}
+/** Write to someone first. Their answer comes back to the same ticket. */
+export function startConversation({ email, name, subject, body, adminId, signature }) {
+  const c = one('SELECT id FROM customers WHERE email=? AND verified=1', email);
+  const id = Number(run('INSERT INTO tickets(subject,category,channel,status,customer_id,email,name,created,updated) VALUES(?,?,?,?,?,?,?,?,?)', subject, 'support', 'email', 'waiting', c?.id ?? null, email, name, now(), now()).lastInsertRowid);
+  sendReply(one('SELECT * FROM tickets WHERE id=?', id), 'agent', body, adminId, signature);
+  return id;
+}
 export function openTicket({ subject, category, channel, email, name, body, customerId = null, token = null }) {
   const id = Number(run('INSERT INTO tickets(subject,category,channel,status,customer_id,email,name,token,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?)',
     subject, category, channel, 'open', customerId, email, name, token, now(), now()).lastInsertRowid);
   run('INSERT INTO messages(ticket_id,author,body,created) VALUES(?,?,?,?)', id, 'customer', body, now());
   if (channel !== 'chat') sendTemplate('received', email, { name, ref: ref(id) });
+  tellTeam(id, category, channel);
   return id;
 }
 export function addMessage(ticketId, author, body, adminId = null) {

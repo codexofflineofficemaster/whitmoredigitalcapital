@@ -4,10 +4,21 @@ import { simpleParser } from 'mailparser';
 import { all, one, run, now, setting } from './db.js';
 import { esc, md, plain } from './html.js';
 import { SITE_URL } from './env.js';
+import { sign } from './security.js';
+import { report } from './health.js';
 
 const fill = (s, v) => s.replace(/\{\{(\w+)\}\}/g, (_, k) => String(v[k] ?? ''));
-export function design(bodyMd) {
-  return `<!doctype html><html><body style="margin:0;background:#e9f0ec;padding:24px 12px;font:16px/1.6 Arial,sans-serif;color:#10282b"><table role="presentation" align="center" width="100%" style="max-width:580px;background:#fff;border-collapse:collapse"><tr><td style="background:#0b5458;color:#fff;padding:22px 32px;font:22px Georgia,serif">Whitmore Digital Capital</td></tr><tr><td style="padding:28px 32px">${md(bodyMd).toString().replace(/<a /g, '<a style="color:#08757a" ')}</td></tr><tr><td style="padding:18px 32px;border-top:1px solid #d5e0db;font-size:13px;color:#4b6265">${esc(setting('legal_name') || setting('company_name'))}<br>We never ask for your password, two-step code or recovery phrase.</td></tr></table></body></html>`;
+export function design(bodyMd, foot = '') {
+  return `<!doctype html><html><body style="margin:0;background:#e9f0ec;padding:24px 12px;font:16px/1.6 Arial,sans-serif;color:#10282b"><table role="presentation" align="center" width="100%" style="max-width:580px;background:#fff;border-collapse:collapse"><tr><td style="background:#0b5458;color:#fff;padding:22px 32px;font:22px Georgia,serif">Whitmore Digital Capital</td></tr><tr><td style="padding:28px 32px">${md(bodyMd).toString().replace(/<a /g, '<a style="color:#08757a" ')}</td></tr><tr><td style="padding:18px 32px;border-top:1px solid #d5e0db;font-size:13px;color:#4b6265">${esc(setting('legal_name') || setting('company_name'))}<br>We never ask for your password, two-step code or recovery phrase.${foot}</td></tr></table></body></html>`;
+}
+/** One person's copy of a newsletter, with their own link to leave. Mail programs show the same link as a button. */
+export function compose(x, email) {
+  const out = `${SITE_URL}/unsubscribe?e=${encodeURIComponent(email)}&s=${sign(`unsub:${email}`)}`, from = setting('postal_address');
+  return {
+    subject: x.subject, html: design(x.body, `<br><br>${from ? `${esc(from)}<br>` : ''}You receive this because you subscribed on our website. <a style="color:#08757a" href="${esc(out)}">Unsubscribe</a>`),
+    text: `${plain(x.body)}\n\n${setting('legal_name') || setting('company_name')}\n${from ? `${from}\n` : ''}Unsubscribe: ${out}`,
+    headers: { 'List-Unsubscribe': `<${out}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' },
+  };
 }
 /** Put a designed email in the queue. It waits there until an email server is set up. */
 export function sendTemplate(key, to, vars) {
@@ -21,18 +32,26 @@ const transport = () => nodemailer.createTransport({
 });
 export const testSmtp = () => transport().verify();
 
+const WAIT = [1, 5, 30, 120, 360]; // Minutes before each new try.
 let sending = false;
-export async function flushOutbox() {
+export async function flushOutbox(t = null) {
   if (sending || !setting('smtp_host') || !setting('smtp_from')) return;
   sending = true;
   try {
-    const t = transport();
-    for (const m of all("SELECT * FROM outbox WHERE status='queued' ORDER BY id LIMIT 20")) {
+    t ??= transport();
+    // Newsletters wait behind password resets and replies.
+    for (const m of all("SELECT * FROM outbox WHERE status='queued' AND coalesce(next_at,0)<=? ORDER BY newsletter_id IS NOT NULL, id LIMIT 20", Date.now())) {
+      const news = m.newsletter_id && one('SELECT * FROM newsletters WHERE id=?', m.newsletter_id);
+      // Someone may have left after the newsletter was queued.
+      if (m.newsletter_id && (!news || one('SELECT unsubscribed FROM contacts WHERE email=?', m.recipient)?.unsubscribed !== 0)) { run("UPDATE outbox SET status='skipped' WHERE id=?", m.id); continue; }
+      const mail = news ? compose(news, m.recipient) : { subject: m.subject, html: m.html, text: m.text, headers: m.headers ? JSON.parse(m.headers) : {} };
       try {
-        await t.sendMail({ from: setting('smtp_from'), to: m.recipient, subject: m.subject, html: m.html, text: m.text });
-        run("UPDATE outbox SET status='sent',sent=?,error=NULL WHERE id=?", now(), m.id);
+        await t.sendMail({ from: setting('smtp_from'), to: m.recipient, ...mail });
+        run("UPDATE outbox SET status='sent',sent=?,error=NULL WHERE id=?", now(), m.id); report('mail');
       } catch (e) {
-        run('UPDATE outbox SET tries=tries+1,error=?,status=? WHERE id=?', String(e.message).slice(0, 300), m.tries >= 4 ? 'failed' : 'queued', m.id);
+        // Wait longer after each try, so a short outage does not lose an email.
+        run('UPDATE outbox SET tries=tries+1,error=?,status=?,next_at=? WHERE id=?', String(e.message).slice(0, 300), m.tries >= WAIT.length ? 'failed' : 'queued', Date.now() + (WAIT[m.tries] || 0) * 60e3, m.id); report('mail', e);
+        if (!e.responseCode) break; // The server itself did not answer. The rest would fail the same way.
       }
     }
   } finally { sending = false; }
@@ -71,7 +90,7 @@ export async function pollInbox(handlers) {
         if (got) handlers.answer(got.ticket);
       }
     } finally { lock.release(); }
-    await c.logout();
-  } catch (e) { console.error('Inbox check failed:', e.message); c.close(); } finally { polling = false; }
+    await c.logout(); report('inbox');
+  } catch (e) { report('inbox', e); c.close(); } finally { polling = false; }
 }
 export const link = (p) => SITE_URL + p;

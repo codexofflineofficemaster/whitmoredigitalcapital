@@ -4,12 +4,16 @@ import { run, one } from './db.js';
 import { flushOutbox, pollInbox } from './mail.js';
 import { checkDue } from './rates.js';
 import { refreshPrices, refreshCharts, refreshNews, refreshFx } from './market.js';
+import { sendDue } from './newsletter.js';
+import { weeklyGuide } from './guides.js';
 import { openTicket, addMessage, answer } from './tickets.js';
 
 const every = (ms, f) => setInterval(() => Promise.resolve(f()).catch((e) => console.error(e.message)), ms);
 every(5e3, flushOutbox);
 every(60e3, () => pollInbox({ openTicket, addMessage, answer }));
+every(60e3, sendDue);
 every(36e5, checkDue);
+every(36e5, weeklyGuide);
 every(36e5, () => { run('DELETE FROM sessions WHERE expires<?', Date.now()); run('DELETE FROM tokens WHERE expires<?', Date.now()); });
 // Each job starts with the app, then repeats. A failed source keeps its last good answer.
 for (const [ms, f] of [[60e3, refreshPrices], [15 * 60e3, refreshCharts], [10 * 60e3, refreshNews], [6 * 36e5, refreshFx]]) { every(ms, f); f(); }

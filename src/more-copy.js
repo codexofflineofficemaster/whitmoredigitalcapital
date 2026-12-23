@@ -195,7 +195,7 @@ Can I change my home currency?
 Yes, at any time, under Settings in your account.
 
 How do I close my account?
-Send us a message from your account. We will confirm that it is you, then close it and delete what we are not required to keep.
+Log in, open Settings and choose Close my account. It is deleted straight away and cannot be brought back. We keep complaints, and anything the law requires. You can download your information first, on the same page.
 
 Is there an app?
 The website installs as an app on phones and computers. See [get the app](/app).

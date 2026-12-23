@@ -11,7 +11,10 @@ const { BLOCKS, TEMPLATES, REGIONS } = await import('../src/defaults.js');
 const { checkClaims } = await import('../src/claims.js');
 const sec = await import('../src/security.js');
 const { invite, parseCsv } = await import('../src/admin.js');
-const { receive } = await import('../src/mail.js');
+const { receive, flushOutbox } = await import('../src/mail.js');
+const { sendDue } = await import('../src/newsletter.js');
+const { weeklyGuide } = await import('../src/guides.js');
+const { csv } = await import('../src/admin-more.js');
 const { PAGES, search } = await import('../src/pages.js');
 const PATHS = [...PAGES.keys()];
 const T = await import('../src/tickets.js');
@@ -266,4 +269,79 @@ test('nobody can invest for less than three months, on any page or in admin', as
   assert.equal((await boss('/admin/plans', { ...plan, term: '2 months' })).status, 400); assert.equal((await boss('/admin/plans', { ...plan, term: 'No fixed term' })).status, 400);
   assert.equal((await boss('/admin/plans', { kind: 'fixed', name: 'F', months: '1', minimum: '1', exit: '0', rate: '', about: 'x', pos: '9', visible: '1' })).status, 400);
   assert.equal((await boss('/admin/plans/fees', { min_months: '4' })).status, 400);
+});
+const FROM = { smtp_host: 'mail.example', smtp_from: 'W <news@example.com>', postal_address: 'PO Box 9, Austin' };
+const mailOn = (on) => Object.entries(FROM).forEach(([k, v]) => setSetting(k, on ? v : ''));
+const postbox = () => { const sent = []; return { sent, sendMail: async (m) => { sent.push(m); } }; };
+test('newsletters: only confirmed people, an address and a way to leave, once', async () => {
+  const boss = await newAdmin('news@example.com', 'admin', ['contacts']), add = (e, conf, off) => run('INSERT INTO contacts(email,source,confirmed,unsubscribed,created) VALUES(?,?,?,?,?)', e, 'x', conf, off, now());
+  run('UPDATE contacts SET unsubscribed=1'); run("UPDATE outbox SET status='sent' WHERE status='queued'");
+  add('in@example.com', '2026-12-23', 0); add('late@example.com', '2026-12-23', 0); add('list@example.com', null, 0); add('gone@example.com', '2026-12-23', 1);
+  const text = { subject: 'New guides', body: '## Hello\n\nThree new guides.' };
+  assert.equal((await boss('/admin/newsletters/new', { ...text, body: 'Guaranteed returns.' })).status, 400);
+  const at = new URL((await boss('/admin/newsletters/new', { ...text, do: 'save' })).to, base).pathname, id = Number(at.split('/').pop()), state = () => one('SELECT * FROM newsletters WHERE id=?', id);
+  assert.match((await boss(at, { ...text, do: 'send', sure: 'on' })).text, /postal address is missing/); assert.equal(state().status, 'draft');
+  mailOn(true);
+  assert.equal((await boss(at, { ...text, do: 'send' })).status, 400, 'the box must be ticked');
+  assert.equal((await boss(at, { ...text, do: 'send', sure: 'on', send_at: '2020-01-01T10:00' })).status, 400);
+  assert.equal((await boss(at, { ...text, do: 'send', sure: 'on', send_at: '2099-01-01T10:00' })).status, 302); assert.equal(state().status, 'scheduled');
+  sendDue(); assert.equal(state().status, 'scheduled');
+  run("UPDATE newsletters SET send_at='2020-01-01T00:00:00.000Z' WHERE id=?", id); sendDue(); sendDue(); assert.deepEqual([state().status, state().recipients], ['sent', 2]);
+  assert.equal((await boss(at, { ...text, subject: 'Changed', do: 'save' })).status, 400); assert.equal(state().subject, 'New guides');
+  await client()(`/unsubscribe?e=late%40example.com&s=${sec.sign('unsub:late@example.com')}`, { 'List-Unsubscribe': 'One-Click' });
+  run("INSERT INTO outbox(recipient,subject,html,text,status,created) VALUES('reset@example.com','Reset','h','t','queued',?)", now());
+  const b = postbox(); await flushOutbox(b); await flushOutbox(b);
+  assert.deepEqual(b.sent.map((m) => m.to), ['reset@example.com', 'in@example.com'], 'password resets go first, and someone who left gets nothing');
+  assert.match(b.sent[1].html, /PO Box 9/); assert.match(b.sent[1].headers['List-Unsubscribe'], /unsubscribe\?e=in%40/);
+  const u = new URL(b.sent[1].text.match(/Unsubscribe: (\S+)/)[1]); await client()(u.pathname + u.search, { 'List-Unsubscribe': 'One-Click' }); assert.equal(one("SELECT unsubscribed FROM contacts WHERE email='in@example.com'").unsubscribed, 1);
+  mailOn(false);
+});
+test('an email server that is down does not lose email', async () => {
+  mailOn(true); run("UPDATE outbox SET status='sent' WHERE status='queued'");
+  for (const e of ['a@example.com', 'b@example.com']) run("INSERT INTO outbox(recipient,subject,html,text,status,created) VALUES(?,'S','h','t','queued',?)", e, now());
+  let tries = 0; await flushOutbox({ sendMail: async () => { tries++; throw new Error('ECONNREFUSED'); } });
+  assert.equal(tries, 1); assert.match(one("SELECT error FROM health WHERE key='mail'").error, /REFUSED/);
+  const b = postbox(); await flushOutbox(b); assert.deepEqual(b.sent.map((m) => m.to), ['b@example.com'], 'the first one waits before its next try');
+  run('UPDATE outbox SET next_at=0'); await flushOutbox(b); assert.equal(b.sent.length, 2); assert.equal(one("SELECT error FROM health WHERE key='mail'").error, null); mailOn(false);
+});
+let desk; // One admin for the next two tests, because setting up admins is rate limited.
+test('writing first, saved replies and team alerts', async () => {
+  const boss = desk = await newAdmin('writer@example.com', 'admin', ['tickets', 'customers']), alert = () => one("SELECT * FROM outbox WHERE recipient='team@example.com'");
+  assert.equal((await boss('/admin/newsletters')).status, 403); setSetting('alert_email', 'team@example.com');
+  await boss('/admin/replies', { title: 'Opening', body: 'Hello {{name}}, we are not open yet.' });
+  const id = Number((await boss('/admin/write', { name: 'Ann Lee', email: 'annlee@example.com', subject: 'Your question', message: 'Thank you for calling.' })).to.match(/tickets\/(\d+)/)[1]);
+  assert.match(one("SELECT subject FROM outbox WHERE recipient='annlee@example.com'").subject, new RegExp(`WDC-${id}`)); assert.ok(!alert(), 'no alert for our own message');
+  assert.match((await boss(`/admin/tickets/${id}?reply=${one('SELECT id FROM replies').id}`)).text, /Hello Ann, we are not open yet/);
+  T.openTicket({ subject: 'Private words', category: 'support', channel: 'form', email: 'x@example.com', name: 'X', body: 'Secret' });
+  assert.ok(alert() && !/Private|Secret/.test(alert().subject + alert().text)); setSetting('alert_email', '');
+});
+test('people can download their information and close their account', async () => {
+  const c = client(), n = () => one('SELECT count(*) n FROM tickets').n, before = n(); await c('/register', { ...person, email: 'leaver@example.com' });
+  await c('/account/messages', { subject: 'Q', category: 'support', message: 'Mine' }); await c('/account/messages', { subject: 'Bad', category: 'complaint', message: 'Unhappy' });
+  const d = JSON.parse((await c('/account/data')).text); assert.equal(d.account.email, 'leaver@example.com'); assert.equal(d.messages.length, 2); assert.ok(!('password' in d.account));
+  assert.equal((await client()('/account/data')).to, '/login');
+  assert.match((await c('/account/close', { sure: 'on', password: 'wrong' })).text, /Not closed/); assert.match((await c('/account/close', { sure: 'on', password: person.password })).text, /account is closed/);
+  assert.ok(!one("SELECT 1 FROM customers WHERE email='leaver@example.com'")); assert.equal((await c('/account')).to, '/login'); assert.equal(n(), before + 1, 'only the complaint is kept');
+  const boss = desk, c2 = client(); await c2('/register', { ...person, email: 'second@example.com' }); const id = one("SELECT id FROM customers WHERE email='second@example.com'").id;
+  assert.equal((await boss(`/admin/customers/${id}`, { do: 'close', confirm: 'other@example.com' })).status, 400); assert.equal(JSON.parse((await boss(`/admin/customers/${id}/data`)).text).account.email, 'second@example.com');
+  await boss(`/admin/customers/${id}`, { do: 'close', confirm: 'second@example.com' }); assert.ok(!one('SELECT 1 FROM customers WHERE id=?', id)); assert.equal((await c2('/account')).to, '/login');
+});
+test('admin: own password, health page, exports, every page opens', async () => {
+  const boss = await newAdmin('self@example.com', 'super');
+  assert.equal((await boss('/admin/me', { old: 'nope', password: 'a brand new phrase' })).status, 400); assert.match((await boss('/admin/me', { old: 'another long phrase', password: 'a brand new phrase' })).text, /Password changed/);
+  const home = await boss('/admin'); assert.equal(home.status, 200);
+  for (const [, u] of home.text.matchAll(/<a href="(\/admin[^"]*)"/g)) assert.equal((await boss(u)).status, 200, u);
+  assert.match((await boss('/admin/health')).text, /No backup found|Newest copy/); assert.match((await boss('/admin/contacts/export')).text, /"email","name"/); assert.match((await boss('/admin/activity/export')).text, /Changed own password/);
+  assert.ok(csv([['=1+1', 'a "b"']]).includes(`"'=1+1","a ""b"""`));
+});
+test('one guide a week, taken from the list', async () => {
+  const real = globalThis.fetch, put = (o) => Object.entries(o).forEach(([k, v]) => setSetting(k, v)); let fail = true;
+  put({ openai_on: '1', openai_key: 'k', job_marketing_provider: 'openai', job_marketing_mode: 'manual', guide_weekly: '1', guide_topics: 'Halving\nSecond', guide_next: '0' });
+  const text = JSON.stringify({ title: 'What a halving is', summary: 'S', topic: 'Odd', body: 'Text' });
+  globalThis.fetch = async (u, o) => (String(u).includes('api.openai.com') ? new Response(JSON.stringify(fail ? { error: { message: 'busy' } } : { output: [{ content: [{ type: 'output_text', text }] }] }), { status: fail ? 500 : 200 }) : real(u, o));
+  try {
+    const t = Date.now(); await assert.rejects(weeklyGuide(t)); assert.equal(setting('guide_topics'), 'Halving\nSecond'); assert.equal(await weeklyGuide(t + 36e5), false);
+    fail = false; assert.equal(await weeklyGuide(t + 9e7), true); assert.equal(setting('guide_topics'), 'Second'); assert.equal(await weeklyGuide(t + 2 * 864e5), false);
+    const a = one("SELECT * FROM articles WHERE title='What a halving is'"); assert.deepEqual([a.status, a.topic], ['draft', 'Basics']);
+  } finally { globalThis.fetch = real; put({ openai_on: '0', guide_weekly: '0', guide_topics: '' }); }
 });

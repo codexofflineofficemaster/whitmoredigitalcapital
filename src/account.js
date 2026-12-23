@@ -2,7 +2,7 @@ import { Router } from 'express';
 import QRCode from 'qrcode';
 import { h, raw, md, when } from './html.js';
 import { page, hero, field, area, select, note } from './views.js';
-import { all, one, run, now, setting } from './db.js';
+import { all, one, run, now, setting, audit } from './db.js';
 import { hashPassword, checkPassword, newTotpSecret, checkTotp, seal, unseal } from './security.js';
 import { startSession, endSession, endAll, needCustomer, makeToken, peekToken, useToken, limit } from './auth.js';
 import { REGIONS, countryName, CURRENCIES } from './defaults.js';
@@ -10,6 +10,7 @@ import { sendTemplate, link } from './mail.js';
 import { openTicket, addMessage, answer, history, ref } from './tickets.js';
 import { isEmail } from './public.js';
 import { openCountries } from './pages.js';
+import { personalData, closeAccount } from './privacy.js';
 
 export const account = Router();
 export { openCountries };
@@ -119,7 +120,9 @@ const settings = async (req, res, msg) => {
   if (!c.totp) { const s = newTotpSecret(); enrol = h`<p>Scan this with an authenticator app, then enter the code it shows.</p><img class="qr" alt="QR code for your authenticator app" src="${await QRCode.toDataURL(`otpauth://totp/Whitmore:${encodeURIComponent(c.email)}?secret=${s}&issuer=Whitmore`)}"><p>Or type this key: <code>${s}</code></p><form method="post" action="/account/2fa" class="form"><input type="hidden" name="secret" value="${seal(s)}">${field('Code', 'code', { attrs: 'inputmode="numeric" autocomplete="one-time-code"' })}<button class="btn">Turn on</button></form>`; }
   res.send(tabs(req, 'Settings', h`<div class="cards"><section><h2>Your details</h2><form method="post" class="form">${field('Name', 'name', { value: c.name, attrs: 'maxlength="80"' })}${select('Home currency', 'currency', CURRENCIES.map((x) => [x, x]), c.currency)}<p>${c.email}, ${countryName(c.country)}${c.company ? `, ${c.company}` : ''}</p><button class="btn">Save</button></form></section>
 <section><h2>Two-step login</h2>${enrol || h`<p>On.</p><form method="post" action="/account/2fa/off" class="form">${field('Password', 'password', { type: 'password', attrs: 'autocomplete="current-password"' })}<button class="btn">Turn off</button></form>`}</section>
-<section><h2>Password</h2><form method="post" action="/account/password" class="form">${field('Current password', 'old', { type: 'password', attrs: 'autocomplete="current-password"' })}${field('New password', 'password', { type: 'password', attrs: PW })}<button class="btn">Change password</button></form></section></div>`, msg));
+<section><h2>Password</h2><form method="post" action="/account/password" class="form">${field('Current password', 'old', { type: 'password', attrs: 'autocomplete="current-password"' })}${field('New password', 'password', { type: 'password', attrs: PW })}<button class="btn">Change password</button></form></section>
+<section><h2>Your information</h2><p>Download everything we hold about your account, including your messages.</p><p><a class="btn plain" href="/account/data">Download my information</a></p></section>
+<section><h2>Close my account</h2><p>Your account and messages are deleted straight away. This cannot be undone. We keep complaints, and stop any newsletter.</p><form method="post" action="/account/close" class="form">${field('Password', 'password', { type: 'password', attrs: 'autocomplete="current-password"' })}<label class="check"><input type="checkbox" name="sure" required> <span>I understand that this cannot be undone.</span></label><button class="btn danger">Close my account</button></form></section></div>`, msg));
 };
 account.get('/account/settings', (req, res) => settings(req, res));
 account.post('/account/settings', (req, res) => { if (req.body.name?.trim() && CURRENCIES.includes(req.body.currency)) run('UPDATE customers SET name=?,currency=? WHERE id=?', req.body.name.trim().slice(0, 80), req.body.currency, req.customer.id); return settings(req, res, note('good', 'Saved.')); });
@@ -137,4 +140,11 @@ account.post('/account/password', limit('pw', 8, 15), async (req, res) => {
   run('UPDATE customers SET password=? WHERE id=?', await hashPassword(req.body.password), req.customer.id);
   endAll('customer', req.customer.id); startSession(res, 'customer', req.customer.id, 'full');
   return settings(req, res, note('good', 'Password changed. Other devices are logged out.'));
+});
+account.get('/account/data', limit('data', 10, 60), (req, res) => res.set({ 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': 'attachment; filename="whitmore-my-information.json"' }).send(JSON.stringify(personalData(req.customer.id), null, 2)));
+account.post('/account/close', limit('pw', 8, 15), async (req, res) => {
+  if (!req.body.sure || !(await checkPassword(req.body.password || '', req.customer.password))) return settings(req, res, note('bad', 'Not closed. Tick the box and enter your current password.'));
+  closeAccount(req.customer.id); audit(null, 'Customer closed their account', `Customer ${req.customer.id}`); endSession(req, res, 'customer');
+  req.customer = null;
+  return res.send(box(req, 'Your account is closed', h`<p>Your account and messages have been deleted.</p><p><a href="/">Go to the home page</a></p>`));
 });
