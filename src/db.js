@@ -2,7 +2,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { DATA_DIR } from './env.js';
 import { seal, unseal } from './security.js';
-import { SETTINGS, PLANS, LOANS, BLOCKS, TEMPLATES } from './defaults.js';
+import { SETTINGS, PLANS, FIXED, LOANS, BLOCKS, TEMPLATES } from './defaults.js';
 import { loadArticles } from './articles.js';
 
 export const db = new DatabaseSync(process.env.DB_FILE || path.join(DATA_DIR, 'whitmore.db'));
@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS outbox(id INTEGER PRIMARY KEY, recipient TEXT NOT NUL
   status TEXT NOT NULL, tries INTEGER DEFAULT 0, error TEXT, created TEXT NOT NULL, sent TEXT);
 CREATE TABLE IF NOT EXISTS contacts(id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT, company TEXT, source TEXT NOT NULL, unsubscribed INTEGER DEFAULT 0, created TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS competitors(id INTEGER PRIMARY KEY, name TEXT NOT NULL, url TEXT NOT NULL, rates TEXT, advice TEXT, error TEXT, checked TEXT, tried TEXT);
+CREATE TABLE IF NOT EXISTS rates(id INTEGER PRIMARY KEY, plan_id INTEGER NOT NULL, rate TEXT NOT NULL, who TEXT NOT NULL, created TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, admin_id INTEGER, who TEXT NOT NULL, action TEXT NOT NULL, detail TEXT, created TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS i_msg ON messages(ticket_id); CREATE INDEX IF NOT EXISTS i_tic ON tickets(status,updated);
 `);
@@ -58,11 +59,25 @@ export function audit(admin, action, detail = '') {
 export const plans = (kind, hidden = false) =>
   all(`SELECT * FROM plans WHERE kind=? ${hidden ? '' : 'AND visible=1'} ORDER BY pos`, kind).map((p) => ({ ...p, ...JSON.parse(p.data) }));
 
-// First run: put the starting plans, email designs and articles in place. Later edits are never overwritten.
-if (!one('SELECT 1 FROM plans')) {
-  for (const [kind, list] of [['invest', PLANS], ['loan', LOANS]]) {
-    list.forEach(({ slug, name, ...data }, i) => run('INSERT INTO plans(kind,slug,name,data,pos) VALUES(?,?,?,?,?)', kind, slug, name, JSON.stringify(data), i));
-  }
-  for (const [k, t] of Object.entries(TEMPLATES)) run('INSERT INTO templates VALUES(?,?,?)', k, t.subject, t.body);
-  for (const a of loadArticles()) run('INSERT INTO articles(slug,title,summary,topic,body,status,updated) VALUES(?,?,?,?,?,?,?)', a.slug, a.title, a.summary, a.topic, a.body, 'published', now());
-}
+const addPlans = (kind, list) => list.forEach(({ slug, name, ...data }, i) => run('INSERT OR IGNORE INTO plans(kind,slug,name,data,pos) VALUES(?,?,?,?,?)', kind, slug, name, JSON.stringify(data), i));
+const addArticles = (list) => list.forEach((a) => run('INSERT OR IGNORE INTO articles(slug,title,summary,topic,body,status,updated) VALUES(?,?,?,?,?,?,?)', a.slug, a.title, a.summary, a.topic, a.body, 'published', now()));
+/**
+ * Starting content, added once per step and never again, so an update brings new plans and guides
+ * to a running site without touching anything the team has edited or deleted. Add new steps at the end.
+ */
+const STEPS = [
+  () => {
+    if (one('SELECT 1 FROM plans')) return; // Installed before steps were counted.
+    addPlans('invest', PLANS); addPlans('loan', LOANS);
+    for (const [k, t] of Object.entries(TEMPLATES)) run('INSERT INTO templates VALUES(?,?,?)', k, t.subject, t.body);
+    addArticles(loadArticles().filter((a) => a.no <= 10));
+  },
+  () => { addPlans('fixed', FIXED); addArticles(loadArticles().filter((a) => a.no > 10 && a.no <= 20)); },
+];
+db.exec('BEGIN IMMEDIATE');
+try {
+  const done = one('PRAGMA user_version').user_version;
+  STEPS.slice(done).forEach((step) => step());
+  if (done < STEPS.length) db.exec(`PRAGMA user_version=${STEPS.length}`);
+  db.exec('COMMIT');
+} catch (e) { db.exec('ROLLBACK'); throw e; }

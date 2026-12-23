@@ -12,6 +12,7 @@ const { checkClaims } = await import('../src/claims.js');
 const sec = await import('../src/security.js');
 const { invite, parseCsv } = await import('../src/admin.js');
 const { receive } = await import('../src/mail.js');
+const { PATHS } = await import('../src/pages.js');
 const T = await import('../src/tickets.js');
 const { md } = await import('../src/html.js');
 let server, base;
@@ -43,7 +44,7 @@ test('starting content passes its own wording check', () => {
   for (const a of all('SELECT * FROM articles')) assert.deepEqual(checkClaims(a.title, a.summary, a.body), [], a.slug);
 });
 test('wording check stops false claims', () => {
-  for (const s of ['Your money is fully backed by the FDIC.', 'Guaranteed returns every month.', 'Earn 12% a month.', 'A risk-free plan.', 'We are licensed by the SEC.', 'The first AI crypto loan platform.', 'Please send 500 USDC to this wallet.', 'We are an SEC-registered adviser.']) assert.ok(checkClaims(s).length, s);
+  for (const s of ['Your money is fully backed by the FDIC.', 'Guaranteed returns every month.', 'Earn 12% a month.', 'A risk-free plan.', 'We are licensed by the SEC.', 'The first AI crypto loan platform.', 'Please send 500 USDC to this wallet.', 'We are an SEC-registered adviser.', 'Open a crypto fixed deposit today.', 'Safer than a bank.']) assert.ok(checkClaims(s).length, s);
   assert.deepEqual(checkClaims('Returns are not guaranteed. Crypto is not FDIC insured.'), []);
 });
 test('one-time codes match the published standard and cannot be reused', () => {
@@ -58,7 +59,7 @@ test('markdown never lets HTML or script links through', () => {
 });
 test('public pages load, say the service is not open, and list no African country', async () => {
   const c = client();
-  for (const u of ['/', '/invest', '/loans', '/how-returns-are-earned', '/learn', '/learn/staking-explained', '/help', '/risk', '/security', '/terms', '/privacy', '/contact', '/register']) { const r = await c(u); assert.equal(r.status, 200, u); assert.match(r.text, /not open for investments, deposits or loans yet/, u); }
+  for (const u of ['/', '/invest', '/loans', '/how-returns-are-earned', ...PATHS, '/learn', '/learn/staking-explained', '/learn/laddering-terms', '/help', '/risk', '/security', '/terms', '/privacy', '/contact', '/register']) { const r = await c(u); assert.equal(r.status, 200, u); assert.match(r.text, /not open for investments, deposits or loans yet/, u); }
   assert.equal((await c('/learn/none')).status, 404);
   for (const x of ['NG', 'ZA', 'KE', 'EG', 'GH', 'IR', 'KP', 'CU']) assert.ok(!Object.values(REGIONS).flat().includes(x), x);
 });
@@ -172,4 +173,36 @@ test('backups open and hold the data', async () => {
   const files = fs.readdirSync(dir).filter((f) => f.startsWith('whitmore-')).sort();
   assert.equal(files.length, 14); assert.ok(fs.existsSync(path.join(dir, 'keep-me.db')));
   assert.ok(new DatabaseSync(path.join(dir, files.at(-1))).prepare('SELECT count(*) n FROM plans').get().n >= 8);
+});
+test('fixed-term rates are recorded but never shown before opening', async () => {
+  const boss = await newAdmin('rates@example.com', 'super'), p = one("SELECT * FROM plans WHERE slug='fixed-6'");
+  const save = (rate, more = {}) => boss('/admin/plans', { id: p.id, kind: 'fixed', name: p.name, months: '6', minimum: '500', exit: '60', rate, about: 'Half a year.', pos: '2', visible: '1', ...more });
+  assert.equal((await save('7.77')).to, '/admin/plans?ok=1'); assert.equal((await save('8.88')).to, '/admin/plans?ok=1'); await save('8.88');
+  assert.deepEqual(all('SELECT rate FROM rates ORDER BY id').map((r) => r.rate), ['7.77', '8.88']);
+  assert.equal((await save('500')).status, 400); assert.equal((await save('5', { months: '0' })).status, 400); assert.equal((await save('5', { kind: 'loan' })).status, 400);
+  for (const u of ['/', '/llms.txt', ...PATHS]) assert.ok(!(await client()(u)).text.includes('8.88'), u);
+  assert.match((await boss('/admin/plans')).text, /7\.77% a year/);
+});
+test('loan levels must make sense', async () => {
+  const boss = await newAdmin('levels@example.com', 'super'), save = (b) => boss('/admin/plans/fees', { management_fee: '1.5', loan_fee: '1', ...b });
+  assert.equal((await save({ loan_warn: '110', loan_sale: '115' })).status, 400); assert.equal((await save({ loan_warn: '150', loan_sale: '115' })).status, 400);
+  assert.equal((await save({ loan_warn: '135', loan_sale: '120', loan_hours: '24' })).to, '/admin/plans?ok=1');
+  assert.match((await client()('/loan-health')).text, /135% or less/);
+});
+test('every link on the public pages works', async () => {
+  const c = client(), seen = new Set(['/']);
+  for (const u of seen) { const r = await c(u); assert.ok(r.status < 400, `${u} ${r.status}`); if (!/^text|<html/.test(r.text.slice(0, 200)) || /^\/(login|register|forgot)/.test(u)) continue; for (const [, x] of r.text.matchAll(/href="(\/[^"#?]*)/g)) if (!/\.\w+$/.test(x)) seen.add(x); }
+  assert.ok(seen.size > 45);
+});
+test('an update keeps the data of a site already running', async () => {
+  const { execFileSync } = await import('node:child_process'); const { DatabaseSync } = await import('node:sqlite');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wdc-u-')), file = path.join(dir, 'whitmore.db'), env = { ...process.env, DATA_DIR: dir, DB_FILE: file };
+  const start = () => execFileSync(process.execPath, ['--disable-warning=ExperimentalWarning', '-e', "import('./src/db.js')"], { env });
+  start();
+  let d = new DatabaseSync(file); // Put it back to how the first version left it, with edits by the team.
+  d.exec("DELETE FROM plans WHERE kind='fixed'; DROP TABLE rates; DELETE FROM articles WHERE id>10; DELETE FROM articles WHERE slug='staking-explained'; UPDATE plans SET name='Our name' WHERE slug='core'; INSERT INTO blocks VALUES('home_title','Our headline'); INSERT INTO tickets(subject,category,channel,status,email,name,created,updated) VALUES('Keep','support','web','open','a@b.co','A','x','x'); PRAGMA user_version=0"); d.close();
+  start(); start();
+  d = new DatabaseSync(file); const n = (q) => Object.values(d.prepare(q).get())[0];
+  assert.equal(n("SELECT count(*) FROM plans WHERE kind='fixed'"), 5); assert.equal(n('SELECT count(*) FROM articles'), 19); assert.equal(n("SELECT name FROM plans WHERE slug='core'"), 'Our name');
+  assert.equal(n("SELECT value FROM blocks WHERE key='home_title'"), 'Our headline'); assert.equal(n('SELECT count(*) FROM tickets'), 1); d.close();
 });

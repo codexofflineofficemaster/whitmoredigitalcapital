@@ -34,6 +34,7 @@ export function parseJson(text) {
 const FACTS = () => `Facts you may use:
 - ${STATUS}
 - Investment plans (planned): ${plans('invest').map((p) => `${p.name}: ${p.term}, minimum $${p.minimum}`).join('; ')}.
+- Fixed-term plan (planned): ${plans('fixed').map((p) => `${p.months} months, minimum $${p.minimum}`).join('; ')}. The rate is published before opening. It is not a bank deposit, is not insured, and payment depends on Whitmore being able to pay. If asked for the rate, say it is not published yet.
 - Loans (planned): ${plans('loan').map((p) => `${p.name}: ${p.months} months, $${p.min} to $${p.max}, security ${p.security}%`).join('; ')}.
 - Returns come from actual results after costs, are the same percentage for everyone in a plan, can be negative and are never guaranteed.
 - Borrowers never pay or deposit anything before approval. A person approves every loan. AI cannot.

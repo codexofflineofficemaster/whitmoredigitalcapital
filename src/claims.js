@@ -10,6 +10,7 @@ const RULES = [
   [/\b(licen[cs]ed|regulated|registered|authori[sz]ed|approved|chartered)\s+(by|with)\b/i, 'licensing. Licences are described only after they are checked in the public registers.'],
   [/\b(national bank|occ[- ]charter\w*|sec[- ]registered|registered investment advis\w+)\b/i, 'licensing. Licences are described only after they are checked in the public registers.'],
   [/\bfirst\b[^.!?]{0,40}\b(crypto|loan|lending|ai)\b[^.!?]{0,30}\bplatform\b/i, 'being first. Other crypto loan platforms exist.'],
+  [/\bfixed[- ]deposits?\b|\bsavings account|\b(as safe as|safer than) a bank\b/i, 'a bank product. Crypto plans are not bank deposits.'],
   [/\b(earn|return|profit|yield)\w*\b[^.!?]{0,30}\b\d+(\.\d+)?\s?%/i, 'a specific return. Returns are shown only from published results.'],
   [/\b(send|transfer|deposit)\b[^.!?]{0,60}\b(wallet|address|bitcoin|btc|usdc|usdt|eth)\b|\b(must|need to|have to|please|first)\s+pay\b/i, 'asking for a payment. The platform is not open for deposits, and borrowers never pay before approval.'],
 ];

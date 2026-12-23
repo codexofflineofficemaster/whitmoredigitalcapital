@@ -49,3 +49,7 @@ Use one server that keeps a permanent disk, with HTTPS in front. Set `NODE_ENV=p
 | `src/defaults.js`, `content/articles/` | Starting text, plans, settings and guides |
 | `src/auth.js`, `src/security.js` | Logins, roles, encryption |
 | `public/` | Styles, scripts, fonts, icons and app files |
+
+## Adding starting content later
+
+New plans or guides that should reach sites already running go in a new step at the end of `STEPS` in `src/db.js`. Each step runs once. Edits and deletions made in admin are left alone. Page wording lives in `src/copy.js` and `src/defaults.js`; text edited in admin wins over both.
