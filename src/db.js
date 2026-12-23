@@ -42,7 +42,7 @@ export const one = (sql, ...a) => prep(sql).get(...a);
 export const run = (sql, ...a) => prep(sql).run(...a);
 export const now = () => new Date().toISOString();
 
-const SECRET = new Set(['smtp_pass', 'imap_pass', 'anthropic_key', 'openai_key', 'deepseek_key']);
+const SECRET = new Set(['smtp_pass', 'imap_pass', 'push_private', 'anthropic_key', 'openai_key', 'deepseek_key']);
 export function setting(key) {
   const row = one('SELECT value FROM settings WHERE key=?', key);
   if (!row) return SETTINGS[key] ?? '';
@@ -110,6 +110,15 @@ CREATE TABLE IF NOT EXISTS health(key TEXT PRIMARY KEY, ok_at TEXT, error TEXT, 
     add('contacts', 'confirmed', 'TEXT'); add('outbox', 'newsletter_id', 'INTEGER'); add('outbox', 'next_at', 'INTEGER');
     run("UPDATE contacts SET confirmed=substr(source,-10) WHERE confirmed IS NULL AND source LIKE 'Website newsletter, confirmed ____-__-__'");
     run('INSERT OR IGNORE INTO templates VALUES(?,?,?)', 'alert', TEMPLATES.alert.subject, TEMPLATES.alert.body);
+  },
+  // 23 December 2026: live chat with an assistant and a team app.
+  () => {
+    db.exec('CREATE TABLE IF NOT EXISTS devices(id INTEGER PRIMARY KEY, admin_id INTEGER NOT NULL, endpoint TEXT UNIQUE NOT NULL, keys TEXT NOT NULL, created TEXT NOT NULL)');
+    const add = (t, c, type) => all(`PRAGMA table_info(${t})`).some((x) => x.name === c) || db.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${type}`);
+    // handler: 'ai' or 'person'. stage: the opening question being asked, or empty. wants: the visitor is waiting for a person.
+    add('tickets', 'handler', "TEXT NOT NULL DEFAULT 'ai'"); add('tickets', 'stage', 'TEXT'); add('tickets', 'asked', 'INTEGER NOT NULL DEFAULT 0'); add('tickets', 'wants', 'INTEGER NOT NULL DEFAULT 0'); add('messages', 'intake', 'INTEGER NOT NULL DEFAULT 0');
+    // Chats a person had already answered stay with that person.
+    run("UPDATE tickets SET handler='person' WHERE id IN (SELECT ticket_id FROM messages WHERE author='agent')");
   },
 ];
 db.exec('BEGIN IMMEDIATE');

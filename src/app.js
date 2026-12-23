@@ -3,6 +3,7 @@ import compression from 'compression';
 import { PROD, TRUST_PROXY } from './env.js';
 import { loadUsers, sameOrigin } from './auth.js';
 import { pub } from './public.js';
+import { chat } from './chat.js';
 import { account } from './account.js';
 import { admin } from './admin.js';
 import { page, hero } from './views.js';
@@ -21,7 +22,7 @@ app.get('/healthz', (_q, res) => res.send('ok'));
 app.use(express.urlencoded({ extended: false, limit: '3mb', parameterLimit: 2000 }), express.json({ limit: '50kb' }));
 app.use((req, _res, next) => { req.body ??= {}; next(); });
 app.use((req, res, next) => { if (/^\/(admin|account|chat|login|reset|verify)/.test(req.path)) res.set('Cache-Control', 'no-store'); next(); });
-app.use(sameOrigin, loadUsers, pub, account);
+app.use(sameOrigin, loadUsers, chat, pub, account);
 app.use('/admin', admin);
 app.use((req, res) => res.status(404).send(page(req, { title: 'Page not found', index: false, body: hero('We cannot find that page', 'Check the address, or use the menu to find what you need.') })));
 app.use((err, req, res, _next) => {

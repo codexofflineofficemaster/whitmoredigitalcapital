@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import { h, raw, esc } from './html.js';
-import { mark, sideSeal } from './art.js';
+import { mark, sideSeal, icon } from './art.js';
 import { STATUS } from './defaults.js';
 import { setting } from './db.js';
 import { SITE_URL } from './env.js';
@@ -22,7 +22,9 @@ const FOOT = [
   ['Support', [['/help', 'Help'], ['/contact', 'Contact us'], ['/complaints', 'Complaints'], ['/status', 'Service status'], ['/app', 'Get the app'], ['/who-can-join', 'Who can join'], ['/site-map', 'Site map']]],
   ['Legal', [['/terms', 'Terms'], ['/privacy', 'Privacy'], ['/cookies', 'Cookies'], ['/risk', 'Risk'], ['/disclosures', 'Disclosures'], ['/aml-policy', 'Financial crime'], ['/accessibility', 'Accessibility'], ['/legal', 'All legal pages']]],
 ];
-const V = createHash('sha256').update(fs.readFileSync(new URL('../public/site.css', import.meta.url))).update(fs.readFileSync(new URL('../public/site.js', import.meta.url))).update(fs.readFileSync(new URL('../public/shine.js', import.meta.url))).digest('hex').slice(0, 8);
+/** A file from the public folder, with a stamp in its address so that browsers fetch it again after a change. */
+const stamps = new Map();
+export const asset = (f) => { if (!stamps.has(f)) stamps.set(f, createHash('sha256').update(fs.readFileSync(new URL(`../public/${f}`, import.meta.url))).digest('hex').slice(0, 8)); return `/${f}?v=${stamps.get(f)}`; };
 const here = (req, u) => raw(req.path === u || (u === '/learn' && req.path.startsWith('/learn/')) ? 'aria-current="page"' : '');
 const socials = () => setting('socials').split('\n').map((l) => l.split('|').map((x) => x.trim())).filter(([n, u]) => n && /^https:\/\/\S+$/.test(u || ''));
 export const consent = (words) => h`<label class="check"><input type="checkbox" name="agree" required> <span>${words}</span></label>`;
@@ -31,6 +33,11 @@ export const signup = () => h`<form method="post" action="/newsletter" class="si
 const TRAIL = '<!--trail-->';
 const trail = (req, title) => { const p = req.path, up = p.startsWith('/learn/') ? ['/learn', 'Guides'] : p.startsWith('/invest/') ? ['/invest', 'Investment plans'] : p.startsWith('/loans/') ? ['/loans', 'Loans'] : null; return h`<nav class="trail" aria-label="You are here"><a href="/">Home</a>${GROUP.get(p) && h`<span>${GROUP.get(p)}</span>`}${up && h`<a href="${up[0]}">${up[1]}</a>`}<span aria-current="page">${title}</span></nav>`.toString(); };
 const ld = (o) => raw(`<script type="application/ld+json">${JSON.stringify(o).replace(/</g, '\\u003c')}</script>`);
+
+/** The chat window. It works on the public website and inside the customer's account. */
+export const chatWindow = () => h`<link rel="stylesheet" href="${asset('chat.css')}"><button id="chat-open" class="chat-open" aria-expanded="false" aria-controls="chat" aria-label="Chat with us"><span class="talks">${icon('chat')}</span><span class="shut">${icon('x')}</span><i hidden></i></button>
+<section id="chat" class="chat" hidden aria-label="Chat"><header class="chat-head"><span class="face" id="chat-face">${mark}</span><template id="chat-mark">${mark}</template><div><b id="chat-title">Whitmore</b><small id="chat-sub"></small></div><details class="chat-menu" hidden><summary aria-label="Chat options">${icon('dots')}</summary><div><button type="button" id="chat-person">Ask for a person</button><button type="button" id="chat-end">End this chat</button></div></details><button type="button" id="chat-close" aria-label="Close the chat window">${icon('x')}</button></header>
+<div id="chat-log" role="log" aria-live="polite" tabindex="0" aria-label="Messages"></div><form id="chat-form"><p class="oops" role="alert" hidden></p><button type="button" id="chat-new" hidden>Start a new chat</button><div><textarea name="message" rows="1" maxlength="4000" aria-label="Message" placeholder="Write a message"></textarea><button class="go" aria-label="Send">${icon('send')}</button></div><p>Never share passwords or recovery phrases. By chatting you accept our <a href="/terms">terms</a> and <a href="/privacy">privacy notice</a>.</p></form></section><script src="${asset('chat.js')}" type="module"></script>`;
 
 export function page(req, { title, desc = '', body, schema = [], index = true, cls = '', chat = true }) {
   const url = SITE_URL + req.path;
@@ -42,7 +49,7 @@ ${index ? h`<link rel="canonical" href="${url}">` : raw('<meta name="robots" con
 <meta property="og:title" content="${title}"><meta property="og:description" content="${desc}"><meta property="og:url" content="${url}"><meta property="og:type" content="website">
 <meta property="og:image" content="${SITE_URL}/icons/share.png"><meta name="twitter:card" content="summary_large_image"><meta name="theme-color" content="#05292c">
 <link rel="icon" href="/icons/icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/icons/icon-180.png"><link rel="manifest" href="/manifest.webmanifest">
-<link rel="preload" href="/fonts/newsreader.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="/site.css?v=${V}">
+<link rel="preload" href="/fonts/newsreader.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="${asset('site.css')}">
 ${schema.map(ld)}</head><body class="${cls === 'admin' ? cls : `${cls} shine s${setting('shine')}`}"><a class="skip" href="#main">Skip to content</a>
 ${cls !== 'admin' && h`<p class="status">${STATUS}</p>`}
 <header class="top"><a class="brand" href="/" aria-label="${name}, home">${mark}<span>Whitmore <small>Digital Capital</small></span></a>
@@ -55,9 +62,8 @@ ${cls !== 'admin' && h`<footer><div class="wrap news-in"><div><h2>Hear when some
 ${FOOT.map(([t, u]) => h`<nav aria-label="${t}"><b>${t}</b>${u.map(([l, n]) => h`<a href="${l}">${n}</a>`)}</nav>`)}</div>
 <div class="wrap fine"><p>Digital assets are volatile and you may lose some or all of your money. Crypto assets and investments are not bank deposits and are not FDIC insured. Nothing on this website is an offer or personal advice.</p><p>&copy; ${new Date().getUTCFullYear()} ${setting('legal_name') || name}. <a href="#main">Back to top</a></p></div></footer>
 <aside class="cookie" id="cookie" aria-label="Cookies" hidden><p><b>Only the cookies we need.</b> They keep you logged in and let you return to a chat. No tracking or advertising. <a href="/cookies">Cookies</a></p><button class="btn small">Got it</button></aside>`}
-${chat && h`<button id="chat-open" class="chat-open" aria-expanded="false" aria-controls="chat">Chat with us</button><section id="chat" class="chat" hidden aria-label="Chat"><header><strong>Chat with Whitmore</strong><button class="linkish" id="chat-close">Close</button></header><div id="chat-log" role="log" aria-live="polite"></div>
-<form id="chat-form"><div id="chat-who"><label>Your name<input name="name" autocomplete="name" maxlength="80"></label><label>Email<input name="email" type="email" autocomplete="email" maxlength="200"></label></div><label>Message<textarea name="message" rows="2" required maxlength="4000"></textarea></label><button class="btn small">Send</button><small>AI may answer or draft replies. Ask for a person at any time. Never share passwords or recovery phrases. By sending you accept the <a href="/terms">terms</a> and <a href="/privacy">privacy notice</a>.</small></form></section>`}
-<script src="/site.js?v=${V}" type="module"></script>${cls !== 'admin' && h`<script src="/shine.js?v=${V}" type="module"></script>`}</body></html>`.toString().replace(TRAIL, () => (index ? trail(req, title) : ''));
+${chat && chatWindow()}
+<script src="${asset('site.js')}" type="module"></script>${cls !== 'admin' && h`<script src="${asset('shine.js')}" type="module"></script>`}</body></html>`.toString().replace(TRAIL, () => (index ? trail(req, title) : ''));
 }
 
 export const note = (kind, text) => text && h`<p class="note ${kind}" role="${kind === 'bad' ? 'alert' : 'status'}">${text}</p>`;

@@ -4,6 +4,7 @@ import { run, one } from './db.js';
 import { flushOutbox, pollInbox } from './mail.js';
 import { checkDue } from './rates.js';
 import { refreshPrices, refreshCharts, refreshNews, refreshFx } from './market.js';
+import { closeQuiet } from './chat.js';
 import { sendDue } from './newsletter.js';
 import { weeklyGuide } from './guides.js';
 import { openTicket, addMessage, answer } from './tickets.js';
@@ -12,6 +13,7 @@ const every = (ms, f) => setInterval(() => Promise.resolve(f()).catch((e) => con
 every(5e3, flushOutbox);
 every(60e3, () => pollInbox({ openTicket, addMessage, answer }));
 every(60e3, sendDue);
+every(36e5, closeQuiet);
 every(36e5, checkDue);
 every(36e5, weeklyGuide);
 every(36e5, () => { run('DELETE FROM sessions WHERE expires<?', Date.now()); run('DELETE FROM tokens WHERE expires<?', Date.now()); });

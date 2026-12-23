@@ -19,10 +19,11 @@ export const SETTINGS = {
   anthropic_on: '0', openai_on: '0', deepseek_on: '0',
   job_support_provider: 'anthropic', job_support_mode: 'manual', job_sales_provider: 'anthropic', job_sales_mode: 'manual',
   job_marketing_provider: 'anthropic', job_marketing_mode: 'manual', job_research_provider: 'anthropic', rates_weekly: '0', ai_notes: '',
-  guide_weekly: '0', guide_topics: '', guide_next: '0', alert_email: '',
+  guide_weekly: '0', guide_topics: '', guide_next: '0', alert_email: '', push_public: '', push_private: '',
+  job_chat_provider: 'anthropic', job_chat_mode: 'auto',
 };
 export const PROVIDERS = { anthropic: 'Anthropic', openai: 'OpenAI', deepseek: 'DeepSeek' };
-export const JOBS = { support: 'Support chat, email and tickets', sales: 'Sales questions', marketing: 'Marketing articles' };
+export const JOBS = { chat: 'Live chat on the website', support: 'Email and support tickets', sales: 'Sales questions', marketing: 'Marketing articles' };
 export const MODES = { auto: 'Auto', semi: 'Semi-auto', manual: 'Manual' };
 export const PERMS = {
   tickets: 'Tickets and chat', customers: 'Customers', plans: 'Plans and loans', content: 'Pages and articles', email: 'Email designs and outbox',

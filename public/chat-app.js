@@ -1,0 +1,100 @@
+// The team's live chat app.
+const $ = (s, r = document) => r.querySelector(s), body = document.body, me = Number(body.dataset.me);
+const el = (tag, cls, text) => { const x = document.createElement(tag); if (cls) x.className = cls; if (text != null) x.textContent = text; return x; };
+let filter = 'open', list = [], shut = [], id = Number(location.hash.slice(1)) || 0, now = null, drawn = '', rowsDrawn = '', typedAt = 0, atEnd = true;
+const toast = (t) => { const p = $('#toast'); p.textContent = t; p.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { p.hidden = true; }, 6000); };
+const ask = async (path, data) => {
+  const r = await fetch(`/admin/chat/${path}`, data ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) } : {});
+  if (r.redirected) { location.href = '/admin/login'; throw new Error('Logged out'); }
+  const d = await r.json().catch(() => ({ error: 'Something went wrong. Please try again.' })); if (!r.ok) throw new Error(d.error); return d;
+};
+const ago = (at) => { const m = Math.floor((Date.now() - Date.parse(at)) / 6e4); return m < 1 ? 'now' : m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m / 60)} h` : new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }); };
+const clock = (at) => new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+const LABEL = { ai: body.dataset.ai ? 'AI is answering' : 'Answering the first questions', wants: 'Needs a person', closed: 'Closed' };
+const label = (t) => (t.state === 'person' ? (t.mine === me ? 'You are answering' : `${t.who || 'The team'} is answering`) : LABEL[t.state]);
+const initials = (n) => n.split(/\s+/).map((x) => x[0]).slice(0, 2).join('').toUpperCase();
+
+function rows() {
+  const show = filter === 'closed' ? shut : list.filter((t) => filter === 'open' || t.state === filter);
+  for (const f of ['open', 'wants', 'ai']) { const n = f === 'open' ? list.length : list.filter((t) => t.state === f).length; $(`[data-f=${f}] i`).textContent = n || ''; }
+  const k = JSON.stringify([show, id, show.map((t) => ago(t.at))]); if (k === rowsDrawn) return; rowsDrawn = k;
+  const box = $('#rows'), focus = document.activeElement?.dataset?.id; box.replaceChildren();
+  if (!show.length) box.append(el('p', 'empty', { open: 'No open chats. New ones appear here by themselves.', wants: 'Nobody is waiting for a person.', ai: 'The AI is not in any chat now.', closed: 'No closed chats yet.' }[filter]));
+  for (const t of show) {
+    const wrap = el('div'), b = el('button', `row ${t.state}`); wrap.setAttribute('role', 'listitem'); b.dataset.id = t.id; if (t.id === id) b.setAttribute('aria-current', 'true');
+    const av = el('span', `av${t.online ? ' on' : ''}`, initials(t.name)); av.title = t.online ? 'On the website now' : 'Has left the website';
+    const mid = el('span', 'mid'), top = el('span', 'top2'); top.append(el('b', '', t.name), el('time', '', ago(t.at)));
+    const from = { ai: 'AI: ', bot: 'Assistant: ', agent: 'Team: ' }[t.last?.from] || '';
+    mid.append(top, el('span', 'last', t.typing ? 'Typing...' : from + (t.last?.text || '')), el('span', 'st', `${label(t)}, ${t.ref}`)); b.append(av, mid); b.addEventListener('click', () => open(t.id)); wrap.append(b); box.append(wrap);
+    if (focus === String(t.id)) b.focus();
+  }
+}
+function draw(t) {
+  now = t; body.classList.add('in'); $('.talk').hidden = false; $('.none').hidden = true;
+  $('#t-name').textContent = t.name; $('#t-info').textContent = [t.ref, t.email || 'no email given', t.online ? 'on the website now' : 'has left the website'].join(', ');
+  const mine = t.state === 'person' && t.mine === me, over = t.state === 'closed';
+  $('#take').hidden = mine || over; $('#release').hidden = !body.dataset.ai || t.state !== 'person' || over; $('#t-ticket').href = `/admin/tickets/${t.id}`; $('[data-do=close]').hidden = over;
+  const note = $('#note').checked;
+  $('#hint').textContent = note ? 'The visitor will not see this note.' : over ? 'This chat is closed.' : mine ? '' : t.state === 'person' ? `${t.who || 'Someone'} is answering. Take over to write.` : `${body.dataset.ai ? 'The AI is answering. ' : ''}Your first message takes over the chat.`;
+  $('#text').disabled = !note && (over || (t.state === 'person' && !mine));
+  $('#draft').hidden = !t.draft || over; $('#draft p').textContent = t.draft;
+  const k = JSON.stringify([t.messages, t.aiTyping, t.typing]); if (k === drawn) return; drawn = k;
+  const log = $('#log'); atEnd = atEnd || log.scrollHeight - log.scrollTop - log.clientHeight < 80; log.replaceChildren(); let last = '';
+  for (const m of t.messages) {
+    if (m.from === 'event') { const p = el('div', 'event'); p.innerHTML = m.html; log.append(p); last = ''; continue; }
+    const side = m.from === 'customer' ? 'them' : m.from, d = el('div', `msg ${side}${last === side ? ' same' : ''}`);
+    if (last !== side) d.append(el('small', '', { them: t.name, ai: 'AI assistant', bot: 'Assistant', note: 'Team note' }[side] || m.name));
+    const b = el('div', 'bub'); if (m.html != null) b.innerHTML = m.html; else b.textContent = m.text; b.title = new Date(m.at).toLocaleString(); d.append(b, el('time', '', clock(m.at))); log.append(d); last = side;
+  }
+  if (t.aiTyping || t.typing) { const d = el('div', `msg ${t.aiTyping ? 'ai' : 'them'}`); d.append(el('small', '', t.aiTyping ? 'AI is writing' : `${t.name} is typing`)); const b = el('div', 'bub dots'); b.append(el('i'), el('i'), el('i')); d.append(b); log.append(d); }
+  if (atEnd) log.scrollTop = log.scrollHeight; atEnd = false;
+}
+const load = async () => { if (!id) return; const want = id; try { const t = await ask(`${id}${Date.now() - typedAt < 4000 ? '?typing=1' : ''}`); if (want === id) draw(t); } catch (e) { if (want === id && /no longer/.test(e.message)) { leave(); toast(e.message); } } };
+const refresh = async () => { try { const d = await ask(`list${filter === 'closed' ? '?closed=1' : ''}`); list = d.open; shut = d.closed; rows(); document.title = `${list.filter((t) => t.state === 'wants').length ? `(${list.filter((t) => t.state === 'wants').length}) ` : ''}Whitmore Chat`; } catch { /* the next try will show it */ } };
+function open(n) { if (n !== id) { $('#text').value = ''; $('#note').checked = false; } id = n; drawn = ''; atEnd = true; if (location.hash !== `#${n}`) history.pushState(null, '', `#${n}`); $('.more').open = false; load(); rows(); }
+function leave() { id = 0; now = null; body.classList.remove('in'); $('.talk').hidden = true; $('.none').hidden = false; if (location.hash) history.replaceState(null, '', location.pathname); rows(); }
+addEventListener('popstate', () => { const n = Number(location.hash.slice(1)); if (n) open(n); else leave(); });
+$('#back').addEventListener('click', leave);
+for (const b of document.querySelectorAll('[data-f]')) b.addEventListener('click', () => { filter = b.dataset.f; for (const x of document.querySelectorAll('[data-f]')) x.setAttribute('aria-pressed', x === b); rows(); refresh(); });
+
+const act = async (data) => { const want = id; try { const t = await ask(id, data); atEnd = true; if (want === id) draw(t); refresh(); return true; } catch (e) { toast(e.message); return false; } };
+$('#take').addEventListener('click', async () => { if (await act({ do: 'take' })) $('#text').focus(); });
+$('#release').addEventListener('click', () => act({ do: 'release' }));
+$('[data-do=close]').addEventListener('click', () => { $('.more').open = false; act({ do: 'close' }); });
+$('#note').addEventListener('change', () => now && draw(now));
+const text = $('#text'), grow = () => { text.style.height = 'auto'; text.style.height = `${Math.min(160, text.scrollHeight)}px`; };
+text.addEventListener('input', () => { grow(); if (!$('#note').checked && now?.state === 'person') typedAt = Date.now(); });
+text.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(pointer:fine)').matches) { e.preventDefault(); $('#send').requestSubmit(); } });
+let busy = false;
+$('#send').addEventListener('submit', async (e) => { e.preventDefault(); if (busy || !text.value.trim()) return; busy = true; const was = text.value; typedAt = 0; if (await act({ do: $('#note').checked ? 'note' : 'send', text: was })) { if (text.value === was) text.value = ''; $('#note').checked = false; if (now) draw(now); grow(); } busy = false; });
+const put = (v) => { text.disabled = false; text.value = v; grow(); text.focus(); };
+$('#draft button').addEventListener('click', () => put(now.draft));
+$('#saved').addEventListener('change', (e) => { if (e.target.value) put(e.target.value.replaceAll('{{name}}', (now?.name || '').split(' ')[0])); e.target.value = ''; });
+
+// Installing, and alerts on this device.
+const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch { /* storage is off */ } return null; };
+const installed = matchMedia('(display-mode:standalone)').matches || navigator.standalone === true, ios = /iphone|ipad/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+let prompt; const bar = $('#install-bar');
+const offer = () => { bar.hidden = installed || store('chat-install') === 'no'; };
+if (!installed) { if (ios) { $('#install').hidden = true; $('#install-how').textContent = 'In Safari, press the Share button, then "Add to Home Screen". Open it from there to turn on alerts.'; } else { $('#install').hidden = true; $('#install-how').textContent = 'Open your browser menu and choose "Install app" or "Add to Home screen".'; } offer(); }
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); prompt = e; $('#install').hidden = false; $('#install-how').textContent = 'Keep it on your home screen and get alerts for new chats.'; offer(); });
+addEventListener('appinstalled', () => { bar.hidden = true; });
+$('#install').addEventListener('click', async () => { prompt?.prompt(); });
+$('#install-no').addEventListener('click', () => { store('chat-install', 'no'); bar.hidden = true; });
+const bell = $('#bell'), key = () => Uint8Array.from(atob(body.dataset.push.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+const sub = async () => (await navigator.serviceWorker?.ready)?.pushManager?.getSubscription();
+const ring = async () => { const on = !!(await sub()) && Notification.permission === 'granted'; bell.classList.toggle('on', on); bell.setAttribute('aria-pressed', on); bell.title = on ? 'Alerts are on. Press to turn them off.' : 'Turn on alerts'; return on; };
+if ('serviceWorker' in navigator) { navigator.serviceWorker.register('/sw.js').then(ring).catch(() => {}); navigator.serviceWorker.addEventListener('message', (e) => { const n = Number(e.data?.open); if (n) open(n); }); }
+bell.addEventListener('click', async () => {
+  if (!('PushManager' in window)) return toast(ios ? 'On iPhone, add this app to your home screen first, then open it from there.' : 'This browser cannot show alerts.');
+  try {
+    if (await ring()) { const s = await sub(); await ask('device', { off: s.endpoint }); await s.unsubscribe(); toast('Alerts are off on this device.'); } else {
+      if (await Notification.requestPermission() !== 'granted') return toast('Alerts are blocked. Allow notifications for this website in your phone or browser settings.');
+      const r = await navigator.serviceWorker.ready, old = await sub(); if (old) await old.unsubscribe();
+      await ask('device', { sub: (await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key() })).toJSON() }); toast('Alerts are on. A test alert is on its way.');
+    }
+  } catch (e) { toast(`Alerts could not be changed. ${e.message}`); }
+  ring();
+});
+const every = (f, ms) => { const go = async () => { if (!document.hidden) await f(); setTimeout(go, ms); }; go(); };
+every(refresh, 3000); every(load, 1800); document.addEventListener('visibilitychange', () => { if (!document.hidden) { refresh(); load(); } });

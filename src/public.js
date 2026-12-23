@@ -6,9 +6,9 @@ import { marketPages, strip, coinCards, newsBoard, newsNote } from './marketpage
 import { news, market } from './market.js';
 import { all, one, run, now, block, plans, setting } from './db.js';
 import { SITE_URL } from './env.js';
-import { limit, readCookie, setCookie } from './auth.js';
-import { token, sha, sign } from './security.js';
-import { openTicket, addMessage, answer, history, ref } from './tickets.js';
+import { limit } from './auth.js';
+import { sign } from './security.js';
+import { openTicket, answer, ref } from './tickets.js';
 import { STATUS } from './defaults.js';
 import { pages, PAGES, add, list, crumbs, terms, doc, related, accordion, legalDate, planPages, openCountries, useLoanTool, useFeedState, span, shortest } from './pages.js';
 import { link, sendTemplate } from './mail.js';
@@ -90,28 +90,6 @@ pub.post('/contact', limit('contact', 6, 60), (req, res) => {
   const id = openTicket({ subject: label[1], category: label[0], channel: 'web', email: b.email.toLowerCase(), name: b.name.trim().slice(0, 80), body: b.message.slice(0, 8000), customerId: req.customer?.email === b.email.toLowerCase() ? req.customer.id : null });
   if (['support', 'sales'].includes(label[0])) answer(id);
   res.send(page(req, { title: 'Message received', index: false, body: h`${hero('We have your message', `Your reference is ${ref(id)}. We will reply to ${b.email}.`)}` }));
-});
-
-// Chat. The visitor's cookie is the only way back into their conversation.
-const chatTicket = (req) => { const t = readCookie(req, 'chat'); return t && one("SELECT * FROM tickets WHERE token=? AND channel='chat'", sha(t)); };
-const view = (t) => ({ messages: history(t.id).map((m) => ({ from: m.author === 'customer' ? 'you' : m.author === 'ai' ? 'ai' : 'team', body: m.body })), closed: t.status === 'closed' });
-pub.get('/chat', (req, res) => { const t = chatTicket(req); res.json(t ? view(t) : { messages: [] }); });
-pub.post('/chat', limit('chat', 40, 10), (req, res) => {
-  const text = String(req.body.message || '').trim().slice(0, 4000);
-  if (!text) return res.status(400).json({ error: 'Write a message first.' });
-  let t = chatTicket(req);
-  if (t && t.status !== 'closed') addMessage(t.id, 'customer', text);
-  else {
-    const name = String(req.customer?.name || req.body.name || '').trim().slice(0, 80);
-    const email = String(req.customer?.email || req.body.email || '').toLowerCase();
-    if (!name || !isEmail(email)) return res.status(400).json({ error: 'Please add your name and a valid email address.' });
-    const k = token();
-    setCookie(res, 'chat', k, 7 * 864e5);
-    const id = openTicket({ subject: text.slice(0, 80), category: 'support', channel: 'chat', email, name, body: text, customerId: req.customer?.id ?? null, token: sha(k) });
-    t = one('SELECT * FROM tickets WHERE id=?', id);
-  }
-  answer(t.id);
-  res.json(view(one('SELECT * FROM tickets WHERE id=?', t.id)));
 });
 
 // Newsletter. Nothing is stored until the person presses the button in the email, so nobody can sign up someone else.

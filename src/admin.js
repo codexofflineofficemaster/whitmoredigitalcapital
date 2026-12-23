@@ -1,16 +1,21 @@
 import { Router } from 'express';
 import QRCode from 'qrcode';
-import { h, raw, md, when } from './html.js';
-import { page, hero, field, area, select, note } from './views.js';
+import { h, raw, md, when, date } from './html.js';
+import { field, area, select, note } from './views.js';
 import { all, one, run, now, setting, setSetting, blockRaw, plans, audit, db } from './db.js';
 import { hashPassword, checkPassword, newTotpSecret, checkTotp, seal, unseal } from './security.js';
-import { startSession, endSession, endAll, needAdmin, need, makeToken, peekToken, useToken, limit } from './auth.js';
+import { startSession, endSession, setCookie, readCookie, clearCookie, endAll, needAdmin, need, makeToken, peekToken, useToken, limit } from './auth.js';
+import { aiReady } from './chat.js';
 import { PERMS, PROVIDERS, JOBS, MODES, BLOCKS, REGIONS, countryName, SETTINGS } from './defaults.js';
 import { checkClaims } from './claims.js';
 import { sendTemplate, link, testSmtp, design } from './mail.js';
 import { complete } from './ai.js';
 import { TOPICS, writeGuide, guideTopics } from './guides.js';
+import { panel, gate, card, bars } from './panel.js';
+import { icon } from './art.js';
+import { is } from './live.js';
 import { adminMore, download } from './admin-more.js';
+import { staffChat } from './staffchat.js';
 import { personalData, closeAccount } from './privacy.js';
 import { history, sendReply, addMessage, answer, ref } from './tickets.js';
 import { checkRates } from './rates.js';
@@ -19,12 +24,20 @@ import { thread, badPw, PW } from './account.js';
 import { isEmail } from './public.js';
 
 export const admin = Router();
-const bare = (req, title, body, msg) => page(req, { title, index: false, chat: false, cls: 'admin', body: h`${hero(title)}<section class="wrap band narrow">${msg}${body}</section>` });
-const MENU = [['/admin', 'Overview', null], ['/admin/tickets', 'Tickets', 'tickets'], ['/admin/replies', 'Saved replies', 'tickets'], ['/admin/customers', 'Customers', 'customers'], ['/admin/plans', 'Plans and loans', 'plans'], ['/admin/rates', 'Competitors', 'plans'], ['/admin/pages', 'Pages', 'content'], ['/admin/market', 'Prices and news', 'content'], ['/admin/articles', 'Articles', 'content'], ['/admin/newsletters', 'Newsletters', 'contacts'], ['/admin/contacts', 'Contacts', 'contacts'], ['/admin/email', 'Email', 'email'], ['/admin/ai', 'AI', 'ai'], ['/admin/settings', 'Settings', 'settings'], ['/admin/team', 'Team', 'super'], ['/admin/health', 'System health', 'settings'], ['/admin/activity', 'Activity', 'audit'], ['/admin/me', 'My account', null]];
-const show = (req, title, body, msg) => {
-  const said = msg || (req.query.ok ? note('good', 'Saved.') : '');
-  return page(req, { title, index: false, chat: false, cls: 'admin', body: h`<div class="desk"><nav aria-label="Admin">${MENU.filter(([, , p]) => !p || req.admin.can(p)).map(([u, t]) => h`<a href="${u}" ${raw((u === '/admin' ? req.path === '/' : (req.baseUrl + req.path).startsWith(u)) ? 'aria-current="page"' : '')}>${t}</a>`)}<form method="post" action="/admin/logout"><button class="linkish">Log out</button></form></nav><section><h1>${title}</h1>${said}${body}</section></div>` });
-};
+const bare = (_req, title, body, msg) => gate(title, body, msg);
+// Heading, then: address, name, permission, icon.
+const MENU = [['', [['/admin', 'Overview', null, 'home']]],
+  ['Support', [['/admin/chat', 'Live chat', 'tickets', 'chat'], ['/admin/tickets', 'Tickets', 'tickets', 'ticket'], ['/admin/replies', 'Saved replies', 'tickets', 'reply'], ['/admin/customers', 'Customers', 'customers', 'people']]],
+  ['Products', [['/admin/plans', 'Plans and loans', 'plans', 'plans'], ['/admin/rates', 'Competitors', 'plans', 'scale']]],
+  ['Website', [['/admin/pages', 'Pages', 'content', 'page'], ['/admin/articles', 'Articles', 'content', 'book'], ['/admin/market', 'Prices and news', 'content', 'chart']]],
+  ['Marketing', [['/admin/newsletters', 'Newsletters', 'contacts', 'news'], ['/admin/contacts', 'Contacts', 'contacts', 'contacts'], ['/admin/email', 'Email', 'email', 'mail']]],
+  ['System', [['/admin/ai', 'AI', 'ai', 'spark'], ['/admin/settings', 'Settings', 'settings', 'gear'], ['/admin/team', 'Team', 'super', 'shield'], ['/admin/health', 'System health', 'settings', 'pulse'], ['/admin/activity', 'Activity', 'audit', 'list'], ['/admin/me', 'My account', null, 'me']]]];
+const COUNT = { '/admin/chat': "SELECT count(*) n FROM tickets WHERE channel='chat' AND status<>'closed' AND wants=1", '/admin/tickets': "SELECT count(*) n FROM tickets WHERE status='open' AND channel<>'chat'" };
+const show = (req, title, body, msg, actions) => panel(req, {
+  title, body, kind: 'admin', logout: '/admin/logout', msg: msg || (req.query.ok ? note('good', 'Saved.') : ''), exact: ['/admin'],
+  groups: MENU.map(([t, l]) => [t, l.filter(([, , p]) => !p || req.admin.can(p)).map(([u, n, , i]) => [u, n, i, COUNT[u] ? one(COUNT[u]).n : 0])]),
+  user: { name: req.admin.name, note: req.admin.role === 'super' ? 'Super admin' : 'Admin' }, actions: actions ?? h`<a class="btn plain" href="/">View the site</a>`,
+});
 const stopped = (list) => list.length > 0 && h`<div class="note bad" role="alert"><p>Not saved. The site cannot say this:</p><ul>${list.map((x) => h`<li>${x}</li>`)}</ul></div>`;
 const table = (heads, rows, empty) => (rows.length ? h`<div class="scroll"><table><thead><tr>${heads.map((x) => h`<th>${x}</th>`)}</tr></thead><tbody>${rows.map((r) => h`<tr>${r.map((c) => h`<td>${c}</td>`)}</tr>`)}</tbody></table></div>` : h`<p class="empty">${empty}</p>`);
 
@@ -32,6 +45,7 @@ const table = (heads, rows, empty) => (rows.length ? h`<div class="scroll"><tabl
 const login = h`<form method="post" class="form">${field('Email', 'email', { type: 'email', attrs: 'autocomplete="username"' })}${field('Password', 'password', { type: 'password', attrs: 'autocomplete="current-password"' })}<button class="btn">Log in</button></form>`;
 const codeForm = h`<form method="post" action="/admin/code" class="form">${field('Six-digit code', 'code', { attrs: 'inputmode="numeric" autocomplete="one-time-code" autofocus' })}<button class="btn">Continue</button></form>`;
 const enrol = async (req, u, msg) => { const s = newTotpSecret(); return bare(req, 'Set up two-step login', h`<p>Every admin needs this. Scan the code with an authenticator app, then enter the number it shows.</p><img class="qr" alt="QR code for your authenticator app" src="${await QRCode.toDataURL(`otpauth://totp/Whitmore%20Admin:${encodeURIComponent(u.email)}?secret=${s}&issuer=Whitmore%20Admin`)}"><p>Or type this key: <code>${s}</code></p><form method="post" action="/admin/enrol" class="form"><input type="hidden" name="secret" value="${seal(s)}">${field('Code', 'code', { attrs: 'inputmode="numeric" autocomplete="one-time-code"' })}<button class="btn">Finish</button></form>`, msg); };
+const home = (req, res) => { const to = readCookie(req, 'to') === 'chat' ? '/admin/chat' : '/admin'; clearCookie(res, 'to'); res.redirect(to); };
 admin.get('/login', (req, res) => (req.admin ? res.redirect('/admin') : res.send(bare(req, 'Admin log in', login))));
 admin.post('/login', limit('alogin', 15, 15), limit('alogin-mail', 8, 15, (r) => String(r.body.email).toLowerCase()), async (req, res) => {
   const u = one('SELECT * FROM admins WHERE email=? AND disabled=0', String(req.body.email || '').toLowerCase().trim());
@@ -46,7 +60,7 @@ admin.post('/code', limit('acode', 10, 15), (req, res) => {
   if (!step) return res.status(401).send(bare(req, 'Two-step login', codeForm, note('bad', 'That code is not right or has been used. Try the next one.')));
   run('UPDATE admins SET totp_step=? WHERE id=?', step, u.id);
   endSession(req, res, 'admin'); startSession(res, 'admin', u.id, 'full'); audit(u, 'Logged in');
-  res.redirect('/admin');
+  home(req, res);
 });
 admin.post('/enrol', limit('aenrol', 15, 15), async (req, res) => {
   const u = req.adminPending;
@@ -56,7 +70,7 @@ admin.post('/enrol', limit('aenrol', 15, 15), async (req, res) => {
   if (!step) return res.status(400).send(await enrol(req, u, note('bad', 'That code did not match. Scan the new QR code and try again.')));
   run('UPDATE admins SET totp=?,totp_step=? WHERE id=?', seal(s), step, u.id);
   endSession(req, res, 'admin'); startSession(res, 'admin', u.id, 'full'); audit(u, 'Turned on two-step login');
-  res.redirect('/admin');
+  home(req, res);
 });
 const setup = h`<form method="post" class="form">${field('Password', 'password', { type: 'password', hint: 'At least 12 characters', attrs: PW })}<button class="btn">Continue</button></form>`;
 admin.get('/setup', (req, res) => (peekToken('invite', req.query.t) ? res.send(bare(req, 'Welcome to the team', setup)) : res.status(400).send(bare(req, 'Link expired', h`<p>Ask a super admin for a new link.</p>`))));
@@ -69,21 +83,28 @@ admin.post('/setup', limit('asetup', 10, 60), async (req, res) => {
   endAll('admin', t.user_id); startSession(res, 'admin', t.user_id, 'enrol');
   res.send(await enrol(req, one('SELECT * FROM admins WHERE id=?', t.user_id)));
 });
-admin.use(needAdmin);
+// The chat app opens at its own address, so a login there leads back to it.
+admin.use((req, res, next) => { if (!req.admin && req.path === '/chat') setCookie(res, 'to', 'chat', 15 * 60e3); next(); }, needAdmin);
+staffChat(admin);
 adminMore(admin, { show, table, stopped });
 admin.post('/logout', (req, res) => { endSession(req, res, 'admin'); res.redirect('/admin/login'); });
 
 // ---- Overview
+const daily = (table, where = '1=1') => { const got = new Map(all(`SELECT substr(created,1,10) d,count(*) n FROM ${table} WHERE created>? AND ${where} GROUP BY d`, new Date(Date.now() - 30 * 864e5).toISOString()).map((x) => [x.d, x.n])); return Array.from({ length: 30 }, (_, i) => { const d = new Date(Date.now() - (29 - i) * 864e5).toISOString().slice(0, 10); return { day: date(d).replace(/ \d{4}$/, ''), n: got.get(d) || 0 }; }); };
+const liveChats = () => { const l = all("SELECT * FROM tickets WHERE channel='chat' AND status<>'closed' ORDER BY wants DESC,updated DESC LIMIT 100"), wants = l.filter((t) => t.wants).length; return h`<div class="big"><div><b>${l.filter((t) => is('visitor', t.id)).length}</b><small>online now</small></div><div><b>${l.filter((t) => t.handler === 'ai' && !t.wants).length}</b><small>${aiReady() ? 'with AI' : 'starting'}</small></div><div><b>${wants}</b><small>need a person</small></div></div>${l.length > 0 && h`<ul class="live">${l.slice(0, 5).map((t) => h`<li class="${t.wants ? 'wants' : ''}"><a href="/admin/chat#${t.id}"><span><b>${t.name}</b><small>${ref(t.id)}, ${t.subject}</small></span><em>${t.wants ? 'Needs a person' : t.handler === 'person' ? 'With your team' : aiReady() ? 'With the AI' : 'Starting'}</em></a></li>`)}</ul>`}`; };
 admin.get('/', (req, res) => {
-  const n = (s) => one(s).n, month = new Date(Date.now() - 30 * 864e5).toISOString();
-  const todo = [[!setting('smtp_host'), 'Email server is not set up, so emails wait in the outbox.', '/admin/settings', 'settings'], [!['anthropic', 'openai', 'deepseek'].some((p) => setting(`${p}_on`) === '1'), 'No AI provider is switched on.', '/admin/ai', 'ai'], [!setting('legal_name'), 'The registered legal name is missing from the legal pages.', '/admin/settings', 'settings'], [!setting('postal_address'), 'Newsletters need a postal address in the email. It is never shown on the website.', '/admin/settings', 'settings'], [n("SELECT count(*) n FROM outbox WHERE status='failed'") > 0, 'Some emails could not be sent.', '/admin/email', 'email']].filter(([on, , , p]) => on && req.admin.can(p));
-  for (const [k, t] of [['mail', 'Email could not be sent'], ['inbox', 'The inbox could not be read'], ['ai', 'The AI did not answer']]) if (req.admin.can('settings') && one('SELECT error FROM health WHERE key=?', k)?.error) todo.push([true, `${t} at the last try.`, '/admin/health']);
-  const waiting = all("SELECT * FROM tickets WHERE status='open' ORDER BY updated LIMIT 8");
-  res.send(show(req, 'Overview', h`<dl class="figures"><div><dt>Waiting for a reply</dt><dd>${n("SELECT count(*) n FROM tickets WHERE status='open'")}</dd></div><div><dt>AI drafts to review</dt><dd>${n("SELECT count(DISTINCT ticket_id) n FROM messages WHERE author='draft'")}</dd></div><div><dt>Customers</dt><dd>${n('SELECT count(*) n FROM customers')}</dd></div><div><dt>Published articles</dt><dd>${n("SELECT count(*) n FROM articles WHERE status='published'")}</dd></div></dl>
-<h2>Last 30 days</h2><dl class="figures">${[['New customers', 'customers', 'created>?'], ['New tickets', 'tickets', 'created>?'], ['Newsletter sign-ups', 'contacts', 'confirmed>? AND unsubscribed=0'], ['Emails sent', 'outbox', 'sent>?']].map(([t, from, w]) => h`<div><dt>${t}</dt><dd>${one(`SELECT count(*) n FROM ${from} WHERE ${w}`, month).n}</dd></div>`)}</dl>
-${todo.length > 0 && h`<h2>To finish setting up</h2><ul class="list">${todo.map(([, t, u]) => h`<li><a href="${u}">${t}</a></li>`)}</ul>`}
-${req.admin.can('tickets') && h`<h2>Waiting longest</h2>${table(['Ticket', 'From', 'Last message'], waiting.map((t) => [h`<a href="/admin/tickets/${t.id}">${t.subject}</a>`, t.name, when(t.updated)]), 'Nothing is waiting. New questions will appear here.')}`}
-<h2>Phase 2</h2><p>Deposits, investing, loan applications, payouts and lead emails are not part of this version. Work on them starts after the licences are checked in the public registers.</p>`));
+  if (req.query.live) return res.send(req.admin.can('tickets') ? liveChats().toString() : '');
+  const n = (s) => one(s).n, month = new Date(Date.now() - 30 * 864e5).toISOString(), can = req.admin.can;
+  const todo = [[!setting('smtp_host'), 'Email server is not set up, so emails wait in the outbox.', '/admin/settings', 'settings'], [!['anthropic', 'openai', 'deepseek'].some((p) => setting(`${p}_on`) === '1'), 'No AI provider is switched on, so the live chat cannot answer by itself.', '/admin/ai', 'ai'], [!setting('legal_name'), 'The registered legal name is missing from the legal pages.', '/admin/settings', 'settings'], [!setting('postal_address'), 'Newsletters need a postal address in the email. It is never shown on the website.', '/admin/settings', 'settings'], [n("SELECT count(*) n FROM outbox WHERE status='failed'") > 0, 'Some emails could not be sent.', '/admin/email', 'email']].filter(([on, , , p]) => on && can(p));
+  for (const [k, t] of [['mail', 'Email could not be sent'], ['inbox', 'The inbox could not be read'], ['ai', 'The AI did not answer'], ['push', 'A phone alert could not be sent']]) if (can('settings') && one('SELECT error FROM health WHERE key=?', k)?.error) todo.push([true, `${t} at the last try.`, '/admin/health']);
+  const waiting = all("SELECT * FROM tickets WHERE status='open' AND (channel<>'chat' OR wants=1) ORDER BY updated LIMIT 8");
+  const tile = (i, v, t, u, p, warm) => (can(p) || !p) && h`<a class="tile ${warm ? 'warm' : ''}" href="${u}"><span>${icon(i)}</span><div><b>${v}</b><small>${t}</small></div></a>`;
+  res.send(show(req, `Hello, ${req.admin.name.split(' ')[0]}`, h`<div class="tiles">${tile('ticket', n("SELECT count(*) n FROM tickets WHERE status='open' AND (channel<>'chat' OR wants=1)"), 'waiting for a reply', '/admin/tickets', 'tickets', true)}${tile('spark', n("SELECT count(DISTINCT ticket_id) n FROM messages WHERE author='draft'"), 'AI drafts to review', '/admin/tickets', 'tickets')}${tile('people', n('SELECT count(*) n FROM customers'), 'customers', '/admin/customers', 'customers')}${tile('news', n('SELECT count(*) n FROM contacts WHERE confirmed IS NOT NULL AND unsubscribed=0'), 'newsletter readers', '/admin/newsletters', 'contacts')}</div>
+<div class="grid2"><div>${card('Last 30 days', h`<div class="trio">${bars(daily('customers'), 'New customers')}${bars(daily('tickets'), 'New tickets and chats')}</div>`, { more: h`<small>${one('SELECT count(*) n FROM outbox WHERE sent>?', month).n} emails sent</small>` })}
+${can('tickets') && card('Waiting longest', table(['Ticket', 'From', 'Last message'], waiting.map((t) => [h`<a href="${t.channel === 'chat' ? `/admin/chat#${t.id}` : `/admin/tickets/${t.id}`}">${t.subject}</a>`, t.name, when(t.updated)]), 'Nothing is waiting. New questions will appear here.'), { more: h`<a href="/admin/tickets">All tickets</a>` })}</div>
+<div>${can('tickets') && card('Live chat', h`<div id="live-chats">${liveChats()}</div>`, { cls: 'dark', more: h`<a href="/admin/chat">Open the chat app</a>` })}
+${todo.length > 0 && card('To finish setting up', h`<ul class="todo">${todo.map(([, t, u]) => h`<li><a href="${u}">${t}</a></li>`)}</ul>`)}
+${card('Next phase', h`<p>Deposits, investing, loan applications, payouts and lead emails are not part of this version. Work on them starts after the licences are checked in the public registers.</p>`)}</div></div>`));
 });
 
 // ---- Tickets
@@ -94,15 +115,15 @@ admin.get('/tickets', need('tickets'), (req, res) => {
   const q = String(req.query.q || '').trim();
   const list = q ? all("SELECT * FROM tickets WHERE subject LIKE ? OR email LIKE ? OR name LIKE ? OR ('WDC-'||id)=? ORDER BY updated DESC LIMIT 200", `%${q}%`, `%${q}%`, `%${q}%`, q.toUpperCase()) : all('SELECT * FROM tickets WHERE status=? ORDER BY updated DESC LIMIT 200', s);
   const drafts = new Set(all("SELECT ticket_id FROM messages WHERE author='draft'").map((x) => x.ticket_id));
-  res.send(show(req, 'Tickets', h`<div class="bar"><nav class="seg" aria-label="Status">${Object.entries(ST).map(([k, t]) => h`<a href="?status=${k}" ${raw(!q && s === k ? 'aria-current="page"' : '')}>${t}</a>`)}</nav><form class="find"><input name="q" aria-label="Search tickets" placeholder="Name, email, subject or reference" value="${q}"><button class="btn small">Search</button></form><a class="btn small plain" href="/admin/write">Write to someone</a></div>
-${table(['Reference', 'Subject', 'From', 'Type', 'Came by', 'Updated'], list.map((t) => [ref(t.id), h`<a href="/admin/tickets/${t.id}">${t.subject}</a>${drafts.has(t.id) && h` <span class="tag">AI draft</span>`}`, h`${t.name}<br><small>${t.email}</small>`, CAT[t.category], t.channel, when(t.updated)]), q ? 'No tickets match that search.' : 'No tickets here.')}`));
+  res.send(show(req, 'Tickets', h`<div class="bar"><nav class="seg" aria-label="Status">${Object.entries(ST).map(([k, t]) => h`<a href="?status=${k}" ${raw(!q && s === k ? 'aria-current="page"' : '')}>${t}</a>`)}</nav><form class="find"><input name="q" aria-label="Search tickets" placeholder="Name, email, subject or reference" value="${q}"><button class="btn small">Search</button></form></div>
+${table(['Reference', 'Subject', 'From', 'Type', 'Came by', 'Updated'], list.map((t) => [ref(t.id), h`<a href="/admin/tickets/${t.id}">${t.subject}</a>${drafts.has(t.id) && h` <span class="tag">AI draft</span>`}`, h`${t.name}<br><small>${t.email}</small>`, CAT[t.category], t.channel, when(t.updated)]), q ? 'No tickets match that search.' : 'No tickets here.')}`, '', h`<a class="btn plain" href="/admin/write">Write to someone</a><a class="btn" href="/admin/chat">${icon('chat')}Live chat</a>`));
 });
 const ticketPage = (req, t, msg, text) => {
   const list = history(t.id, true);
   const draft = list.find((m) => m.author === 'draft'), saved = all('SELECT * FROM replies ORDER BY title'), pick = saved.find((r) => r.id === Number(req.query.reply));
   if (pick && text === undefined) text = pick.body.replaceAll('{{name}}', t.name.split(' ')[0]);
   const c = t.customer_id && one('SELECT * FROM customers WHERE id=?', t.customer_id);
-  return show(req, t.subject, h`<p>${ref(t.id)}, from ${t.name} (${t.email}), by ${t.channel}. ${c && h`<a href="/admin/customers/${c.id}">Open customer</a>`}</p>
+  return show(req, t.subject, h`<p>${ref(t.id)}, from ${t.name}${t.email && ` (${t.email})`}, by ${t.channel}. ${c && h`<a href="/admin/customers/${c.id}">Open customer</a>`} ${t.channel === 'chat' && t.status !== 'closed' && h`<a href="/admin/chat#${t.id}">Open in live chat</a>`}</p>
 <form method="post" action="/admin/tickets/${t.id}/set" class="bar">${select('Type', 'category', Object.entries(CAT), t.category)}${select('Status', 'status', Object.entries(ST), t.status)}${select('Handled by', 'assigned', [['', 'Nobody yet'], ...all('SELECT id,name FROM admins WHERE disabled=0').map((a) => [a.id, a.name])], t.assigned ?? '')}<button class="btn small">Update</button></form>
 ${thread(list.filter((m) => m.author !== 'draft'))}
 ${saved.length > 0 && h`<form class="bar">${select('Saved reply', 'reply', saved.map((r) => [r.id, r.title]))}<button class="btn small plain">Use it</button></form>`}<form method="post" class="form reply">${draft && text === undefined && h`<p class="note">AI wrote this draft. Check and edit it before sending.</p>`}${area('Reply', 'message', text ?? draft?.body ?? '', { rows: 9 })}<div class="row"><button class="btn" name="do" value="send">Send reply</button><button class="btn plain" name="do" value="note">Save as internal note</button><button class="btn plain" name="do" value="draft" formnovalidate>Ask AI for a draft</button></div></form>`, msg);
@@ -119,6 +140,7 @@ admin.post('/tickets/:id', need('tickets'), getTicket, async (req, res) => {
   if (!text) return res.send(ticketPage(req, t, note('bad', 'Write a message first.')));
   if (req.body.do === 'note') addMessage(t.id, 'note', text, req.admin.id);
   else {
+    if (t.channel === 'chat' && t.status === 'closed' && !t.email) return res.status(400).send(ticketPage(req, t, note('bad', 'This visitor left no email address and the chat is closed, so a reply cannot reach them.'), text));
     const bad = checkClaims(text);
     if (bad.length) return res.status(400).send(ticketPage(req, t, stopped(bad), text));
     sendReply(t, 'agent', text, req.admin.id, `${req.admin.name}\nWhitmore Digital Capital`);
@@ -303,7 +325,7 @@ admin.post('/email', need('email'), (req, res) => {
 
 // ---- AI
 const secret = (label, name) => field(label, name, { type: 'password', optional: true, hint: setting(name) ? 'Saved. Leave empty to keep it.' : 'Not set', attrs: 'autocomplete="off"' });
-const aiPage = (req, msg) => show(req, 'AI', h`<h2>What each job does</h2><form method="post" class="form"><input type="hidden" name="part" value="jobs"><div class="jobs">${Object.entries(JOBS).map(([j, t]) => h`<fieldset><legend>${t}</legend>${select('Provider', `job_${j}_provider`, Object.entries(PROVIDERS), setting(`job_${j}_provider`))}<div class="modes">${Object.entries(MODES).map(([m, mt]) => h`<label><input type="radio" name="job_${j}_mode" value="${m}" ${raw(setting(`job_${j}_mode`) === m ? 'checked' : '')}><b>${mt}</b><small>${j === 'marketing' ? { auto: 'Publishes articles that pass the wording check', semi: 'Saves a draft for you to publish', manual: 'Saves a draft for you to publish' }[m] : { auto: 'Answers customers itself and passes hard cases to a person', semi: 'Answers simple questions and drafts the rest', manual: 'Drafts only, your team sends' }[m]}</small></label>`)}</div></fieldset>`)}</div>${area('Notes for the AI', 'ai_notes', setting('ai_notes'), { optional: true, hint: 'Facts it may use, such as office hours. It cannot override the safety rules.' })}<button class="btn">Save jobs</button></form>
+const aiPage = (req, msg) => show(req, 'AI', h`<h2>What each job does</h2><form method="post" class="form"><input type="hidden" name="part" value="jobs"><div class="jobs">${Object.entries(JOBS).map(([j, t]) => h`<fieldset><legend>${t}</legend>${select('Provider', `job_${j}_provider`, Object.entries(PROVIDERS), setting(`job_${j}_provider`))}<div class="modes">${Object.entries(MODES).map(([m, mt]) => h`<label><input type="radio" name="job_${j}_mode" value="${m}" ${raw(setting(`job_${j}_mode`) === m ? 'checked' : '')}><b>${mt}</b><small>${j === 'chat' ? { auto: 'The AI answers visitors itself and calls a person for hard cases', semi: 'The AI answers simple questions and calls a person for the rest', manual: 'The AI only suggests answers to your team' }[m] : j === 'marketing' ? { auto: 'Publishes articles that pass the wording check', semi: 'Saves a draft for you to publish', manual: 'Saves a draft for you to publish' }[m] : { auto: 'Answers customers itself and passes hard cases to a person', semi: 'Answers simple questions and drafts the rest', manual: 'Drafts only, your team sends' }[m]}</small></label>`)}</div></fieldset>`)}</div>${area('Notes for the AI', 'ai_notes', setting('ai_notes'), { optional: true, hint: 'Facts it may use, such as office hours. It cannot override the safety rules.' })}<button class="btn">Save jobs</button></form>
 <p class="note">In every mode, AI cannot say the service is open, ask for money, promise returns or claim licences. Replies that do are held for a person.</p>
 <h2>Providers</h2><div class="jobs">${Object.entries(PROVIDERS).map(([p, t]) => h`<form method="post" class="form panel"><h3>${t}</h3><input type="hidden" name="part" value="${p}">${select('Switched on', `${p}_on`, [[0, 'No'], [1, 'Yes']], setting(`${p}_on`))}${field('Model', `${p}_model`, { value: setting(`${p}_model`) })}${secret('API key', `${p}_key`)}<div class="row"><button class="btn small">Save</button><button class="btn small plain" name="test" value="1">Save and test</button></div></form>`)}</div>`, msg);
 admin.get('/ai', need('ai'), (req, res) => res.send(aiPage(req)));

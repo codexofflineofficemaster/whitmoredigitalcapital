@@ -143,13 +143,61 @@ test('incoming email becomes tickets, and only the right person can add to one',
   assert.equal(await mail('ann@example.com', 'Away', 'Out', 'Auto-Submitted: auto-replied\r\n'), null);
 });
 test('csv parsing', () => assert.deepEqual(parseCsv('a,b\r\n"x ""y""",\n'), [['a', 'b'], ['x "y"', '']]));
-test('chat keeps each visitor separate', async () => {
-  const post = (body, cookie = '') => fetch(`${base}/chat`, { method: 'POST', headers: { 'content-type': 'application/json', origin: base, cookie }, body: JSON.stringify(body) });
-  assert.equal((await post({ message: 'hi' })).status, 400);
-  const r = await post({ message: 'hi', name: 'V', email: 'v@example.com' });
-  const cookie = r.headers.getSetCookie()[0].split(';')[0];
-  assert.equal((await (await fetch(`${base}/chat`, { headers: { cookie } })).json()).messages.length, 1);
-  assert.equal((await (await fetch(`${base}/chat`)).json()).messages.length, 0);
+const talk = () => {
+  const jar = {};
+  const go = async (method, body) => { const r = await fetch(`${base}/chat`, { method, headers: { 'content-type': 'application/json', origin: base, cookie: Object.entries(jar).map(([k, v]) => `${k}=${v}`).join('; ') }, body: body && JSON.stringify(body) }); for (const c of r.headers.getSetCookie()) { const [k, v] = c.split(';')[0].split('='); jar[k] = v; } return r.json(); };
+  return { say: (message) => go('POST', { message }), act: (what) => go('POST', { do: what }), get: () => go('GET') };
+};
+const soon = async (f) => { for (let i = 0; i < 100; i++) { if (await f()) return; await new Promise((r) => setTimeout(r, 20)); } assert.fail(`never happened: ${f}`); };
+const newest = () => one("SELECT * FROM tickets WHERE channel='chat' ORDER BY id DESC");
+test('chat: asks for a name and an email, gives a ticket number, and works with no AI', async () => {
+  const v = talk(), last = async () => (await v.get()).messages.at(-1);
+  assert.match((await v.say('How do crypto loans work?')).messages.at(-1).html, /automated assistant.*your name/);
+  assert.match((await v.say('why do you need that?')).messages.at(-1).html, /What name should I use/);
+  assert.match((await v.say("I'm Ann Lee")).messages.at(-1).html, /Ann\. And your email/);
+  assert.match((await v.say('not telling')).messages.at(-1).html, /does not look like an email/);
+  await v.say('ann.chat@example.com'); const t = newest(); assert.deepEqual([t.name, t.email, t.stage, t.wants], ['Ann Lee', 'ann.chat@example.com', null, 1]);
+  const d = await v.get(); assert.equal(d.ref, `WDC-${t.id}`); assert.ok(d.messages.some((m) => m.html?.includes(`WDC-${t.id}`))); assert.ok(d.messages.some((m) => m.html?.includes('href="/')), 'points to pages');
+  assert.match((await last()).html, /A person will join/);
+  assert.equal((await talk().get()).messages.length, 0, 'each visitor sees only their own chat');
+  const w = talk(); await w.say('hello'); await w.say('Sam, sam@example.com'); assert.deepEqual([newest().name, newest().email, newest().stage], ['Sam', 'sam@example.com', null]);
+  const x = talk(); await x.say('hello'); await x.say('Kim'); await x.say('skip'); await x.say('skip'); assert.deepEqual([newest().name, newest().email, newest().stage], ['Kim', '', null]);
+  assert.equal((await x.act('end')).closed, true); await x.say('again'); assert.equal((await x.get()).closed, false);
+});
+test('chat: the AI answers, a person takes over at any time, and can give it back', async () => {
+  const real = globalThis.fetch, sent = []; let reply = { reply: 'Read [fees](/fees).', simple: true, needs_human: false }, hold = null;
+  globalThis.fetch = async (u, o) => { if (!String(u).includes('api.deepseek.com')) return real(u, o); sent.push(o.body); if (hold) await hold; return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(reply) } }] })); };
+  for (const [k, x] of [['deepseek_on', '1'], ['deepseek_key', 'k'], ['job_chat_provider', 'deepseek'], ['job_chat_mode', 'auto']]) setSetting(k, x);
+  try {
+    const boss = await newAdmin('chatter@example.com', 'admin', ['tickets']), post = (id, b) => boss(`/admin/chat/${id}`, b), v = talk();
+    await v.say('What are the fees?'); await v.say('Bo'); await v.say('bo@example.com'); const { id } = newest(); await soon(async () => (await v.get()).messages.at(-1).from === 'ai');
+    assert.match((await v.get()).messages.at(-1).html, /<a href="\/fees">/); assert.ok(sent[0].includes('What are the fees?') && !sent[0].includes('bo@example.com'), 'the AI does not get the email address');
+    assert.equal(JSON.parse((await boss('/admin/chat/list')).text).open.find((t) => t.id === id).state, 'ai');
+    let free; hold = new Promise((r) => { free = r; }); await v.say('And more?'); await soon(() => sent.length === 2); assert.equal((await v.get()).typing, 'ai');
+    assert.equal(JSON.parse((await post(id, { do: 'take' })).text).state, 'person'); free(); hold = null; await soon(async () => (await v.get()).typing !== 'ai');
+    const now1 = await v.get(); assert.equal(now1.person, 'Admin'); assert.equal(now1.messages.filter((m) => m.from === 'ai').length, 1, 'an answer already being written is not sent after a person joins');
+    await post(id, { do: 'send', text: 'Hello from a person' }); await v.say('thanks'); await new Promise((r) => setTimeout(r, 60)); assert.equal(sent.length, 2, 'the AI stays out'); assert.equal((await v.get()).messages.at(-2).from, 'team');
+    assert.equal((await post(id, { do: 'send', text: 'Guaranteed returns.' })).status, 400); await post(id, { do: 'note', text: 'Private' }); assert.ok(!JSON.stringify(await v.get()).includes('Private'));
+    await post(id, { do: 'release' }); await soon(async () => (await v.get()).messages.at(-1).from === 'ai');
+    reply = { ...reply, needs_human: true }; await v.say('I want to complain'); await soon(() => one('SELECT wants FROM tickets WHERE id=?', id).wants === 1); assert.ok(!JSON.stringify(await v.get()).includes('AI suggests'));
+    assert.ok(JSON.parse((await boss(`/admin/chat/${id}`)).text).draft); await post(id, { do: 'close' }); assert.equal((await v.get()).closed, true); assert.equal((await post(id, { do: 'send', text: 'Hi' })).status, 400);
+    assert.match((await boss('/admin/chat')).text, /Whitmore Chat/); assert.equal(JSON.parse((await boss('/admin/chat/app.webmanifest')).text).start_url, '/admin/chat'); assert.equal((await client()('/admin/chat/app.webmanifest')).to, '/admin/login'); assert.equal((await client()('/admin/chat/list')).to, '/admin/login');
+  } finally { globalThis.fetch = real; setSetting('deepseek_on', '0'); }
+});
+test('phone alerts go only to real push services, to people who answer chats, and carry no customer words', async () => {
+  const P = await import('../src/push.js'), a = one("SELECT id FROM admins WHERE email='chatter@example.com'").id, sub = (endpoint) => ({ endpoint, keys: { p256dh: 'p', auth: 'a' } });
+  for (const e of ['http://fcm.googleapis.com/x', 'https://127.0.0.1/x', 'https://evil.com/fcm.googleapis.com', 'https://fcm.googleapis.com.evil.com/x', 'https://notfcm.googleapis.com.co/']) assert.equal(P.subscribe(a, sub(e)), false, e);
+  assert.ok(P.subscribe(a, sub('https://fcm.googleapis.com/fcm/send/1'))); const got = [], send = async (s, body) => { got.push(body); };
+  await P.alertTeam({ title: 'New chat WDC-1', body: 'x', url: '/admin/chat#1' }, null, send); assert.equal(got.length, 1);
+  run("UPDATE admins SET perms='[]' WHERE id=?", a); await P.alertTeam({ title: 't' }, null, send); assert.equal(got.length, 1); run(`UPDATE admins SET perms='["tickets"]' WHERE id=?`, a);
+  await P.alertTeam({ title: 't' }, null, async () => { throw Object.assign(new Error('gone'), { statusCode: 410 }); }); assert.equal(P.devices(a), 0, 'a removed app is forgotten');
+  assert.ok(!one("SELECT value FROM settings WHERE key='push_private'").value.includes(setting('push_private')));
+});
+let dash; // Registering is rate limited, so a later test closes this account.
+test('the customer dashboard shows real figures only', async () => {
+  const c = dash = client(); await c('/register', { ...person, email: 'dash@example.com' });
+  for (const u of ['', '/invest', '/loans', '/wallet', '/markets', '/messages', '/settings']) { const r = await c(`/account${u}`); assert.equal(r.status, 200, u); assert.match(r.text, /not open for investments, deposits or loans yet/); }
+  assert.match((await c('/account')).text, /€0\.00/); assert.match((await c('/account/wallet')).text, /<button class="btn" disabled>.*Deposit/); assert.equal((await client()('/account/wallet')).to, '/login');
 });
 test('competitor checks refuse private addresses and keep the last good result', async () => {
   const { isPublic, fetchPage, checkRates, toText } = await import('../src/rates.js');
@@ -322,9 +370,9 @@ test('people can download their information and close their account', async () =
   assert.equal((await client()('/account/data')).to, '/login');
   assert.match((await c('/account/close', { sure: 'on', password: 'wrong' })).text, /Not closed/); assert.match((await c('/account/close', { sure: 'on', password: person.password })).text, /account is closed/);
   assert.ok(!one("SELECT 1 FROM customers WHERE email='leaver@example.com'")); assert.equal((await c('/account')).to, '/login'); assert.equal(n(), before + 1, 'only the complaint is kept');
-  const boss = desk, c2 = client(); await c2('/register', { ...person, email: 'second@example.com' }); const id = one("SELECT id FROM customers WHERE email='second@example.com'").id;
-  assert.equal((await boss(`/admin/customers/${id}`, { do: 'close', confirm: 'other@example.com' })).status, 400); assert.equal(JSON.parse((await boss(`/admin/customers/${id}/data`)).text).account.email, 'second@example.com');
-  await boss(`/admin/customers/${id}`, { do: 'close', confirm: 'second@example.com' }); assert.ok(!one('SELECT 1 FROM customers WHERE id=?', id)); assert.equal((await c2('/account')).to, '/login');
+  const boss = desk, c2 = dash; const id = one("SELECT id FROM customers WHERE email='dash@example.com'").id;
+  assert.equal((await boss(`/admin/customers/${id}`, { do: 'close', confirm: 'other@example.com' })).status, 400); assert.equal(JSON.parse((await boss(`/admin/customers/${id}/data`)).text).account.email, 'dash@example.com');
+  await boss(`/admin/customers/${id}`, { do: 'close', confirm: 'dash@example.com' }); assert.ok(!one('SELECT 1 FROM customers WHERE id=?', id)); assert.equal((await c2('/account')).to, '/login');
 });
 test('admin: own password, health page, exports, every page opens', async () => {
   const boss = await newAdmin('self@example.com', 'super');

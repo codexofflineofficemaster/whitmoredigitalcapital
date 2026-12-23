@@ -1,0 +1,35 @@
+// The side menu on phones, small labels on charts, the price chart, and automatic updates of the overview.
+const $ = (s, r = document) => r.querySelector(s), rail = $('#rail'), btn = $('#rail-open');
+const set = (on) => { document.body.classList.toggle('rail-on', on); btn.setAttribute('aria-expanded', on); if (on) $('a', rail).focus(); };
+btn?.addEventListener('click', (e) => { e.stopPropagation(); set(!document.body.classList.contains('rail-on')); });
+document.addEventListener('click', (e) => { if (document.body.classList.contains('rail-on') && !rail.contains(e.target)) set(false); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.body.classList.contains('rail-on')) { set(false); btn.focus(); } });
+$('nav [aria-current]', rail || document)?.scrollIntoView({ block: 'nearest' });
+
+const tip = document.createElement('p'); tip.className = 'tip'; tip.hidden = true; document.body.append(tip);
+const tell = (t, x, y) => { tip.textContent = t; tip.hidden = false; const w = tip.offsetWidth; tip.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, x - w / 2))}px`; tip.style.top = `${Math.max(8, y - 44)}px`; };
+for (const f of document.querySelectorAll('.bars')) { f.addEventListener('pointermove', (e) => { const g = e.target.closest('[data-tip]'); if (g) tell(g.dataset.tip, e.clientX, e.clientY); else tip.hidden = true; }); f.addEventListener('pointerleave', () => { tip.hidden = true; }); }
+
+const box = $('#price-chart');
+if (box) {
+  const d = JSON.parse(box.dataset.coins), cur = box.dataset.currency, rate = Number(box.dataset.rate), end = Date.parse(box.dataset.at), W = 800, H = 260;
+  const money = (n) => new Intl.NumberFormat(undefined, { style: 'currency', currency: cur, maximumFractionDigits: n < 10 ? 4 : 2 }).format(n);
+  let pts = [];
+  const draw = (sym) => {
+    const c = d.find((x) => x.sym === sym), v = c.line.map((x) => x * rate), low = Math.min(...v), high = Math.max(...v), span = Math.max(high - low, high * 0.01), lo = (low + high - span) / 2;
+    pts = v.map((x, i) => ({ x: (i / Math.max(1, v.length - 1)) * W, y: H - 14 - ((x - lo) / span) * (H - 34), v: x, at: end - (v.length - 1 - i) * 4 * 36e5 }));
+    const path = pts.map((p) => `${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join('L');
+    $('.area', box).setAttribute('d', pts.length > 1 ? `M0 ${H}L${path}L${W} ${H}Z` : ''); $('.ln', box).setAttribute('d', pts.length > 1 ? `M${path}` : '');
+    $('#pc-price').textContent = money(c.price * rate); $('#pc-name').textContent = c.name; $('#pc-low').textContent = v.length ? money(low) : 'Not available'; $('#pc-high').textContent = v.length ? money(high) : 'Not available';
+    const m = $('#pc-move'); m.className = `move ${c.change < 0 ? 'down' : 'up'}`; m.textContent = c.change == null ? '' : `${c.change < 0 ? '▼' : '▲'} ${Math.abs(c.change).toFixed(2)}% in 24 hours`;
+    $('#pc-empty').hidden = v.length > 1; $('.cross', box).setAttribute('visibility', 'hidden');
+    for (const b of document.querySelectorAll('[data-sym]')) b.setAttribute('aria-pressed', b.dataset.sym === sym);
+  };
+  for (const b of document.querySelectorAll('[data-sym]')) b.addEventListener('click', () => draw(b.dataset.sym));
+  const at = (e) => { if (pts.length < 2) return; const r = $('svg', box).getBoundingClientRect(), i = Math.max(0, Math.min(pts.length - 1, Math.round(((e.clientX - r.left) / r.width) * (pts.length - 1)))), p = pts[i], l = $('.cross', box); l.setAttribute('x1', p.x); l.setAttribute('x2', p.x); l.setAttribute('visibility', 'visible'); tell(`${money(p.v)}, ${new Date(p.at).toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' })}`, r.left + (p.x / W) * r.width, r.top + (p.y / H) * r.height); };
+  box.addEventListener('pointermove', at); box.addEventListener('pointerdown', at); box.addEventListener('pointerleave', () => { tip.hidden = true; $('.cross', box).setAttribute('visibility', 'hidden'); });
+  draw(d[0].sym);
+}
+// The live chat numbers in admin.
+const liveBox = $('#live-chats');
+if (liveBox) setInterval(async () => { if (document.hidden) return; try { const r = await fetch('/admin?live=1'); if (r.ok && !r.redirected) liveBox.innerHTML = await r.text(); } catch { /* the next try will do */ } }, 8000);

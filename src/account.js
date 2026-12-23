@@ -5,6 +5,9 @@ import { page, hero, field, area, select, note } from './views.js';
 import { all, one, run, now, setting, audit } from './db.js';
 import { hashPassword, checkPassword, newTotpSecret, checkTotp, seal, unseal } from './security.js';
 import { startSession, endSession, endAll, needCustomer, makeToken, peekToken, useToken, limit } from './auth.js';
+import { panel, card } from './panel.js';
+import { icon } from './art.js';
+import { dashboard } from './dashboard.js';
 import { REGIONS, countryName, CURRENCIES } from './defaults.js';
 import { sendTemplate, link } from './mail.js';
 import { openTicket, addMessage, answer, history, ref } from './tickets.js';
@@ -87,20 +90,20 @@ account.post('/reset', limit('reset', 10, 60), async (req, res) => {
   res.send(box(req, 'Password changed', h`<p><a class="btn" href="/login">Log in</a></p>`));
 });
 
-const tabs = (req, title, body, msg) => page(req, { title, index: false, body: h`${hero(title)}<nav class="wrap tabs" aria-label="Account"><a href="/account">Overview</a><a href="/account/messages">Messages</a><a href="/account/settings">Settings</a><form method="post" action="/logout"><button class="linkish">Log out</button></form></nav><section class="wrap band acct">${msg}${body}</section>` });
+const tabs = (req, title, body, msg, actions = '') => {
+  const c = req.customer, m = ['/account/messages', 'Messages', 'chat'];
+  return panel(req, { title, body, msg, actions, kind: 'client', logout: '/logout', exact: ['/account'], user: { name: c.company || c.name, note: c.email },
+    groups: [['', [['/account', 'Overview', 'home']]], ['Money', [['/account/invest', 'Investments', 'plans'], ['/account/loans', 'Loans', 'loan'], ['/account/wallet', 'Wallet', 'wallet']]], ['Research', [['/account/markets', 'Markets', 'chart'], ['/learn', 'Guides', 'book']]], ['Account', [m, ['/account/settings', 'Settings', 'gear'], ['/', 'Back to the website', 'page']]]],
+    tabs: [['/account', 'Home', 'home'], ['/account/invest', 'Invest', 'plans'], ['/account/loans', 'Loans', 'loan'], ['/account/wallet', 'Wallet', 'wallet'], ['/account/markets', 'Markets', 'chart']] });
+};
 account.use('/account', needCustomer);
-account.get('/account', (req, res) => {
-  const c = req.customer;
-  const open = one("SELECT count(*) n FROM tickets WHERE customer_id=? AND status<>'closed'", c.id).n;
-  res.send(tabs(req, `Hello, ${c.name.split(' ')[0]}`, h`${!c.verified && h`<form method="post" action="/account/verify" class="note row"><span>Please confirm your email address.</span><button class="linkish">Send the link again</button></form>`}
-<div class="cards"><section><h2>Investments</h2><p>Not open yet. Your plans, balance in crypto and ${c.currency}, and published returns will appear here.</p><a href="/invest">Compare plans</a></section><section><h2>Loans</h2><p>Not open yet. Applications, documents and repayments will appear here.</p><a href="/loans">See how loans work</a></section><section><h2>Messages</h2><p>${open ? `${open} open conversation${open > 1 ? 's' : ''}.` : 'No open conversations.'}</p><a href="/account/messages">${open ? 'View messages' : 'Ask a question'}</a></section><section><h2>Two-step login</h2><p>${c.totp ? 'On. Your account asks for a code at each login.' : 'Off. Turn it on to protect your account.'}</p><a href="/account/settings">${c.totp ? 'Manage' : 'Turn on'}</a></section></div>`));
-});
+dashboard(account, tabs);
 account.post('/account/verify', limit('verify', 4, 60), (req, res) => { if (!req.customer.verified) sendTemplate('verify', req.customer.email, { name: req.customer.name, link: link(`/verify?t=${makeToken('verify', req.customer.id, 864e5)}`) }); res.redirect('/account'); });
 
-export const thread = (list) => h`<div class="thread">${list.map((m) => h`<article class="${m.author}"><header>${{ customer: 'Customer', agent: 'Whitmore team', ai: 'Whitmore AI assistant', note: 'Internal note', draft: 'AI draft' }[m.author]}<time>${when(m.created)}</time></header>${md(m.body)}</article>`)}</div>`;
+export const thread = (list) => h`<div class="thread">${list.map((m) => h`<article class="${m.author}"><header>${{ customer: 'Customer', agent: 'Whitmore team', ai: 'Whitmore AI assistant', bot: 'Whitmore assistant', event: 'Update', note: 'Internal note', draft: 'AI draft' }[m.author]}<time>${when(m.created)}</time></header>${md(m.body)}</article>`)}</div>`;
 account.get('/account/messages', (req, res) => {
   const list = all('SELECT * FROM tickets WHERE customer_id=? ORDER BY updated DESC', req.customer.id);
-  res.send(tabs(req, 'Messages', h`${list.length ? h`<ul class="list">${list.map((t) => h`<li><a href="/account/messages/${t.id}">${t.subject}</a><span>${ref(t.id)}, ${{ open: 'waiting for us', waiting: 'answered', closed: 'closed' }[t.status]}</span></li>`)}</ul>` : ''}<h2>Ask a question</h2><form method="post" class="form">${field('Subject', 'subject', { attrs: 'maxlength="120"' })}${select('About', 'category', [['support', 'My account or a general question'], ['sales', 'Investment plans or loans'], ['complaint', 'Complaint']])}${area('Message', 'message', '')}<button class="btn">Send</button></form>`));
+  res.send(tabs(req, 'Messages', h`<div class="grid2"><div>${card('Your conversations', list.length ? h`<ul class="list">${list.map((t) => h`<li><a href="/account/messages/${t.id}">${t.subject}</a><span>${ref(t.id)}, ${{ open: 'waiting for us', waiting: 'answered', closed: 'closed' }[t.status]}</span></li>`)}</ul>` : h`<div class="empty-box">${icon('chat')}<b>No conversations yet</b><p>Ask a question here, or use the chat button at any time.</p></div>`)}</div>${card('Ask a question', h`<form method="post" class="form">${field('Subject', 'subject', { attrs: 'maxlength="120"' })}${select('About', 'category', [['support', 'My account or a general question'], ['sales', 'Investment plans or loans'], ['complaint', 'Complaint']])}${area('Message', 'message', '')}<button class="btn">Send</button></form>`)}</div>`));
 });
 account.post('/account/messages', limit('ticket', 10, 60), (req, res) => {
   const b = req.body, c = req.customer;
@@ -111,7 +114,7 @@ account.post('/account/messages', limit('ticket', 10, 60), (req, res) => {
   res.redirect(`/account/messages/${id}`);
 });
 const mine = (req) => one('SELECT * FROM tickets WHERE id=? AND customer_id=?', Number(req.params.id) || 0, req.customer.id);
-account.get('/account/messages/:id', (req, res, next) => { const t = mine(req); if (!t) return next(); res.send(tabs(req, t.subject, h`<p>${ref(t.id)}</p>${thread(history(t.id))}<form method="post" class="form">${area('Reply', 'message', '')}<button class="btn">Send</button></form>`)); });
+account.get('/account/messages/:id', (req, res, next) => { const t = mine(req); if (!t) return next(); res.send(tabs(req, t.subject, card(ref(t.id), h`${thread(history(t.id))}<form method="post" class="form">${area('Reply', 'message', '')}<button class="btn">Send</button></form>`, { more: h`<a href="/account/messages">All messages</a>` }))); });
 account.post('/account/messages/:id', limit('ticket-reply', 30, 60), (req, res, next) => { const t = mine(req); if (!t) return next(); if (req.body.message?.trim()) { addMessage(t.id, 'customer', req.body.message.slice(0, 8000)); if (t.category !== 'complaint') answer(t.id); } res.redirect(`/account/messages/${t.id}`); });
 
 const settings = async (req, res, msg) => {

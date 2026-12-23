@@ -142,10 +142,11 @@ const library = () => {
   ] };
   return index.rows;
 };
-export function search(q) {
+/** Every word has to appear, unless `any` is set: then the closest pages win, for whole sentences typed in chat. */
+export function search(q, any = false) {
   const terms = [...new Set(q.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [])].filter((t) => t.length > 1 && !/^(the|and|for|how|what|can|is|are|do|does|my|to|of|in|it|an|on|or|you|we)$/.test(t)).slice(0, 8).map((t) => (t.length > 4 ? t.replace(/(ing|es|s)$/, '') : t));
   if (!terms.length) return [];
   const count = (s, t) => s.toLowerCase().split(t).length - 1;
-  return library().map((r) => ({ ...r, score: terms.reduce((n, t) => { const hit = count(r.title, t) * 12 + count(r.desc, t) * 4 + Math.min(6, count(r.text, t)); return hit && n >= 0 ? n + hit : -1; }, 0) })).filter((r) => r.score > 0).sort((a, b) => b.score - a.score).slice(0, 30);
+  return library().map((r) => ({ ...r, score: terms.reduce((n, t) => { const hit = count(r.title, t) * 12 + count(r.desc, t) * 4 + Math.min(6, count(r.text, t)); return any || (hit && n >= 0) ? n + hit : -1; }, 0) })).filter((r) => r.score > (any ? 11 : 0)).sort((a, b) => b.score - a.score).slice(0, 30);
 }
 pages.get('/search', (req, res) => { const q = String(req.query.q || '').trim().slice(0, 100), found = q ? search(q) : []; res.send(page(req, { title: 'Search', index: false, body: h`${hero('Search', 'Pages, guides, questions and glossary words.')}<section class="wrap band"><form class="searchbar" role="search"><label for="q" class="skip">Search for</label><input id="q" name="q" type="search" value="${q}" required maxlength="100"><button class="btn">Search</button></form>${q && h`<p role="status">${found.length ? `${found.length}${found.length === 30 ? ' or more' : ''} results for "${q}"` : `Nothing found for "${q}". Try fewer or simpler words, or ask us from the contact page.`}</p>`}<ul class="results">${found.map((r) => h`<li><small>${r.kind}</small><a href="${r.path}">${r.title}</a><p>${r.desc.length > 190 ? `${r.desc.slice(0, 187)}...` : r.desc}</p></li>`)}</ul>${!found.length && h`<p class="chips"><a href="/help">Help by topic</a><a href="/site-map">Every page</a><a href="/contact">Contact us</a></p>`}</section>` })); });
