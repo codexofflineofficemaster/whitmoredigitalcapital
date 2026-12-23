@@ -110,3 +110,4 @@ input:not([type=radio],[type=checkbox],[type=range]),select,textarea{border-radi
 @media(max-width:640px){.plans article,.plans article:first-child{padding:22px 20px 10px}.terms{padding:4px 18px}}
 @media(prefers-reduced-motion:reduce){.btn,.coins a{transition:none}}
 @media(forced-colors:active){.hero h1,.lead h1,.deep h2,.answer b{background:none;color:CanvasText}}
+@media(min-width:641px) and (max-width:1400px){.rosette{width:62vw;right:-14vw}}
