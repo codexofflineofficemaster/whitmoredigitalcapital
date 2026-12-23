@@ -77,7 +77,7 @@ const addArticles = (list) => list.forEach((a) => run('INSERT OR IGNORE INTO art
  * Starting content, added once per step and never again, so an update brings new plans and guides
  * to a running site without touching anything the team has edited or deleted. Add new steps at the end.
  */
-const STEPS = [
+export const STEPS = [
   () => {
     if (one('SELECT 1 FROM plans')) return; // Installed before steps were counted.
     addPlans('invest', PLANS); addPlans('loan', LOANS);
@@ -139,7 +139,6 @@ CREATE TABLE IF NOT EXISTS health(key TEXT PRIMARY KEY, ok_at TEXT, error TEXT, 
   },
   // 23 December 2026: notes about a person, and deleting tickets. gone keeps the highest number deleted, so no ticket number is given out twice.
   () => db.exec(`CREATE TABLE IF NOT EXISTS people_notes(id INTEGER PRIMARY KEY, customer_id INTEGER, mail TEXT, peer TEXT, ticket_id INTEGER, body TEXT NOT NULL, admin_id INTEGER, created TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS mail_seen(id TEXT PRIMARY KEY, at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS gone(only INTEGER PRIMARY KEY CHECK(only=1), ticket INTEGER NOT NULL); INSERT OR IGNORE INTO gone VALUES(1,0);
 CREATE TRIGGER IF NOT EXISTS ticket_gone AFTER DELETE ON tickets BEGIN UPDATE gone SET ticket=max(ticket,OLD.id); END;`),
   // 23 December 2026: WhatsApp no longer asks before AI answers. Someone who was asked and chose a person keeps that. The rest only asked for a person.
@@ -148,6 +147,8 @@ CREATE TRIGGER IF NOT EXISTS ticket_gone AFTER DELETE ON tickets BEGIN UPDATE go
     const b = one("SELECT value FROM blocks WHERE key='privacy_body'"), old = 'AI reads those chats only if you choose the AI assistant';
     if (b?.value.includes(old)) run("UPDATE blocks SET value=? WHERE key='privacy_body'", b.value.replace(old, 'When AI answers there, the chat tells you so or asks you first, and you can ask for a person at any time'));
   },
+  // 23 December 2026: emails already read from a Microsoft mailbox. A step of its own, because servers do not repeat the ones above.
+  () => db.exec('CREATE TABLE IF NOT EXISTS mail_seen(id TEXT PRIMARY KEY, at TEXT NOT NULL)'),
 ];
 db.exec('BEGIN IMMEDIATE');
 try {

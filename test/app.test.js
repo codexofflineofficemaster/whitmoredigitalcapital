@@ -630,3 +630,8 @@ test('Microsoft mailbox: only a super admin connects it, mail becomes tickets on
     assert.equal((await save({ tenant: 'nonsense' })).status, 400); refused = 'AADSTS7000222: expired'; assert.match((await boss(back((await go()).searchParams.get('state')))).text, /client secret has expired/);
   } finally { globalThis.fetch = real; app.set('trust proxy', 0); M.msDisconnect(); }
 });
+test('database steps that servers already ran are never edited', async () => {
+  // A running server does each step once, so a change to an old one never reaches it. Add a new step instead, then update both values.
+  const { STEPS } = await import('../src/db.js'), n = 10;
+  assert.equal(STEPS.length, n); assert.equal(sec.sha(STEPS.map(String).join()).slice(0, 16), '17c549052c727d8d');
+});
