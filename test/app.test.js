@@ -20,6 +20,7 @@ const { csv } = await import('../src/admin-more.js');
 const { PAGES, search } = await import('../src/pages.js');
 const PATHS = [...PAGES.keys()];
 const T = await import('../src/tickets.js');
+const { SITE_URL } = await import('../src/env.js');
 const { md } = await import('../src/html.js');
 let server, base;
 before(async () => { server = app.listen(0); await new Promise((r) => server.once('listening', r)); base = `http://localhost:${server.address().port}`; });
@@ -186,6 +187,21 @@ test('chat: the AI answers, a person takes over at any time, and can give it bac
     assert.ok(JSON.parse((await boss(`/admin/chat/${id}`)).text).draft); await post(id, { do: 'close' }); assert.equal((await v.get()).closed, true); assert.equal((await post(id, { do: 'send', text: 'Hi' })).status, 400);
     assert.match((await boss('/admin/chat')).text, /Whitmore Chat/); assert.equal(JSON.parse((await boss('/admin/chat/app.webmanifest')).text).start_url, '/admin/chat'); assert.equal((await client()('/admin/chat/app.webmanifest')).to, '/admin/login'); assert.equal((await client()('/admin/chat/list')).to, '/admin/login');
   } finally { globalThis.fetch = real; setSetting('deepseek_on', '0'); }
+});
+test('AI answers that are not JSON: asked again, kept as a draft, never sent unchecked', async () => {
+  const AI = await import('../src/ai.js'), real = globalThis.fetch, asked = []; let says = [];
+  globalThis.fetch = async (u, o) => { if (!String(u).includes('api.deepseek.com')) return real(u, o); asked.push(JSON.parse(o.body)); return new Response(JSON.stringify({ choices: [{ message: { content: says.length > 1 ? says.shift() : says[0] } }] })); };
+  aiOn(true); const good = JSON.stringify({ reply: 'See [plans](/invest).', simple: true, needs_human: false }), ask = (channel, ...x) => { says = x; asked.length = 0; return AI.draftReply({ channel, category: 'support' }, [{ author: 'customer', body: 'Hi' }]); };
+  try {
+    assert.equal((await ask('chat', `\`\`\`json\n${good}\n\`\`\``)).reply, 'See [plans](/invest).'); assert.equal(asked.length, 1); assert.deepEqual(asked[0].response_format, { type: 'json_object' });
+    for (const bad of ['Hello there.', '   \n ', '{"reply": "cut o', '{"answer": "x"}']) { const r = await ask('chat', bad, good); assert.deepEqual([r.reply, r.needsHuman, asked.length], ['See [plans](/invest).', false, 2], bad); }
+    const plain = await ask('whatsapp', 'Hello, see [plans](/invest) today.'); assert.equal(plain.reply, `Hello, see plans: ${SITE_URL}/invest today.`); assert.deepEqual([plain.simple, plain.needsHuman], [false, true]);
+    assert.equal((await ask('telegram', good)).reply, `See [plans](${SITE_URL}/invest).`);
+    await assert.rejects(ask('chat', '{"reply": "cut o'), /expected form/); await assert.rejects(ask('chat', ' '), /empty reply/);
+    const id = T.openTicket({ subject: 'Plans', category: 'support', channel: 'chat', email: 'pat@example.com', name: 'Pat', body: 'What plans?' });
+    says = ['We have three plans.']; assert.equal(await T.answer(id), 'draft', 'plain words wait for a person, even in auto'); assert.ok(!one("SELECT 1 FROM messages WHERE ticket_id=? AND author='ai'", id));
+    says = ['We have three plans.', good]; assert.equal(await T.answer(id), 'sent');
+  } finally { globalThis.fetch = real; aiOn(false); }
 });
 test('phone alerts go only to real push services, to people who answer chats, and carry no customer words', async () => {
   const P = await import('../src/push.js'), a = one("SELECT id FROM admins WHERE email='chatter@example.com'").id, sub = (endpoint) => ({ endpoint, keys: { p256dh: 'p', auth: 'a' } });

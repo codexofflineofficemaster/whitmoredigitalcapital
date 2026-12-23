@@ -3,7 +3,7 @@ import { FONTS, SIZES, COLORS, inline } from './format.js';
 const el = (tag, cls, text) => { const x = document.createElement(tag); if (cls) x.className = cls; if (text != null) x.textContent = text; return x; };
 const esc = (s) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 /** From saved text to what the box shows. */
-const toHtml = (text) => {
+export const toHtml = (text) => {
   let out = '', list = '';
   const shut = () => { if (list) out += `</${list}>`; list = ''; };
   for (const l of String(text).replace(/\r/g, '').split('\n')) {

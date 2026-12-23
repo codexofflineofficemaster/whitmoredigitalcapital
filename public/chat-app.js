@@ -1,5 +1,5 @@
 // The team's live chat app.
-import { editor, askDraft } from './editor.js';
+import { editor, askDraft, toHtml } from './editor.js';
 const $ = (s, r = document) => r.querySelector(s), body = document.body, me = Number(body.dataset.me);
 const el = (tag, cls, text) => { const x = document.createElement(tag); if (cls) x.className = cls; if (text != null) x.textContent = text; return x; };
 const text = editor($('#text'));
@@ -45,7 +45,9 @@ function about(t) {
 }
 /** Asks before something is deleted. */
 const sure = (title, words) => new Promise((done) => { const d = $('#sure'); $('h2', d).textContent = title; $('p', d).textContent = words; d.returnValue = ''; d.addEventListener('close', () => done(d.returnValue === 'yes'), { once: true }); d.showModal(); });
-let taken = ''; // The AI's words already put in the box.
+// Drafts that were already put in the box, and what the box held right after, to see if anyone has changed it.
+const used = new Set(); let placed = '';
+const place = (v) => { used.add(v); text.swap(v, 'The AI draft is in the box.'); placed = text.value; if (!$('.rich-said:not([hidden])')) text.say('AI wrote this draft. Check it before you send it.'); };
 function draw(t) {
   now = t; body.classList.add('in'); $('.talk').hidden = false; $('.none').hidden = true;
   $('#t-name').textContent = t.name; $('#t-info').textContent = [t.ref, t.email || 'no email given', t.app ? `by ${t.app}` : t.online ? 'on the website now' : 'has left the website'].join(', ');
@@ -56,7 +58,9 @@ function draw(t) {
   $('#hint').textContent = note ? 'The visitor will not see this note.' : over ? 'This chat is closed.' : mine ? '' : t.state === 'person' && t.mine ? `${t.who || 'Someone'} is answering. Take over to write.` : `${body.dataset.ai && t.state !== 'person' ? 'The AI is answering. ' : ''}Your first message takes over the chat.`;
   text.disabled = !note && (over || (t.state === 'person' && !!t.mine && !mine)); text.channel = note ? '' : { Telegram: 'telegram', WhatsApp: 'whatsapp' }[t.app];
   if ($('#ask')) $('#ask').hidden = over || text.disabled || note;
-  $('#draft').hidden = !t.draft || over || t.draft === taken; $('#draft p').textContent = t.draft;
+  // A new draft goes straight into the box, unless someone has written there.
+  if (t.draft && !used.has(t.draft) && !note && !text.disabled) { if (placed && text.value === placed) text.set(''); if (!text.value.trim()) place(t.draft); }
+  $('#draft').hidden = !t.draft || over || used.has(t.draft); $('#draft p').innerHTML = toHtml(t.draft);
   const k = JSON.stringify([t.messages, t.aiTyping, t.typing]); if (k === drawn) return; drawn = k;
   const log = $('#log'); atEnd = atEnd || log.scrollHeight - log.scrollTop - log.clientHeight < 80; log.replaceChildren(); let last = '';
   for (const m of t.messages) {
@@ -70,7 +74,7 @@ function draw(t) {
 }
 const load = async () => { if (!id) return; const want = id; try { const t = await ask(`${id}${Date.now() - typedAt < 4000 ? '?typing=1' : ''}`); if (want === id) draw(t); } catch (e) { if (want === id && /no longer/.test(e.message)) { leave(); toast(e.message); } } };
 const refresh = async () => { try { const d = await ask(`list${filter === 'closed' ? '?closed=1' : ''}`); list = d.open; shut = d.closed; rows(); document.title = `${list.filter((t) => t.state === 'wants').length ? `(${list.filter((t) => t.state === 'wants').length}) ` : ''}Whitmore Chat`; } catch { /* the next try will show it */ } };
-function open(n) { if (n !== id) { text.set(''); taken = ''; $('#note').checked = false; $('#about input').value = ''; $('#about').open = false; } id = n; drawn = ''; atEnd = true; if (location.hash !== `#${n}`) history.pushState(null, '', `#${n}`); $('.more').open = false; load(); rows(); }
+function open(n) { if (n !== id) { text.set(''); used.clear(); placed = ''; $('#note').checked = false; $('#about input').value = ''; $('#about').open = false; } id = n; drawn = ''; atEnd = true; if (location.hash !== `#${n}`) history.pushState(null, '', `#${n}`); $('.more').open = false; load(); rows(); }
 function leave() { id = 0; now = null; body.classList.remove('in'); $('.talk').hidden = true; $('.none').hidden = false; if (location.hash) history.replaceState(null, '', location.pathname); rows(); }
 addEventListener('popstate', () => { const n = Number(location.hash.slice(1)); if (n) open(n); else leave(); });
 $('#back').addEventListener('click', leave);
@@ -94,7 +98,7 @@ text.box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftK
 let busy = false;
 $('#send').addEventListener('submit', async (e) => { e.preventDefault(); if (busy || !text.value.trim()) return; busy = true; const was = text.value; typedAt = 0; if (await act({ do: $('#note').checked ? 'note' : 'send', text: was })) { if (text.value === was) text.set(''); $('#note').checked = false; if (now) draw(now); } busy = false; });
 const put = (v, words) => { text.disabled = false; text.swap(v, words); text.focus(); };
-const useDraft = (v) => { taken = v; put(v, 'The AI draft is in the box.'); if (now) draw(now); };
+const useDraft = (v) => { if (now?.draft) used.add(now.draft); text.disabled = false; place(v); text.focus(); if (now) draw(now); };
 $('#draft button').addEventListener('click', () => useDraft(now.draft));
 $('#ask')?.addEventListener('click', async (e) => {
   const b = e.currentTarget, want = id; if (b.disabled) return; const was = b.textContent; b.disabled = true; b.textContent = 'AI is writing...';

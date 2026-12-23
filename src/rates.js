@@ -2,7 +2,7 @@ import https from 'node:https';
 import dns from 'node:dns';
 import net from 'node:net';
 import { all, run, now, setting, plans } from './db.js';
-import { complete, parseJson } from './ai.js';
+import { askJson } from './ai.js';
 
 const blocked = new net.BlockList();
 for (const [a, n] of [['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15], ['224.0.0.0', 3]]) blocked.addSubnet(a, n, 'ipv4');
@@ -42,8 +42,7 @@ Report only rates, fees, terms and limits that appear in the text. If there are 
 Then advise on Whitmore's loan pricing and fees only. Never suggest a return for an investment plan: returns come from recorded results. Point out where a competitor's offer looks risky or unclear.
 Whitmore now: management fee ${setting('management_fee')}% a year, loan arrangement fee ${setting('loan_fee')}%, loans ${plans('loan').map((p) => `${p.name} ${p.months} months at ${p.security}% security`).join('; ')}.
 Return only JSON: {"rates": "- short list items, one per line", "advice": "two to four plain sentences"}.`;
-    const r = parseJson(await complete(setting('job_research_provider'), system, [{ role: 'user', content: `${c.name}\n${text.length > 60000 ? '(Only the first part of a long page is shown.)\n' : ''}\n${text.slice(0, 60000)}` }]));
-    if (typeof r.rates !== 'string' || typeof r.advice !== 'string') throw new Error('The AI reply was not in the expected form.');
+    const r = await askJson(setting('job_research_provider'), system, [{ role: 'user', content: `${c.name}\n${text.length > 60000 ? '(Only the first part of a long page is shown.)\n' : ''}\n${text.slice(0, 60000)}` }], ['rates', 'advice']);
     run('UPDATE competitors SET rates=?,advice=?,checked=?,error=NULL WHERE id=?', r.rates.slice(0, 6000), r.advice.slice(0, 4000), now(), c.id);
     return true;
   } catch (e) { run('UPDATE competitors SET error=? WHERE id=?', String(e.message).slice(0, 300), c.id); return false; }

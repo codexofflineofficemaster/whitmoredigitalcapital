@@ -9,7 +9,7 @@ import { aiReady } from './chat.js';
 import { PERMS, PROVIDERS, JOBS, MODES, BLOCKS, REGIONS, countryName, SETTINGS } from './defaults.js';
 import { checkClaims } from './claims.js';
 import { sendTemplate, link, testSmtp, design } from './mail.js';
-import { complete } from './ai.js';
+import { askJson } from './ai.js';
 import { TOPICS, writeGuide, guideTopics } from './guides.js';
 import { panel, gate, card, bars } from './panel.js';
 import { icon } from './art.js';
@@ -363,7 +363,7 @@ admin.post('/ai', need('ai'), async (req, res) => {
     const p = b.part;
     setSetting(`${p}_on`, b[`${p}_on`] === '1' ? '1' : '0'); if (b[`${p}_model`]?.trim()) setSetting(`${p}_model`, b[`${p}_model`].trim()); if (b[`${p}_key`]?.trim()) setSetting(`${p}_key`, b[`${p}_key`].trim());
     audit(req.admin, 'Changed AI provider', `${PROVIDERS[p]}: ${setting(`${p}_on`) === '1' ? 'on' : 'off'}, ${setting(`${p}_model`)}`);
-    if (b.test) { try { await complete(p, 'Reply with one word.', [{ role: 'user', content: 'Say ready.' }]); return res.send(aiPage(req, note('good', `${PROVIDERS[p]} answered. It is working.`))); } catch (e) { return res.send(aiPage(req, note('bad', `Test failed. ${e.message}`))); } }
+    if (b.test) { try { await askJson(p, 'Return only JSON: {"answer": "ready"}.', [{ role: 'user', content: 'Say ready.' }], ['answer']); return res.send(aiPage(req, note('good', `${PROVIDERS[p]} answered. It is working.`))); } catch (e) { return res.send(aiPage(req, note('bad', `Test failed. ${e.message}`))); } }
   }
   res.redirect('/admin/ai?ok=1');
 });
