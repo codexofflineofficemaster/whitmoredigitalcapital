@@ -8,7 +8,7 @@ export const STATUS = 'Whitmore Digital Capital is not open for investments, dep
 
 export const SETTINGS = {
   company_name: 'Whitmore Digital Capital', legal_name: '', postal_address: '', support_email: 'support@whitmoredigitalcapital.com', socials: '', legal_date: '23 December 2026',
-  countries_off: '', management_fee: '1.5', loan_fee: '1', loan_warn: '130', loan_sale: '115', loan_hours: '48',
+  countries_off: '', min_months: '3', management_fee: '1.5', loan_fee: '1', loan_warn: '130', loan_sale: '115', loan_hours: '48',
   shine: '2', market_on: '1', market_coins: 'BTC, ETH, SOL, XRP, ADA, LINK, LTC, USDC', news_on: '1',
   news_feeds: 'Cointelegraph | https://cointelegraph.com/rss\nDecrypt | https://decrypt.co/feed\nThe Block | https://www.theblock.co/rss.xml',
   news_block: 'sponsored, press release, price prediction, presale, casino, giveaway, airdrop, 100x, 1000x',
@@ -29,15 +29,15 @@ export const PERMS = {
 };
 
 export const PLANS = [
-  { slug: 'flex', name: 'Whitmore Flex', term: 'No fixed term', notice: '7 days to withdraw', minimum: 100, about: 'For keeping access to your money while it is invested.' },
+  { slug: 'flex', name: 'Whitmore Flex', term: '3 months', notice: 'At the end of the term', minimum: 100, about: 'Our shortest plan, for a first step into managed investing.' },
   { slug: 'core', name: 'Whitmore Core', term: '6 months', notice: 'At the end of the term', minimum: 1000, about: 'A shorter commitment across the main strategies.' },
   { slug: 'growth', name: 'Whitmore Growth', term: '12 months', notice: 'At the end of the term', minimum: 5000, about: 'For investors comfortable with a full year and larger swings.' },
   { slug: 'reserve', name: 'Whitmore Reserve', term: '24 months', notice: 'At the end of the term', minimum: 25000, about: 'The longest term, for larger and patient capital.' },
 ];
+// No plan is shorter than the `min_months` setting, and a fixed term cannot be left before that time either.
 // Fixed terms. `exit` is the days of return given up for leaving early; 0 means all of it. `rate` stays private until opening.
 export const FIXED = [
-  { slug: 'fixed-1', name: 'Fixed 1 month', months: 1, minimum: 250, exit: 0, rate: '', about: 'A short first step.' },
-  { slug: 'fixed-3', name: 'Fixed 3 months', months: 3, minimum: 250, exit: 30, rate: '', about: 'For money you will want back this season.' },
+  { slug: 'fixed-3', name: 'Fixed 3 months', months: 3, minimum: 250, exit: 0, rate: '', about: 'The shortest term. It cannot be left early.' },
   { slug: 'fixed-6', name: 'Fixed 6 months', months: 6, minimum: 500, exit: 60, rate: '', about: 'Half a year at one rate.' },
   { slug: 'fixed-12', name: 'Fixed 12 months', months: 12, minimum: 500, exit: 90, rate: '', about: 'A full year at one rate.' },
   { slug: 'fixed-24', name: 'Fixed 24 months', months: 24, minimum: 1000, exit: 150, rate: '', about: 'The longest term, with the highest cost of leaving early.' },

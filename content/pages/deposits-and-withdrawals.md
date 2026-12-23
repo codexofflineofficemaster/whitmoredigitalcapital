@@ -40,7 +40,7 @@ We plan to accept the assets on the [supported assets](/assets) page. Balances a
 ## How a withdrawal will work
 
 1. You ask from inside your account and confirm with your two-step code.
-2. The system checks the plan's notice period and shows the amount after any cost.
+2. The system checks the plan's end date and shows the amount after any cost.
 3. A person reviews and approves it.
 4. The funds go to an address or account you have already confirmed as yours.
 5. You receive a record with the transaction reference.
@@ -51,9 +51,9 @@ A new withdrawal address will have a waiting period before it can be used. That 
 
 | What you hold | When you can ask |
 | --- | --- |
-| Whitmore Flex | Any time, with 7 days' notice |
+| Whitmore Flex | At the end of 3 months |
 | Core, Growth and Reserve | At the end of the term |
-| Fixed-term plan | At the end, or earlier by [giving up some return](/fixed-term) |
+| Fixed-term plan | At the end. Longer terms can be left after {{min_months}} months by [giving up some return](/fixed-term) |
 | Crypto pledged for a loan | When the loan is repaid |
 
 ## What it costs

@@ -33,6 +33,7 @@ export function parseJson(text) {
 }
 const FACTS = () => `Facts you may use:
 - ${STATUS}
+- The shortest time anyone can invest is ${setting('min_months')} months, in every plan and fixed term.
 - Investment plans (planned): ${plans('invest').map((p) => `${p.name}: ${p.term}, minimum $${p.minimum}`).join('; ')}.
 - Fixed-term plan (planned): ${plans('fixed').map((p) => `${p.months} months, minimum $${p.minimum}`).join('; ')}. The rate is published before opening. It is not a bank deposit, is not insured, and payment depends on Whitmore being able to pay. If asked for the rate, say it is not published yet.
 - Loans (planned): ${plans('loan').map((p) => `${p.name}: ${p.months} months, $${p.min} to $${p.max}, security ${p.security}%`).join('; ')}.
@@ -60,7 +61,7 @@ Return only JSON: {"reply": "the message to the customer", "simple": true or fal
 export async function draftArticle(topic) {
   const titles = all("SELECT title FROM articles").map((a) => a.title).join('; ');
   const system = `You write educational articles for the learning centre of Whitmore Digital Capital. Neutral, accurate, plain English, 350 to 600 words. Explain risks as clearly as benefits. Do not promote Whitmore, give prices of today, or invent figures, quotes or sources.\n${RULES}\nExisting articles, do not repeat: ${titles}\n
-Return only JSON: {"title","summary","topic","body"}. "summary" answers the title's question in one or two sentences. "topic" is one of Basics, Investing, Lending, Trading, Risk. "body" uses only ## headings, paragraphs, - lists, 1. lists, **bold** and | tables |, with a blank line between each.`;
+Return only JSON: {"title","summary","topic","body"}. "summary" answers the title's question in one or two sentences. "topic" is one of Basics, Investing, Lending, Trading, Risk, Safety, For companies. "body" uses only ## headings, paragraphs, - lists, 1. lists, **bold** and | tables |, with a blank line between each.`;
   const a = parseJson(await complete(setting('job_marketing_provider'), system, [{ role: 'user', content: `Write about: ${topic}` }]));
   for (const k of ['title', 'summary', 'topic', 'body']) if (typeof a[k] !== 'string' || !a[k].trim()) throw new Error(`The AI article had no ${k}.`);
   let slug = a.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 70) || 'article';

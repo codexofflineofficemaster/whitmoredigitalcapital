@@ -54,7 +54,7 @@ export function setSetting(key, value) {
   run('INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', key, v);
 }
 /** Settings that page text can quote, written as {{loan_warn}} and so on. */
-const QUOTED = ['management_fee', 'loan_fee', 'loan_warn', 'loan_sale', 'loan_hours', 'company_name', 'legal_name'];
+const QUOTED = ['min_months', 'management_fee', 'loan_fee', 'loan_warn', 'loan_sale', 'loan_hours', 'company_name', 'legal_name'];
 export const block = (key) => blockRaw(key).replace(/\{\{(\w+)\}\}/g, (m, k) => (QUOTED.includes(k) ? setting(k) || (k === 'legal_name' ? setting('company_name') : '') : m));
 export const blockRaw = (key) => one('SELECT value FROM blocks WHERE key=?', key)?.value ?? BLOCKS[key]?.text ?? '';
 export function audit(admin, action, detail = '') {
@@ -81,6 +81,25 @@ const STEPS = [
     if (!all('PRAGMA table_info(customers)').some((c) => c.name === 'accepted')) db.exec('ALTER TABLE customers ADD COLUMN accepted TEXT');
     run('INSERT OR IGNORE INTO templates VALUES(?,?,?)', 'newsletter', TEMPLATES.newsletter.subject, TEMPLATES.newsletter.body);
     addArticles(loadArticles().filter((a) => a.no > 20 && a.no <= 40));
+  },
+  // 23 December 2026: nobody can invest for less than three months.
+  () => {
+    const save = (p, d) => run('UPDATE plans SET data=? WHERE id=?', JSON.stringify(d), p.id);
+    for (const p of all("SELECT * FROM plans WHERE kind='invest'")) {
+      const d = JSON.parse(p.data), first = PLANS.find((x) => x.slug === 'flex');
+      if ((parseInt(d.term, 10) || 0) >= 3) continue;
+      if (p.slug === 'flex') save(p, { ...d, term: first.term, notice: first.notice, about: d.about === 'For keeping access to your money while it is invested.' ? first.about : d.about });
+      else run('UPDATE plans SET visible=0 WHERE id=?', p.id);
+    }
+    for (const p of all("SELECT * FROM plans WHERE kind='fixed'")) {
+      const d = JSON.parse(p.data);
+      if (d.months < 3) run('UPDATE plans SET visible=0 WHERE id=?', p.id);
+      else if (p.slug === 'fixed-3' && d.about === 'For money you will want back this season.') save(p, { ...d, about: FIXED[0].about });
+    }
+    // Wording the team saved before the change. The sentences are ours, so only those are replaced.
+    const swap = [['You can ask to leave early after the first 7 days.', BLOCKS.fixed_exit.text.split(' You give up')[0]], ['Yes, after the first 7 days, by giving up some of the return.', 'Not in the first 3 months. After that you can leave a longer term by giving up some of the return.'], ['for 1 to 24 months', 'for 3 to 24 months'], ["Any time, with 7 days' notice", 'At the end of 3 months'], [" In Flex you can take money out with 7 days' notice.", '']];
+    for (const b of all('SELECT * FROM blocks')) { const v = swap.reduce((t, [a, c]) => t.replaceAll(a, c), b.value); if (v !== b.value) run('UPDATE blocks SET value=? WHERE key=?', v, b.key); }
+    audit(null, 'Set the shortest investment time', '3 months, for every plan and fixed term. Shorter ones are hidden.');
   },
 ];
 db.exec('BEGIN IMMEDIATE');

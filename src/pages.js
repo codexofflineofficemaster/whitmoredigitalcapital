@@ -10,7 +10,10 @@ import { longPages } from './articles.js';
 export const pages = Router();
 export const crumbs = (...p) => ({ '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: p.map(([name, u], i) => ({ '@type': 'ListItem', position: i + 1, name, item: SITE_URL + u })) });
 const months = (n) => `${n} month${Number(n) === 1 ? '' : 's'}`;
-const giveUp = (p) => (p.exit ? `${p.exit} days of return` : 'All of the return');
+export const shortest = () => Number(setting('min_months')) || 3;
+/** For example "3 to 24 months", from the terms that are on offer. */
+export const span = () => { const m = plans('fixed').map((p) => p.months); return m.length ? `${Math.min(...m)} to ${months(Math.max(...m))}` : 'a set time'; };
+const giveUp = (p) => (p.months <= shortest() ? 'Cannot be left early' : p.exit ? `${p.exit} days of return` : 'All of the return');
 
 const box = (label, id, value, unit = '$') => h`<label>${label}<span class="pre"><i>${unit}</i><input id="${id}" inputmode="decimal" value="${value}"></span></label>`;
 /** Fixed terms drawn to scale, so the length of each commitment can be compared at a glance. */
@@ -61,7 +64,7 @@ pages.get('/invest/:slug', (req, res, next) => { const p = plans('invest').find(
 pages.get('/loans/:slug', (req, res, next) => { const l = plans('loan'), i = l.findIndex((x) => x.slug === req.params.slug); if (i < 0) return next(); const p = l[i]; res.send(page(req, { title: `${p.name} loan`, desc: `${p.about} ${money(p.min)} to ${money(p.max)} over ${months(p.months)}, secured by crypto.`, schema: [crumbs(['Home', '/'], ['Loans', '/loans'], [p.name, req.path])], body: loanPage(p, loanTool(i)) })); });
 const prose = (key) => doc(block(key));
 
-add('/fixed-term', 'Fixed-term crypto plan', 'Commit crypto for 1 to 24 months at a rate published before you join. See the cost of leaving early, and the risks. Not a bank deposit and not FDIC insured.', () => h`${hero('A fixed rate for a fixed time', block('fixed_intro'))}
+add('/fixed-term', 'Fixed-term crypto plan', 'Commit crypto for 3 to 24 months at a rate published before you join. See the cost of leaving early, and the risks. Not a bank deposit and not FDIC insured.', () => h`${hero('A fixed rate for a fixed time', block('fixed_intro'))}
 <section class="wrap band"><p class="note warn"><b>Not a bank deposit.</b> This plan is not insured by the FDIC or any government scheme. You could lose some or all of your money.</p>${terms()}<p class="fine">Planned terms, which may change before opening. ${STATUS}</p></section>
 <section class="tint"><div class="wrap band duo"><div><h2>The rate is fixed. The price is not.</h2><p>Try a fall in the coin's price and see how it compares with the return.</p><p><a href="/learn/fixed-term-crypto-plans">What can go wrong with fixed terms</a></p></div>${fixedTool()}</div></section>
 <section class="wrap band sides"><div class="prose">${md(block('fixed_body'))}</div><aside><h3>Leaving early</h3>${md(block('fixed_exit'))}<h3>About the rate</h3>${md(block('fixed_rate'))}</aside></section>
@@ -69,7 +72,7 @@ add('/fixed-term', 'Fixed-term crypto plan', 'Commit crypto for 1 to 24 months a
 
 add('/compare', 'Compare plans', 'Every Whitmore investment plan and fixed term side by side: length, minimum, how the return is set, access and what you can lose.', () => {
   const inv = plans('invest'), fx = plans('fixed'), lo = fx[0], hi = fx.at(-1);
-  const rows = [['Length', (p) => p.term, lo && `${months(lo.months)} to ${months(hi.months)}`], ['Minimum', (p) => money(p.minimum), lo && `From ${money(Math.min(...fx.map((p) => p.minimum)))}`], ['Return is', () => 'Whatever the plan earned or lost, less costs', 'A rate published before you join'], ['Getting money out', (p) => p.notice, 'At the end, or early at a cost'], ['Can you lose money?', () => 'Yes, if the plan loses', 'Yes, if the coin falls or Whitmore cannot pay'], ['Management fee', () => `${setting('management_fee')}% a year`, 'None. The rate is after costs'], ['Deposit insurance', () => 'None', 'None']];
+  const rows = [['Length', (p) => p.term, lo && `${months(lo.months)} to ${months(hi.months)}`], ['Minimum', (p) => money(p.minimum), lo && `From ${money(Math.min(...fx.map((p) => p.minimum)))}`], ['Return is', () => 'Whatever the plan earned or lost, less costs', 'A rate published before you join'], ['Getting money out', (p) => p.notice, `At the end. Longer terms can be left after ${shortest()} months, at a cost`], ['Can you lose money?', () => 'Yes, if the plan loses', 'Yes, if the coin falls or Whitmore cannot pay'], ['Management fee', () => `${setting('management_fee')}% a year`, 'None. The rate is after costs'], ['Deposit insurance', () => 'None', 'None']];
   return h`${hero('Compare plans', 'The same questions, answered for every plan.')}<section class="wrap band"><div class="scroll"><table class="versus"><thead><tr><td></td>${inv.map((p) => h`<th scope="col"><a href="/invest/${p.slug}">${p.name.replace('Whitmore ', '')}</a></th>`)}${lo && h`<th scope="col"><a href="/fixed-term">Fixed term</a></th>`}</tr></thead><tbody>${rows.map(([t, f, x]) => h`<tr><th scope="row">${t}</th>${inv.map((p) => h`<td>${f(p)}</td>`)}${lo && h`<td>${x}</td>`}</tr>`)}</tbody></table></div><p class="note">${STATUS} Details may change before opening.</p><p><a class="btn" href="/plan-finder">Narrow it down with three questions</a></p></section>`;
 });
 
@@ -77,7 +80,7 @@ add('/plan-finder', 'Plan finder', 'Three questions about time, access and loss 
   const list = [...plans('invest').map((p) => ({ name: p.name, months: parseInt(p.term, 10) || 0, minimum: p.minimum, about: p.about, fixed: false })), ...plans('fixed').map((p) => ({ name: `Fixed term, ${months(p.months)}`, months: p.months, minimum: p.minimum, about: p.about, fixed: true }))];
   const ask = (n, q, o) => h`<fieldset><legend>${q}</legend>${o.map(([v, t]) => h`<label class="check"><input type="radio" name="${n}" value="${v}">${t}</label>`)}</fieldset>`;
   return h`${hero('Which plans fit your situation?', 'Three questions. Nothing you choose is saved or sent.')}<section class="wrap band duo top-align"><form id="finder" class="form" data-plans="${JSON.stringify(list)}">
-${ask('when', 'When might you need this money back?', [['0', 'Any time'], ['3', 'In about 3 months'], ['6', 'In about 6 months'], ['12', 'In about a year'], ['24', 'Not for 2 years or more']])}
+${ask('when', 'When might you need this money back?', [['0', `In less than ${shortest()} months`], ['3', 'In about 3 months'], ['6', 'In about 6 months'], ['12', 'In about a year'], ['24', 'Not for 2 years or more']])}
 ${ask('loss', 'If it fell by half, what would happen?', [['no', 'I would struggle with bills or debts'], ['some', 'It would hurt, but I would manage'], ['yes', 'I could wait, or accept the loss']])}
 ${ask('way', 'Which matters more to you?', [['fixed', 'Knowing the rate at the start'], ['open', 'Sharing in actual results, up or down'], ['any', 'No preference']])}</form>
 <div class="found" id="found" aria-live="polite"><h2>Answer the questions to see plans</h2><p>You can also <a href="/compare">compare every plan</a>.</p></div></section><section class="wrap tail"><p class="fine">This tool matches plan lengths to your answers. It does not know your full situation and is not financial advice. ${STATUS}</p></section>`;

@@ -7,21 +7,24 @@ put('Plan pages', 'Whitmore Flex', 'plan_flex', `
 ## Who it may suit
 
 - Someone investing in digital assets for the first time with a small amount
-- Someone who may need the money, but not this week
-- Someone who wants to see a few monthly results before choosing a longer term
+- Someone who can leave the money for three months, and wants to see real results before choosing longer
 
 ## Who it does not suit
 
-- Anyone who needs the full amount on a fixed day
+- Anyone who might need the money inside three months
 - Anyone who would be in trouble if the value fell
 
-## Why access has a price
+## What three months means
 
-To pay people out at 7 days' notice, the plan has to hold more in assets that sell easily. That leaves less in longer arrangements, which can mean smaller gains in good periods. It does not mean smaller losses.
+Three months is the shortest time anyone can invest with Whitmore. It is long enough to see three monthly results, and short enough that a first try does not tie you up for a year. It is not long enough to recover from a deep fall, so invest an amount you could leave for longer if you had to.
 
-## Adding and taking out
+## Why a shorter term has a price
 
-You could add money at any time. New money joins at the start of the next month, so that it shares only in results from then on. You could take out part or all of it with 7 days' notice, as long as what stays is above the minimum.
+To pay everyone at the end of three months, the plan has to hold more in assets that sell easily. That leaves less in longer arrangements, which can mean smaller gains in good periods. It does not mean smaller losses.
+
+## At the end of the term
+
+We would write to you before the end date. You could withdraw, start another three months or move to a longer plan. If you did nothing, the money would leave the plan and stop earning. It would not renew by itself.
 `);
 put('Plan pages', 'Whitmore Core', 'plan_core', `
 ## Who it may suit
@@ -214,7 +217,10 @@ Do larger investors get a better percentage?
 No. Everyone in a plan receives the same percentage.
 
 Are returns paid out or kept in the plan?
-They stay in the plan and change your balance. In Flex you can take money out with 7 days' notice.
+They stay in the plan and change your balance until the end of the term.
+
+What is the shortest time I can invest?
+{{min_months}} months. No plan or fixed term is shorter than that.
 
 Can I hold more than one plan?
 Yes, once plans open. Many people match each one to a different date.
@@ -227,13 +233,13 @@ There is no joining fee. Leaving at the agreed time is free. Only the fixed-term
 `);
 ask('Fixed-term plan', 'faq_fixed', `
 What is the fixed-term plan?
-You commit crypto for 1 to 24 months at a rate published before you join. It is not a bank deposit and is not insured. The coin can fall in price, and payment depends on Whitmore being able to pay.
+You commit crypto for 3 to 24 months at a rate published before you join. It is not a bank deposit and is not insured. The coin can fall in price, and payment depends on Whitmore being able to pay.
 
 What is the rate?
 It will be published before the plan opens. We do not show a rate that nobody can join at.
 
 Can I leave a fixed term early?
-Yes, after the first 7 days, by giving up some of the return. The amount for each term is on the [fixed-term](/fixed-term) page.
+Not in the first {{min_months}} months. After that you can leave a longer term by giving up some of the return. The amount for each term is on the [fixed-term](/fixed-term) page.
 
 What happens when a fixed term ends?
 We write to you first. You then have 10 days to withdraw or choose a new term. It never renews by itself.

@@ -201,10 +201,10 @@ test('an update keeps the data of a site already running', async () => {
   const start = () => execFileSync(process.execPath, ['--disable-warning=ExperimentalWarning', '-e', "import('./src/db.js')"], { env });
   start();
   let d = new DatabaseSync(file); // Put it back to how the first version left it, with edits by the team.
-  d.exec("DELETE FROM plans WHERE kind='fixed'; DROP TABLE rates; DELETE FROM articles WHERE id>10; DELETE FROM articles WHERE slug='staking-explained'; UPDATE plans SET name='Our name' WHERE slug='core'; INSERT INTO blocks VALUES('home_title','Our headline'); INSERT INTO tickets(subject,category,channel,status,email,name,created,updated) VALUES('Keep','support','web','open','a@b.co','A','x','x'); PRAGMA user_version=0"); d.close();
+  d.exec(`DELETE FROM plans WHERE kind='fixed'; DROP TABLE rates; UPDATE plans SET data='{"term":"No fixed term","notice":"7 days to withdraw","minimum":150,"about":"Ours"}' WHERE slug='flex'; INSERT INTO plans(kind,slug,name,data,pos) VALUES('fixed','fixed-1','Fixed 1 month','{"months":1,"minimum":250,"exit":0,"rate":"","about":"x"}',9); INSERT INTO blocks VALUES('fixed_exit','You can ask to leave early after the first 7 days. Ours.'); DELETE FROM articles WHERE id>10; DELETE FROM articles WHERE slug='staking-explained'; UPDATE plans SET name='Our name' WHERE slug='core'; INSERT INTO blocks VALUES('home_title','Our headline'); INSERT INTO tickets(subject,category,channel,status,email,name,created,updated) VALUES('Keep','support','web','open','a@b.co','A','x','x'); PRAGMA user_version=0`); d.close();
   start(); start();
   d = new DatabaseSync(file); const n = (q) => Object.values(d.prepare(q).get())[0];
-  assert.equal(n("SELECT count(*) FROM plans WHERE kind='fixed'"), 5); assert.equal(n('SELECT count(*) FROM articles'), 39); assert.equal(n("SELECT name FROM plans WHERE slug='core'"), 'Our name');
+  assert.equal(n("SELECT count(*) FROM plans WHERE kind='fixed' AND visible=1"), 4); assert.equal(n("SELECT visible FROM plans WHERE slug='fixed-1'"), 0); assert.deepEqual(JSON.parse(n("SELECT data FROM plans WHERE slug='flex'")), { term: '3 months', notice: 'At the end of the term', minimum: 150, about: 'Ours' }); assert.match(n("SELECT value FROM blocks WHERE key='fixed_exit'"), /at least .* months.* Ours\.$/); assert.equal(n('SELECT count(*) FROM articles'), 39); assert.equal(n("SELECT name FROM plans WHERE slug='core'"), 'Our name');
   assert.equal(n("SELECT value FROM blocks WHERE key='home_title'"), 'Our headline'); assert.equal(n('SELECT count(*) FROM tickets'), 1); d.close();
 });
 test('market prices and news: parsed, filtered, and hidden when out of date', async () => {
@@ -257,4 +257,13 @@ test('search finds pages, guides and questions, and is safe', async () => {
 test('page text shows the current figures, and links to a section exist', async () => {
   const c = client(); setSetting('loan_warn', '137'); assert.match((await c('/how-borrowing-works')).text, /At 137% security/); setSetting('loan_warn', '130');
   for (const u of PATHS) { const t = (await c(u)).text, main = t.slice(t.indexOf('<main'), t.indexOf('</main>')); assert.ok(!/\{\{|undefined|\[object/.test(main), u); for (const [, id] of main.matchAll(/href="#([^"]+)"/g)) assert.ok(t.includes(`id="${id}"`), `${u}#${id}`); assert.equal(t.match(/<h1/g).length, 1, u); }
+});
+test('nobody can invest for less than three months, on any page or in admin', async () => {
+  const c = client(), boss = await newAdmin('months@example.com', 'super');
+  for (const u of [...PATHS, '/invest/flex', '/llms.txt']) assert.ok(!/1 to 24 months|7 days(’|'|&#39;) notice|7 days to withdraw|first 7 days|No fixed term|Fixed 1 month|>1 month</.test((await c(u)).text), u);
+  for (const a of all('SELECT * FROM articles')) assert.ok(!/7 days' notice|1 to 24 months/.test(a.body), a.slug);
+  const plan = { kind: 'invest', name: 'Quick', notice: 'At the end', minimum: '100', about: 'Short.', pos: '9', visible: '1' };
+  assert.equal((await boss('/admin/plans', { ...plan, term: '2 months' })).status, 400); assert.equal((await boss('/admin/plans', { ...plan, term: 'No fixed term' })).status, 400);
+  assert.equal((await boss('/admin/plans', { kind: 'fixed', name: 'F', months: '1', minimum: '1', exit: '0', rate: '', about: 'x', pos: '9', visible: '1' })).status, 400);
+  assert.equal((await boss('/admin/plans/fees', { min_months: '4' })).status, 400);
 });

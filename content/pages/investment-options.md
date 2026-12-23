@@ -25,7 +25,7 @@ related: /invest, /fixed-term, /compare, /plan-finder, /risk
 
 ## Managed plans
 
-You choose how long you can leave the money. The plan spreads it across [four activities](/how-returns-are-earned): digital asset investments, institutional lending, staking and quantitative strategies. Each month the plan's costs are taken off its result, and what remains becomes one percentage for everyone in it. That percentage can be below zero.
+You choose how long you can leave the money, starting from {{min_months}} months. The plan spreads it across [four activities](/how-returns-are-earned): digital asset investments, institutional lending, staking and quantitative strategies. Each month the plan's costs are taken off its result, and what remains becomes one percentage for everyone in it. That percentage can be below zero.
 
 **Suits** people who want a professional process and accept that the result is unknown in advance. **Does not suit** money with a deadline.
 
