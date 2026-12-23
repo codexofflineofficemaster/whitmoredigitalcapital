@@ -17,7 +17,7 @@ import { is } from './live.js';
 import { adminMore, download } from './admin-more.js';
 import { staffChat } from './staffchat.js';
 import { messaging } from './messaging.js';
-import { CHANNELS, LIVE, blocked, channelName, outside } from './channels.js';
+import { CHANNELS, LIVE, blocked, channelName, outside, aiBarred } from './channels.js';
 import { personalData, closeAccount } from './privacy.js';
 import { history, sendReply, addMessage, answer, ref, mayDelete, deleteTickets } from './tickets.js';
 import { ofTicket, ofCustomer, addNote, dropNote, notesCard } from './people.js';
@@ -152,7 +152,7 @@ admin.post('/tickets/:id', need('tickets'), getTicket, async (req, res) => {
     // Drafting by hand never sends, whatever mode is set.
     const r = await answer(t.id, true);
     if (!one('SELECT 1 FROM tickets WHERE id=?', t.id)) return res.redirect('/admin/tickets');
-    return res.send(ticketPage(req, t, r === 'off' ? note('bad', 'The AI provider for this kind of ticket is switched off. Turn it on under AI.') : r === 'error' ? note('bad', 'AI could not write a draft. The reason is in the notes.') : r === 'refused' ? note('bad', 'This customer has not agreed to AI reading this chat.') : ''));
+    return res.send(ticketPage(req, t, r === 'off' ? note('bad', 'The AI provider for this kind of ticket is switched off. Turn it on under AI.') : r === 'error' ? note('bad', 'AI could not write a draft. The reason is in the notes.') : r === 'refused' ? note('bad', aiBarred(t)) : ''));
   }
   if (!text) return res.send(ticketPage(req, t, note('bad', 'Write a message first.')));
   if (req.body.do === 'note') addMessage(t.id, 'note', text, req.admin.id);

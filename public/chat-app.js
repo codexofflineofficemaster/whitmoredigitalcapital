@@ -47,7 +47,7 @@ function draw(t) {
   now = t; body.classList.add('in'); $('.talk').hidden = false; $('.none').hidden = true;
   $('#t-name').textContent = t.name; $('#t-info').textContent = [t.ref, t.email || 'no email given', t.app ? `by ${t.app}` : t.online ? 'on the website now' : 'has left the website'].join(', ');
   const mine = t.state === 'person' && t.mine === me, over = t.state === 'closed';
-  $('#take').hidden = mine || over; $('#release').hidden = !body.dataset.ai || t.state !== 'person' || over; $('#t-ticket').href = `/admin/tickets/${t.id}`; $('[data-do=close]').hidden = over;
+  $('#take').hidden = mine || over; $('#release').hidden = !body.dataset.ai || t.state !== 'person' || over; $('#t-ticket').href = `/admin/tickets/${t.id}`; $('[data-do=close]').hidden = over; $('[data-do=release]').hidden = !body.dataset.ai || t.state !== 'wants';
   $('[data-do=delete]').hidden = !t.canDelete; about(t);
   const note = $('#note').checked;
   $('#hint').textContent = note ? 'The visitor will not see this note.' : over ? 'This chat is closed.' : mine ? '' : t.state === 'person' ? `${t.who || 'Someone'} is answering. Take over to write.` : `${body.dataset.ai ? 'The AI is answering. ' : ''}Your first message takes over the chat.`;
@@ -75,6 +75,7 @@ for (const b of document.querySelectorAll('[data-f]')) b.addEventListener('click
 const act = async (data) => { const want = id; try { const t = await ask(id, data); atEnd = true; if (want === id) draw(t); refresh(); return true; } catch (e) { toast(e.message); return false; } };
 $('#take').addEventListener('click', async () => { if (await act({ do: 'take' })) $('#text').focus(); });
 $('#release').addEventListener('click', () => act({ do: 'release' }));
+$('[data-do=release]').addEventListener('click', () => { $('.more').open = false; act({ do: 'release' }); });
 $('[data-do=close]').addEventListener('click', () => { $('.more').open = false; act({ do: 'close' }); });
 $('[data-do=about]').addEventListener('click', () => { $('.more').open = false; $('#about').open = true; $('#about input').focus(); });
 $('#about form').addEventListener('submit', async (e) => { e.preventDefault(); const box = $('#about input'), was = box.value; if (was.trim() && await act({ do: 'about', text: was }) && box.value === was) box.value = ''; });

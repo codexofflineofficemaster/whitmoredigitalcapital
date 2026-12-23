@@ -13,7 +13,7 @@ const health = (k) => one('SELECT * FROM health WHERE key=?', k);
 const state = (k, title) => { const s = health(k); return h`<p><span class="state ${s?.error ? 'off' : 'on'}">${s?.error ? 'Needs attention' : 'Connected'}</span> ${title}</p>${s?.error && h`<p class="note bad">${s.error} (${when(s.error_at)})</p>`}<p>${s?.ok_at ? `Last worked ${when(s.ok_at)}.` : 'Not used yet.'}</p>`; };
 const secret = (label, name, saved, hint = '') => field(label, name, { type: 'password', optional: saved, attrs: 'autocomplete="off" spellcheck="false"', hint: saved ? 'Saved. Leave empty to keep it.' : hint });
 const part = (k) => h`<input type="hidden" name="app" value="${k}">`;
-const shown = (k) => h`<form method="post" class="form">${part(k)}${select('Icon and link on the website', 'public', [[1, 'Shown'], [0, 'Hidden']], setting(`${k}_public`))}<div class="row"><button class="btn small" name="do" value="public">Save</button><button class="btn small plain" name="do" value="off">Disconnect</button></div></form>`;
+const shown = (k) => h`<form method="post" class="form">${part(k)}${select('Icon and link on the website', 'public', [[1, 'Shown'], [0, 'Hidden']], setting(`${k}_public`))}${select('Before AI answers', 'ask', [[0, 'Tell the customer, then answer'], [1, 'Ask the customer first']], setting(`${k}_ask`), k === 'telegram' ? "Telegram's rules for bots (4.3) ask for a person's clear, active agreement before you use what they send. Answering without it could get the bot removed." : '')}<div class="row"><button class="btn small" name="do" value="public">Save</button><button class="btn small plain" name="do" value="off">Disconnect</button></div></form>`;
 
 const telegramCards = () => {
   const on = telegram.ready(), key = secret('Bot key from BotFather', 'token', false, 'Stored encrypted. Never send it to anyone in a chat or an email.');
@@ -35,7 +35,7 @@ export function messaging(admin, show) {
   admin.post('/apps', need('settings'), limit('apps', 30, 60), async (req, res) => {
     const b = req.body, name = APPS[b.app], text = (k) => String(b[k] || '').trim();
     if (!name) return res.redirect('/admin/apps');
-    if (b.do === 'public') { setSetting(`${b.app}_public`, b.public === '1' ? '1' : '0'); audit(req.admin, `Changed ${name} link`, b.public === '1' ? 'Shown' : 'Hidden'); return res.redirect('/admin/apps?ok=1'); }
+    if (b.do === 'public') { setSetting(`${b.app}_public`, b.public === '1' ? '1' : '0'); audit(req.admin, `Changed ${name} options`, `${b.public === '1' ? 'Shown' : 'Hidden'}, ${b.ask === '1' ? 'asks' : 'tells the customer'} before AI answers`); setSetting(`${b.app}_ask`, b.ask === '1' ? '1' : '0'); return res.redirect('/admin/apps?ok=1'); }
     if (b.do === 'off') { (b.app === 'telegram' ? telegram : whatsapp).disconnect(); audit(req.admin, `Disconnected ${name}`); return res.redirect('/admin/apps?ok=1'); }
     try {
       const got = b.app === 'telegram' ? `@${await telegram.connect(text('token'))}` : await whatsapp.connect({ phone: text('phone'), account: text('account'), token: text('token'), secret: text('secret'), pin: text('pin') });

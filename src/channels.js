@@ -2,12 +2,17 @@
  * Where a live conversation takes place. A messaging app plugs in with plug(); its messages then join the same tickets, team app and AI.
  * outside: replies leave through another company's service. What people write there is stored encrypted.
  */
-import { all, one, run, now, lock } from './db.js';
+import { all, one, run, now, lock, setting } from './db.js';
 
 export const CHANNELS = { chat: { name: 'Website chat' }, telegram: { name: 'Telegram', outside: true }, whatsapp: { name: 'WhatsApp', outside: true } };
 export const LIVE = `(${Object.keys(CHANNELS).map((k) => `'${k}'`).join(',')})`;
 export const outside = (channel) => !!CHANNELS[channel]?.outside;
 export const channelName = (channel) => CHANNELS[channel]?.name || channel;
+
+/** Some apps ask the customer before AI may answer. The others say at the start that AI answers. It is set under Messaging apps. */
+export const asks = (channel) => outside(channel) && setting(`${channel}_ask`) === '1';
+/** ai_ok: 1 told or agreed, 0 chose a person when asked, 2 asked for a person where we do not ask first, empty not told yet. Returns why AI may not read this chat, or ''. */
+export const aiBarred = (t) => (!outside(t.channel) || t.ai_ok === 1 ? '' : t.ai_ok === 0 ? 'This customer was asked and chose a person instead of AI. They can type "AI" in the chat to change that.' : asks(t.channel) ? `This customer has not agreed to AI yet. ${channelName(t.channel)} is set to ask first, under Messaging apps.` : '');
 
 const plugs = {}, state = {};
 /**

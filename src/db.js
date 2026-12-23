@@ -141,6 +141,12 @@ CREATE TABLE IF NOT EXISTS health(key TEXT PRIMARY KEY, ok_at TEXT, error TEXT, 
   () => db.exec(`CREATE TABLE IF NOT EXISTS people_notes(id INTEGER PRIMARY KEY, customer_id INTEGER, mail TEXT, peer TEXT, ticket_id INTEGER, body TEXT NOT NULL, admin_id INTEGER, created TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS gone(only INTEGER PRIMARY KEY CHECK(only=1), ticket INTEGER NOT NULL); INSERT OR IGNORE INTO gone VALUES(1,0);
 CREATE TRIGGER IF NOT EXISTS ticket_gone AFTER DELETE ON tickets BEGIN UPDATE gone SET ticket=max(ticket,OLD.id); END;`),
+  // 23 December 2026: WhatsApp no longer asks before AI answers. Someone who was asked and chose a person keeps that. The rest only asked for a person.
+  () => {
+    run("UPDATE tickets SET ai_ok=2 WHERE channel='whatsapp' AND ai_ok=0 AND NOT EXISTS(SELECT 1 FROM messages m WHERE m.ticket_id=tickets.id AND instr(plain(m.body),'Who would you like to chat with?')>0)");
+    const b = one("SELECT value FROM blocks WHERE key='privacy_body'"), old = 'AI reads those chats only if you choose the AI assistant';
+    if (b?.value.includes(old)) run("UPDATE blocks SET value=? WHERE key='privacy_body'", b.value.replace(old, 'When AI answers there, the chat tells you so or asks you first, and you can ask for a person at any time'));
+  },
 ];
 db.exec('BEGIN IMMEDIATE');
 try {

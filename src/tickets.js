@@ -1,7 +1,7 @@
 import { all, one, run, now, setting, lock, db, audit, NEXT_TICKET } from './db.js';
 import { draftReply, jobOf } from './ai.js';
 import { is } from './live.js';
-import { outside, soon } from './channels.js';
+import { aiBarred, outside, soon } from './channels.js';
 import { sendTemplate, link } from './mail.js';
 import { tidyNotes } from './people.js';
 
@@ -66,7 +66,7 @@ export async function answer(id, draftOnly = false) {
   const t = one('SELECT * FROM tickets WHERE id=?', id);
   const job = jobOf(t);
   if (setting(`${setting(`job_${job}_provider`)}_on`) !== '1') return 'off';
-  if (outside(t.channel) && t.ai_ok !== 1) return 'refused';
+  if (aiBarred(t)) return 'refused';
   const talk = () => history(id).filter((m) => m.author !== 'event' && !m.intake), before = talk(), gone = () => !one('SELECT 1 FROM tickets WHERE id=?', id);
   if (!before.length) return 'stale';
   // Once a person has replied, AI only drafts, so it never talks over the team.

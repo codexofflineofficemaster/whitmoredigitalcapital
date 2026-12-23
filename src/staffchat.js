@@ -8,7 +8,8 @@ import { ofTicket, notesOn, addNote, dropNote, mayDrop } from './people.js';
 import { aiReady } from './chat.js';
 import { is, mark, clear } from './live.js';
 import { publicKey, subscribe, unsubscribe, alertTeam } from './push.js';
-import { LIVE, blocked, channelName, outside } from './channels.js';
+import { LIVE, aiBarred, blocked, channelName, outside } from './channels.js';
+import { tellAi } from './conversation.js';
 import { icon, mark as logo } from './art.js';
 import { asset } from './views.js';
 
@@ -33,7 +34,7 @@ export function staffChat(admin) {
 <div class="banner" id="install-bar" hidden><div><b>Install this app</b><p id="install-how">Keep it on your home screen and get alerts for new chats.</p></div><button class="go" id="install">Install</button><button class="ico" id="install-no" aria-label="Not now">${icon('x')}</button></div>
 ${!aiReady() && h`<p class="banner"><span>No AI is connected, so visitors only get page links and wait for you. ${req.admin.can('ai') ? h`<a href="/admin/ai">Connect one</a>` : 'Ask an admin to connect one.'}</span></p>`}
 <nav class="filters" aria-label="Show"><button data-f="open" aria-pressed="true">Open <i></i></button><button data-f="wants" aria-pressed="false">Needs you <i></i></button><button data-f="ai" aria-pressed="false">${aiReady() ? 'With AI' : 'Starting'} <i></i></button><button data-f="closed" aria-pressed="false">Closed</button></nav><div id="rows" role="list"></div></aside>
-<main class="talk" hidden><header><button class="ico back" id="back" aria-label="Back to the list">${icon('back')}</button><div class="who"><b id="t-name"></b><small id="t-info"></small></div><button class="go" id="take">Take over</button><button class="soft" id="release" hidden>Give back to AI</button><details class="more"><summary class="ico" aria-label="More">${icon('dots')}</summary><div><a id="t-ticket">Open the ticket</a><button data-do="about">Add a note about this person</button><button data-do="close">Close this chat</button><button data-do="delete" class="risk" hidden>Delete this chat</button></div></details></header>
+<main class="talk" hidden><header><button class="ico back" id="back" aria-label="Back to the list">${icon('back')}</button><div class="who"><b id="t-name"></b><small id="t-info"></small></div><button class="go" id="take">Take over</button><button class="soft" id="release" hidden>Give back to AI</button><details class="more"><summary class="ico" aria-label="More">${icon('dots')}</summary><div><a id="t-ticket">Open the ticket</a><button data-do="about">Add a note about this person</button><button data-do="release" hidden>Let AI answer</button><button data-do="close">Close this chat</button><button data-do="delete" class="risk" hidden>Delete this chat</button></div></details></header>
 <details id="about"><summary>${icon('me')}<b></b><span></span></summary><ul></ul><form><input maxlength="2000" aria-label="Note about this person" placeholder="Add a note. Only your team sees it."><button class="soft">Save</button></form></details>
 <div id="log" role="log" aria-live="polite" tabindex="0"></div><div id="draft" hidden><b>AI suggests</b><p></p><button class="soft">Use this</button></div>
 <form id="send"><p id="hint"></p><div><textarea id="text" rows="1" aria-label="Message" placeholder="Write a message" maxlength="8000"></textarea><button class="go round" aria-label="Send">${icon('send')}</button></div><div class="tools"><label><input type="checkbox" id="note"> Note in this chat, for the team only</label><select id="saved" aria-label="Saved replies"><option value="">Saved replies</option>${all('SELECT * FROM replies ORDER BY title').map((r) => h`<option value="${r.body}">${r.title}</option>`)}</select></div></form></main>
@@ -67,9 +68,9 @@ ${!aiReady() && h`<p class="banner"><span>No AI is connected, so visitors only g
     if (b.do === 'take') take();
     else if (b.do === 'release') {
       if (!aiReady()) return fail('No AI is connected, so there is nothing to give this chat to.');
-      if (outside(t.channel) && t.ai_ok !== 1) return fail('This customer has not agreed to AI reading this chat, so a person must answer.');
-      run("UPDATE tickets SET handler='ai',wants=0,assigned=NULL WHERE id=?", t.id); addMessage(t.id, 'event', 'The Whitmore AI assistant is answering again.'); audit(me, 'Gave chat back to AI', ref(t.id));
-      if (history(t.id).filter((m) => m.author !== 'event').at(-1)?.author === 'customer') answer(t.id).catch(() => {});
+      if (aiBarred(t)) return fail(aiBarred(t));
+      run("UPDATE tickets SET handler='ai',wants=0,assigned=NULL WHERE id=?", t.id); addMessage(t.id, 'event', 'The Whitmore AI assistant is answering again.'); tellAi(t.id); audit(me, 'Gave chat back to AI', ref(t.id));
+      if (history(t.id).filter((m) => !m.intake && ['customer', 'agent', 'ai'].includes(m.author)).at(-1)?.author === 'customer') answer(t.id).catch(() => {});
     } else if (b.do === 'close') { addMessage(t.id, 'event', 'This chat has been closed. You can start a new one at any time.'); run("UPDATE tickets SET status='closed',wants=0 WHERE id=?", t.id); audit(me, 'Closed chat', ref(t.id)); } else if (b.do === 'delete') {
       if (!mayDelete(t, me)) return res.status(403).json({ error: t.category === 'complaint' ? 'Only a super admin can delete a complaint.' : 'Your role does not include deleting chats. Ask a super admin.' });
       deleteTickets([t], me); return res.json({ gone: true });
