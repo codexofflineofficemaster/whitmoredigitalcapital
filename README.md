@@ -42,6 +42,7 @@ Use one server that keeps a permanent disk, with HTTPS in front. Set `NODE_ENV=p
 
 | Path | What it holds |
 | --- | --- |
+| `src/channels.js`, `src/conversation.js`, `src/telegram.js`, `src/whatsapp.js` | Messaging apps. A new app needs one file like `telegram.js`, plugged into `channels.js`. Text from these apps is stored encrypted |
 | `src/public.js`, `src/account.js`, `src/admin.js` | Pages for visitors, customers and admins |
 | `src/ai.js`, `src/tickets.js`, `src/mail.js` | AI providers, ticket flow, email in and out |
 | `src/rates.js` | Competitor rate tracking |

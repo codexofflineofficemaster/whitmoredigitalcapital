@@ -16,6 +16,8 @@ import { icon } from './art.js';
 import { is } from './live.js';
 import { adminMore, download } from './admin-more.js';
 import { staffChat } from './staffchat.js';
+import { messaging } from './messaging.js';
+import { CHANNELS, LIVE, blocked, channelName } from './channels.js';
 import { personalData, closeAccount } from './privacy.js';
 import { history, sendReply, addMessage, answer, ref } from './tickets.js';
 import { checkRates } from './rates.js';
@@ -27,12 +29,12 @@ export const admin = Router();
 const bare = (_req, title, body, msg) => gate(title, body, msg);
 // Heading, then: address, name, permission, icon.
 const MENU = [['', [['/admin', 'Overview', null, 'home']]],
-  ['Support', [['/admin/chat', 'Live chat', 'tickets', 'chat'], ['/admin/tickets', 'Tickets', 'tickets', 'ticket'], ['/admin/replies', 'Saved replies', 'tickets', 'reply'], ['/admin/customers', 'Customers', 'customers', 'people']]],
+  ['Support', [['/admin/chat', 'Live chat', 'tickets', 'chat'], ['/admin/tickets', 'Tickets', 'tickets', 'ticket'], ['/admin/replies', 'Saved replies', 'tickets', 'reply'], ['/admin/apps', 'Messaging apps', 'settings', 'send'], ['/admin/customers', 'Customers', 'customers', 'people']]],
   ['Products', [['/admin/plans', 'Plans and loans', 'plans', 'plans'], ['/admin/rates', 'Competitors', 'plans', 'scale']]],
   ['Website', [['/admin/pages', 'Pages', 'content', 'page'], ['/admin/articles', 'Articles', 'content', 'book'], ['/admin/market', 'Prices and news', 'content', 'chart']]],
   ['Marketing', [['/admin/newsletters', 'Newsletters', 'contacts', 'news'], ['/admin/contacts', 'Contacts', 'contacts', 'contacts'], ['/admin/email', 'Email', 'email', 'mail']]],
   ['System', [['/admin/ai', 'AI', 'ai', 'spark'], ['/admin/settings', 'Settings', 'settings', 'gear'], ['/admin/team', 'Team', 'super', 'shield'], ['/admin/health', 'System health', 'settings', 'pulse'], ['/admin/activity', 'Activity', 'audit', 'list'], ['/admin/me', 'My account', null, 'me']]]];
-const COUNT = { '/admin/chat': "SELECT count(*) n FROM tickets WHERE channel='chat' AND status<>'closed' AND wants=1", '/admin/tickets': "SELECT count(*) n FROM tickets WHERE status='open' AND channel<>'chat'" };
+const COUNT = { '/admin/chat': `SELECT count(*) n FROM tickets WHERE channel IN ${LIVE} AND status<>'closed' AND wants=1`, '/admin/tickets': `SELECT count(*) n FROM tickets WHERE status='open' AND channel NOT IN ${LIVE}` };
 const show = (req, title, body, msg, actions) => panel(req, {
   title, body, kind: 'admin', logout: '/admin/logout', msg: msg || (req.query.ok ? note('good', 'Saved.') : ''), exact: ['/admin'],
   groups: MENU.map(([t, l]) => [t, l.filter(([, , p]) => !p || req.admin.can(p)).map(([u, n, , i]) => [u, n, i, COUNT[u] ? one(COUNT[u]).n : 0])]),
@@ -86,22 +88,23 @@ admin.post('/setup', limit('asetup', 10, 60), async (req, res) => {
 // The chat app opens at its own address, so a login there leads back to it.
 admin.use((req, res, next) => { if (!req.admin && req.path === '/chat') setCookie(res, 'to', 'chat', 15 * 60e3); next(); }, needAdmin);
 staffChat(admin);
+messaging(admin, (...a) => show(...a));
 adminMore(admin, { show, table, stopped });
 admin.post('/logout', (req, res) => { endSession(req, res, 'admin'); res.redirect('/admin/login'); });
 
 // ---- Overview
 const daily = (table, where = '1=1') => { const got = new Map(all(`SELECT substr(created,1,10) d,count(*) n FROM ${table} WHERE created>? AND ${where} GROUP BY d`, new Date(Date.now() - 30 * 864e5).toISOString()).map((x) => [x.d, x.n])); return Array.from({ length: 30 }, (_, i) => { const d = new Date(Date.now() - (29 - i) * 864e5).toISOString().slice(0, 10); return { day: date(d).replace(/ \d{4}$/, ''), n: got.get(d) || 0 }; }); };
-const liveChats = () => { const l = all("SELECT * FROM tickets WHERE channel='chat' AND status<>'closed' ORDER BY wants DESC,updated DESC LIMIT 100"), wants = l.filter((t) => t.wants).length; return h`<div class="big"><div><b>${l.filter((t) => is('visitor', t.id)).length}</b><small>online now</small></div><div><b>${l.filter((t) => t.handler === 'ai' && !t.wants).length}</b><small>${aiReady() ? 'with AI' : 'starting'}</small></div><div><b>${wants}</b><small>need a person</small></div></div>${l.length > 0 && h`<ul class="live">${l.slice(0, 5).map((t) => h`<li class="${t.wants ? 'wants' : ''}"><a href="/admin/chat#${t.id}"><span><b>${t.name}</b><small>${ref(t.id)}, ${t.subject}</small></span><em>${t.wants ? 'Needs a person' : t.handler === 'person' ? 'With your team' : aiReady() ? 'With the AI' : 'Starting'}</em></a></li>`)}</ul>`}`; };
+const liveChats = () => { const l = all(`SELECT * FROM tickets WHERE channel IN ${LIVE} AND status<>'closed' ORDER BY wants DESC,updated DESC LIMIT 100`), wants = l.filter((t) => t.wants).length; return h`<div class="big"><div><b>${l.filter((t) => is('visitor', t.id)).length}</b><small>online now</small></div><div><b>${l.filter((t) => t.handler === 'ai' && !t.wants).length}</b><small>${aiReady() ? 'with AI' : 'starting'}</small></div><div><b>${wants}</b><small>need a person</small></div></div>${l.length > 0 && h`<ul class="live">${l.slice(0, 5).map((t) => h`<li class="${t.wants ? 'wants' : ''}"><a href="/admin/chat#${t.id}"><span><b>${t.name}</b><small>${ref(t.id)}, ${t.subject}</small></span><em>${t.wants ? 'Needs a person' : t.handler === 'person' ? 'With your team' : aiReady() ? 'With the AI' : 'Starting'}</em></a></li>`)}</ul>`}`; };
 admin.get('/', (req, res) => {
   if (req.query.live) return res.send(req.admin.can('tickets') ? liveChats().toString() : '');
   const n = (s) => one(s).n, month = new Date(Date.now() - 30 * 864e5).toISOString(), can = req.admin.can;
   const todo = [[!setting('smtp_host'), 'Email server is not set up, so emails wait in the outbox.', '/admin/settings', 'settings'], [!['anthropic', 'openai', 'deepseek'].some((p) => setting(`${p}_on`) === '1'), 'No AI provider is switched on, so the live chat cannot answer by itself.', '/admin/ai', 'ai'], [!setting('legal_name'), 'The registered legal name is missing from the legal pages.', '/admin/settings', 'settings'], [!setting('postal_address'), 'Newsletters need a postal address in the email. It is never shown on the website.', '/admin/settings', 'settings'], [n("SELECT count(*) n FROM outbox WHERE status='failed'") > 0, 'Some emails could not be sent.', '/admin/email', 'email']].filter(([on, , , p]) => on && can(p));
-  for (const [k, t] of [['mail', 'Email could not be sent'], ['inbox', 'The inbox could not be read'], ['ai', 'The AI did not answer'], ['push', 'A phone alert could not be sent']]) if (can('settings') && one('SELECT error FROM health WHERE key=?', k)?.error) todo.push([true, `${t} at the last try.`, '/admin/health']);
-  const waiting = all("SELECT * FROM tickets WHERE status='open' AND (channel<>'chat' OR wants=1) ORDER BY updated LIMIT 8");
+  for (const [k, t] of [['mail', 'Email could not be sent'], ['inbox', 'The inbox could not be read'], ['ai', 'The AI did not answer'], ['push', 'A phone alert could not be sent'], ['telegram', 'Telegram has a problem'], ['whatsapp', 'WhatsApp has a problem']]) if (can('settings') && one('SELECT error FROM health WHERE key=?', k)?.error) todo.push([true, `${t} at the last try.`, ['telegram', 'whatsapp'].includes(k) ? '/admin/apps' : '/admin/health']);
+  const waiting = all(`SELECT * FROM tickets WHERE status='open' AND (channel NOT IN ${LIVE} OR wants=1) ORDER BY updated LIMIT 8`);
   const tile = (i, v, t, u, p, warm) => (can(p) || !p) && h`<a class="tile ${warm ? 'warm' : ''}" href="${u}"><span>${icon(i)}</span><div><b>${v}</b><small>${t}</small></div></a>`;
-  res.send(show(req, `Hello, ${req.admin.name.split(' ')[0]}`, h`<div class="tiles">${tile('ticket', n("SELECT count(*) n FROM tickets WHERE status='open' AND (channel<>'chat' OR wants=1)"), 'waiting for a reply', '/admin/tickets', 'tickets', true)}${tile('spark', n("SELECT count(DISTINCT ticket_id) n FROM messages WHERE author='draft'"), 'AI drafts to review', '/admin/tickets', 'tickets')}${tile('people', n('SELECT count(*) n FROM customers'), 'customers', '/admin/customers', 'customers')}${tile('news', n('SELECT count(*) n FROM contacts WHERE confirmed IS NOT NULL AND unsubscribed=0'), 'newsletter readers', '/admin/newsletters', 'contacts')}</div>
+  res.send(show(req, `Hello, ${req.admin.name.split(' ')[0]}`, h`<div class="tiles">${tile('ticket', n(`SELECT count(*) n FROM tickets WHERE status='open' AND (channel NOT IN ${LIVE} OR wants=1)`), 'waiting for a reply', '/admin/tickets', 'tickets', true)}${tile('spark', n("SELECT count(DISTINCT ticket_id) n FROM messages WHERE author='draft'"), 'AI drafts to review', '/admin/tickets', 'tickets')}${tile('people', n('SELECT count(*) n FROM customers'), 'customers', '/admin/customers', 'customers')}${tile('news', n('SELECT count(*) n FROM contacts WHERE confirmed IS NOT NULL AND unsubscribed=0'), 'newsletter readers', '/admin/newsletters', 'contacts')}</div>
 <div class="grid2"><div>${card('Last 30 days', h`<div class="trio">${bars(daily('customers'), 'New customers')}${bars(daily('tickets'), 'New tickets and chats')}</div>`, { more: h`<small>${one('SELECT count(*) n FROM outbox WHERE sent>?', month).n} emails sent</small>` })}
-${can('tickets') && card('Waiting longest', table(['Ticket', 'From', 'Last message'], waiting.map((t) => [h`<a href="${t.channel === 'chat' ? `/admin/chat#${t.id}` : `/admin/tickets/${t.id}`}">${t.subject}</a>`, t.name, when(t.updated)]), 'Nothing is waiting. New questions will appear here.'), { more: h`<a href="/admin/tickets">All tickets</a>` })}</div>
+${can('tickets') && card('Waiting longest', table(['Ticket', 'From', 'Last message'], waiting.map((t) => [h`<a href="${t.channel in CHANNELS ? `/admin/chat#${t.id}` : `/admin/tickets/${t.id}`}">${t.subject}</a>`, t.name, when(t.updated)]), 'Nothing is waiting. New questions will appear here.'), { more: h`<a href="/admin/tickets">All tickets</a>` })}</div>
 <div>${can('tickets') && card('Live chat', h`<div id="live-chats">${liveChats()}</div>`, { cls: 'dark', more: h`<a href="/admin/chat">Open the chat app</a>` })}
 ${todo.length > 0 && card('To finish setting up', h`<ul class="todo">${todo.map(([, t, u]) => h`<li><a href="${u}">${t}</a></li>`)}</ul>`)}
 ${card('Next phase', h`<p>Deposits, investing, loan applications, payouts and lead emails are not part of this version. Work on them starts after the licences are checked in the public registers.</p>`)}</div></div>`));
@@ -113,17 +116,17 @@ const ST = { open: 'Waiting for us', waiting: 'Answered', closed: 'Closed' };
 admin.get('/tickets', need('tickets'), (req, res) => {
   const s = ST[req.query.status] ? req.query.status : 'open';
   const q = String(req.query.q || '').trim();
-  const list = q ? all("SELECT * FROM tickets WHERE subject LIKE ? OR email LIKE ? OR name LIKE ? OR ('WDC-'||id)=? ORDER BY updated DESC LIMIT 200", `%${q}%`, `%${q}%`, `%${q}%`, q.toUpperCase()) : all('SELECT * FROM tickets WHERE status=? ORDER BY updated DESC LIMIT 200', s);
+  const list = q ? all("SELECT * FROM tickets WHERE plain(subject) LIKE ? OR plain(email) LIKE ? OR plain(name) LIKE ? OR ('WDC-'||id)=? ORDER BY updated DESC LIMIT 200", `%${q}%`, `%${q}%`, `%${q}%`, q.toUpperCase()) : all('SELECT * FROM tickets WHERE status=? ORDER BY updated DESC LIMIT 200', s);
   const drafts = new Set(all("SELECT ticket_id FROM messages WHERE author='draft'").map((x) => x.ticket_id));
   res.send(show(req, 'Tickets', h`<div class="bar"><nav class="seg" aria-label="Status">${Object.entries(ST).map(([k, t]) => h`<a href="?status=${k}" ${raw(!q && s === k ? 'aria-current="page"' : '')}>${t}</a>`)}</nav><form class="find"><input name="q" aria-label="Search tickets" placeholder="Name, email, subject or reference" value="${q}"><button class="btn small">Search</button></form></div>
-${table(['Reference', 'Subject', 'From', 'Type', 'Came by', 'Updated'], list.map((t) => [ref(t.id), h`<a href="/admin/tickets/${t.id}">${t.subject}</a>${drafts.has(t.id) && h` <span class="tag">AI draft</span>`}`, h`${t.name}<br><small>${t.email}</small>`, CAT[t.category], t.channel, when(t.updated)]), q ? 'No tickets match that search.' : 'No tickets here.')}`, '', h`<a class="btn plain" href="/admin/write">Write to someone</a><a class="btn" href="/admin/chat">${icon('chat')}Live chat</a>`));
+${table(['Reference', 'Subject', 'From', 'Type', 'Came by', 'Updated'], list.map((t) => [ref(t.id), h`<a href="/admin/tickets/${t.id}">${t.subject}</a>${drafts.has(t.id) && h` <span class="tag">AI draft</span>`}`, h`${t.name}<br><small>${t.email}</small>`, CAT[t.category], channelName(t.channel), when(t.updated)]), q ? 'No tickets match that search.' : 'No tickets here.')}`, '', h`<a class="btn plain" href="/admin/write">Write to someone</a><a class="btn" href="/admin/chat">${icon('chat')}Live chat</a>`));
 });
 const ticketPage = (req, t, msg, text) => {
   const list = history(t.id, true);
   const draft = list.find((m) => m.author === 'draft'), saved = all('SELECT * FROM replies ORDER BY title'), pick = saved.find((r) => r.id === Number(req.query.reply));
   if (pick && text === undefined) text = pick.body.replaceAll('{{name}}', t.name.split(' ')[0]);
   const c = t.customer_id && one('SELECT * FROM customers WHERE id=?', t.customer_id);
-  return show(req, t.subject, h`<p>${ref(t.id)}, from ${t.name}${t.email && ` (${t.email})`}, by ${t.channel}. ${c && h`<a href="/admin/customers/${c.id}">Open customer</a>`} ${t.channel === 'chat' && t.status !== 'closed' && h`<a href="/admin/chat#${t.id}">Open in live chat</a>`}</p>
+  return show(req, t.subject, h`<p>${ref(t.id)}, from ${t.name}${t.email && ` (${t.email})`}, by ${channelName(t.channel)}. ${c && h`<a href="/admin/customers/${c.id}">Open customer</a>`} ${t.channel in CHANNELS && t.status !== 'closed' && h`<a href="/admin/chat#${t.id}">Open in live chat</a>`}</p>
 <form method="post" action="/admin/tickets/${t.id}/set" class="bar">${select('Type', 'category', Object.entries(CAT), t.category)}${select('Status', 'status', Object.entries(ST), t.status)}${select('Handled by', 'assigned', [['', 'Nobody yet'], ...all('SELECT id,name FROM admins WHERE disabled=0').map((a) => [a.id, a.name])], t.assigned ?? '')}<button class="btn small">Update</button></form>
 ${thread(list.filter((m) => m.author !== 'draft'))}
 ${saved.length > 0 && h`<form class="bar">${select('Saved reply', 'reply', saved.map((r) => [r.id, r.title]))}<button class="btn small plain">Use it</button></form>`}<form method="post" class="form reply">${draft && text === undefined && h`<p class="note">AI wrote this draft. Check and edit it before sending.</p>`}${area('Reply', 'message', text ?? draft?.body ?? '', { rows: 9 })}<div class="row"><button class="btn" name="do" value="send">Send reply</button><button class="btn plain" name="do" value="note">Save as internal note</button><button class="btn plain" name="do" value="draft" formnovalidate>Ask AI for a draft</button></div></form>`, msg);
@@ -135,12 +138,13 @@ admin.post('/tickets/:id', need('tickets'), getTicket, async (req, res) => {
   if (req.body.do === 'draft') {
     // Drafting by hand never sends, whatever mode is set.
     const r = await answer(t.id, true);
-    return res.send(ticketPage(req, t, r === 'off' ? note('bad', 'The AI provider for this kind of ticket is switched off. Turn it on under AI.') : r === 'error' ? note('bad', 'AI could not write a draft. The reason is in the notes.') : ''));
+    return res.send(ticketPage(req, t, r === 'off' ? note('bad', 'The AI provider for this kind of ticket is switched off. Turn it on under AI.') : r === 'error' ? note('bad', 'AI could not write a draft. The reason is in the notes.') : r === 'refused' ? note('bad', 'This customer has not agreed to AI reading this chat.') : ''));
   }
   if (!text) return res.send(ticketPage(req, t, note('bad', 'Write a message first.')));
   if (req.body.do === 'note') addMessage(t.id, 'note', text, req.admin.id);
   else {
     if (t.channel === 'chat' && t.status === 'closed' && !t.email) return res.status(400).send(ticketPage(req, t, note('bad', 'This visitor left no email address and the chat is closed, so a reply cannot reach them.'), text));
+    if (blocked(t)) return res.status(400).send(ticketPage(req, t, note('bad', blocked(t)), text));
     const bad = checkClaims(text);
     if (bad.length) return res.status(400).send(ticketPage(req, t, stopped(bad), text));
     sendReply(t, 'agent', text, req.admin.id, `${req.admin.name}\nWhitmore Digital Capital`);

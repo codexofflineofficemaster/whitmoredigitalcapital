@@ -3,7 +3,7 @@
  * The assistant asks for a name and an email in the conversation, then answers. A person can take over at any time.
  */
 import { Router } from 'express';
-import { all, one, run, now, setting } from './db.js';
+import { all, one, run, now, setting, lock } from './db.js';
 import { md } from './html.js';
 import { token, sha } from './security.js';
 import { setCookie, readCookie, limit } from './auth.js';
@@ -11,6 +11,7 @@ import { addMessage, answer, history, ref, tellTeam, working } from './tickets.j
 import { is, mark, clear } from './live.js';
 import { alertTeam } from './push.js';
 import { search } from './pages.js';
+import { LIVE, channelName, outside } from './channels.js';
 
 export const chat = Router();
 const get = (id) => one('SELECT * FROM tickets WHERE id=?', id);
@@ -28,8 +29,8 @@ export function wantPerson(id, words) {
   const t = get(id);
   if (t.wants || t.handler === 'person') return;
   run('UPDATE tickets SET wants=1 WHERE id=?', id);
-  say(id, 'event', words || `A person will join here as soon as they can.${t.email ? ' If you leave, we will reply by email.' : ''}`);
-  alertTeam({ title: `${ref(id)} needs a person`, body: 'A visitor is waiting in the website chat.', url: `/admin/chat#${id}`, tag: `chat-${id}` });
+  say(id, 'event', words || `A person will join here as soon as they can.${outside(t.channel) ? '' : t.email ? ' If you leave, we will reply by email.' : ''}`);
+  alertTeam({ title: `${ref(id)} needs a person`, body: `Someone is waiting. ${channelName(t.channel)}.`, url: `/admin/chat#${id}`, tag: `chat-${id}` });
 }
 /** When no AI is connected, point to the closest pages on this website and call a person. */
 function helpWithoutAi(id) {
@@ -37,33 +38,45 @@ function helpWithoutAi(id) {
   if (found.length && !get(id).wants) say(id, 'bot', `These pages may help:\n\n${found.map((r) => `- [${r.title.replace(/[[\]]/g, '')}](${r.path})`).join('\n')}`);
   wantPerson(id);
 }
-async function respond(id) {
+export async function respond(id) {
   const t = get(id);
   if (t.stage || t.handler === 'person' || t.status === 'closed') return;
   if (!aiReady()) return helpWithoutAi(id);
   const r = await answer(id);
+  if (r === 'refused') wantPerson(id);
   if (r === 'draft' && get(id).handler !== 'person') wantPerson(id);
-  if (r === 'error') wantPerson(id, `I cannot answer just now, so I have asked a person to help.${t.email ? ' If you leave, we will reply by email.' : ''}`);
+  if (r === 'error') wantPerson(id, `I cannot answer just now, so I have asked a person to help.${t.email && !outside(t.channel) ? ' If you leave, we will reply by email.' : ''}`);
 }
 /** One step of the opening questions. Returns true while there is still something to ask. */
 function intake(t, text) {
   const email = findEmail(text), rest = cleanName(text.replace(email || '\0', '').replace(/[,;]+\s*$/, '').replace(/\b(and )?(my )?e-?mail( address)?( is)?:?\s*$/i, '').trim());
-  if (email && !t.email) run('UPDATE tickets SET email=? WHERE id=?', email, t.id);
+  if (email && !t.email) run('UPDATE tickets SET email=? WHERE id=?', outside(t.channel) ? lock(email) : email, t.id);
   if (t.stage === 'name') {
     if (rest && looksLikeName(rest)) run('UPDATE tickets SET name=? WHERE id=?', rest.slice(0, 80), t.id);
     else if (!email && t.asked < 1) { run('UPDATE tickets SET asked=asked+1 WHERE id=?', t.id); say(t.id, 'bot', 'I will answer that in a moment. What name should I use for you?', 1); return true; }
-  } else if (!email && t.asked < 1) { run('UPDATE tickets SET asked=asked+1 WHERE id=?', t.id); say(t.id, 'bot', 'That does not look like an email address. Please check it, or type "skip" to go on without one.', 1); return !/^(no|skip|no thanks)\b/i.test(text) || finish(t.id); }
+  } else if (!email && t.asked < 1 && !/^(no|skip|no thanks)\b/i.test(text)) { run('UPDATE tickets SET asked=asked+1 WHERE id=?', t.id); say(t.id, 'bot', 'That does not look like an email address. Please check it, or type "skip" to go on without one.', 1); return true; }
   const n = get(t.id);
   if (!n.email && t.stage === 'name') { run("UPDATE tickets SET stage='email',asked=0 WHERE id=?", t.id); say(t.id, 'bot', `${n.name === 'Visitor' ? 'No problem.' : `Nice to meet you, ${first(n)}.`} ${NAME.email}`, 1); return true; }
   return finish(t.id);
 }
-function finish(id) {
+export function finish(id) {
   run('UPDATE tickets SET stage=NULL WHERE id=?', id);
   const t = get(id);
   say(id, 'bot', `Thank you${t.name === 'Visitor' ? '' : `, ${first(t)}`}. Your ticket number is **${ref(id)}**.`, 1);
-  tellTeam(id, t.category, 'chat');
-  if (aiReady()) alertTeam({ title: `New chat ${ref(id)}`, body: 'The assistant is answering. Open it to watch or take over.', url: `/admin/chat#${id}`, tag: `chat-${id}` });
+  tellTeam(id, t.category, t.channel);
+  if (aiReady()) alertTeam({ title: `New chat ${ref(id)}`, body: `${channelName(t.channel)}. Open it to watch or take over.`, url: `/admin/chat#${id}`, tag: `chat-${id}` });
   return false;
+}
+
+/** Names and addresses given to the opening questions are kept out of what the AI reads. */
+export const isIntake = (t, text) => !!t.stage && (!!findEmail(text) || (!text.includes('?') && text.split(/\s+/).length <= 6));
+/** What a new customer message sets off, apart from the AI's answer. */
+export function heard(t, text) {
+  const url = `/admin/chat#${t.id}`, tag = `chat-${t.id}`;
+  if (t.stage) intake(t, text);
+  else if (t.handler === 'person' && !is('staff', t.id)) alertTeam({ title: `New message in ${ref(t.id)}`, body: 'The customer has replied.', url, tag }, t.assigned);
+  else if (/\b(human|real person|speak to (a |some)|talk to (a |some)|a person|an agent)\b/i.test(text) && !t.wants) wantPerson(t.id);
+  else if (t.wants && outside(t.channel)) alertTeam({ title: `New message in ${ref(t.id)}`, body: 'The customer is still waiting for a person.', url, tag });
 }
 
 /** The visitor's cookie is the only way back into their conversation. */
@@ -100,16 +113,13 @@ chat.post('/chat', limit('chat', 60, 10), (req, res, next) => (mine(req) && mine
     t = get(id);
   } else {
     clear('visitorTyping', t.id);
-    // Names and addresses given to the opening questions are kept out of what the AI reads.
-    say(t.id, 'customer', text, t.stage && (findEmail(text) || (!text.includes('?') && text.split(/\s+/).length <= 6)) ? 1 : 0);
-    if (t.stage) intake(t, text);
-    else if (t.handler === 'person' && !is('staff', t.id)) alertTeam({ title: `New message in ${ref(t.id)}`, body: 'The visitor has replied.', url: `/admin/chat#${t.id}`, tag: `chat-${t.id}` }, t.assigned);
-    else if (/\b(human|real person|speak to (a |some)|talk to (a |some)|a person|an agent)\b/i.test(text)) wantPerson(t.id);
+    say(t.id, 'customer', text, isIntake(t, text) ? 1 : 0);
+    heard(t, text);
   }
   respond(t.id).catch((e) => console.error('Chat:', e.message));
   res.json(view(get(t.id)));
 });
 /** Chats that went quiet two days ago are closed. A new message by email opens the ticket again. */
 export function closeQuiet() {
-  for (const t of all("SELECT id FROM tickets WHERE channel='chat' AND status<>'closed' AND wants=0 AND handler='ai' AND updated<?", new Date(Date.now() - 2 * 864e5).toISOString())) run("UPDATE tickets SET status='closed' WHERE id=?", t.id);
+  for (const t of all(`SELECT id FROM tickets WHERE channel IN ${LIVE} AND status<>'closed' AND wants=0 AND handler='ai' AND updated<?`, new Date(Date.now() - 2 * 864e5).toISOString())) run("UPDATE tickets SET status='closed' WHERE id=?", t.id);
 }

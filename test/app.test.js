@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
+import crypto from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'wdc-'));
 const { app } = await import('../src/app.js');
 const { one, all, run, setSetting, setting, now } = await import('../src/db.js');
@@ -193,6 +195,79 @@ test('phone alerts go only to real push services, to people who answer chats, an
   await P.alertTeam({ title: 't' }, null, async () => { throw Object.assign(new Error('gone'), { statusCode: 410 }); }); assert.equal(P.devices(a), 0, 'a removed app is forgotten');
   assert.ok(!one("SELECT value FROM settings WHERE key='push_private'").value.includes(setting('push_private')));
 });
+/** Stands in for Telegram, Meta and DeepSeek. fail(url, body) may return an error answer. */
+function outsideWorld() {
+  const real = globalThis.fetch, w = { sent: [], ai: [], calls: [], fail: () => null, reply: { reply: 'Read [fees](/fees).', simple: true, needs_human: false }, done: () => { globalThis.fetch = real; } };
+  const json = (d, status = 200) => new Response(JSON.stringify(d), { status });
+  globalThis.fetch = async (u, o) => {
+    const url = String(u), body = o?.body && !url.startsWith(base) ? JSON.parse(o.body) : null;
+    if (url.includes('api.deepseek.com')) { w.ai.push(o.body); return json({ choices: [{ message: { content: JSON.stringify(w.reply) } }] }); }
+    const tg = url.includes('api.telegram.org'), wa = url.includes('graph.facebook.com'); if (!tg && !wa) return real(u, o);
+    const bad = w.fail(url, body); if (bad) return json(...bad); w.calls.push([url, body]);
+    if (tg) { if (/getUpdates/.test(url)) return new Promise((_r, no) => { o.signal.addEventListener('abort', () => no(new Error('stopped'))); }); if (/sendMessage/.test(url)) w.sent.push({ to: body.chat_id, text: body.text, buttons: body.reply_markup?.inline_keyboard.flat().map((b) => b.callback_data) }); return json({ ok: true, result: /getMe/.test(url) ? { id: 12345678, username: 'WhitmoreTestBot' } : /getWebhookInfo/.test(url) ? { url: '' } : {} }); }
+    if (/\/messages$/.test(url) && body.type) { w.sent.push({ to: body.to || body.recipient, text: body.text?.body || body.interactive.body.text, buttons: body.interactive?.action.buttons.map((b) => b.reply.id) }); return json({ messages: [{ id: `wamid.out${w.sent.length}` }] }); }
+    return json({ success: true, display_phone_number: '+1 555 010 0000', verified_name: 'Whitmore' });
+  };
+  return w;
+}
+const lastOf = (channel) => one('SELECT * FROM tickets WHERE channel=? ORDER BY id DESC', channel);
+const rawText = () => { const d = new DatabaseSync(path.join(process.env.DATA_DIR, 'whitmore.db'), { readOnly: true }); const s = JSON.stringify([d.prepare("SELECT t.subject,t.name,t.email,t.peer_box,m.body FROM tickets t LEFT JOIN messages m ON m.ticket_id=t.id WHERE t.channel IN ('telegram','whatsapp')").all(), d.prepare('SELECT * FROM settings').all()]); d.close(); return s; };
+const aiOn = (on) => { for (const [k, x] of [['deepseek_on', on ? '1' : '0'], ['deepseek_key', 'k'], ['job_chat_provider', 'deepseek'], ['job_chat_mode', 'auto']]) setSetting(k, x); };
+let boss;
+test('telegram: connects, asks before AI reads, becomes a ticket, and a person can take over', async () => {
+  const w = outsideWorld(), TG = await import('../src/telegram.js'), key = `12345678:${'A'.repeat(35)}`; let n = 0;
+  const from = { id: 77, is_bot: false, first_name: 'Ivo', last_name: 'Novak' }, chat = { id: 77, type: 'private' };
+  const write = (x) => TG.handle({ update_id: ++n, message: { message_id: n, from, chat, ...(typeof x === 'string' ? { text: x } : x) } }), press = (data) => TG.handle({ update_id: ++n, callback_query: { id: 'q', from, data, message: { chat, from: { is_bot: true } } } });
+  const until = (re) => soon(() => w.sent.some((m) => re.test(m.text))), has = (t) => one("SELECT count(*) n FROM messages WHERE ticket_id=?", t.id).n;
+  aiOn(true); boss = await newAdmin('apps@example.com', 'super');
+  try {
+    assert.equal((await boss('/admin/apps', { app: 'telegram', do: 'connect', token: 'nonsense' })).status, 400);
+    assert.match((await boss('/admin/apps', { app: 'telegram', do: 'connect', token: key })).text, /@WhitmoreTestBot/);
+    assert.match((await client()('/contact')).text, /t\.me\/WhitmoreTestBot/);
+    write('What are the <b>fees</b>?'); await until(/Who would you like/); const t = lastOf('telegram');
+    assert.deepEqual([t.name, t.stage, t.ai_ok], ['Ivo Novak', 'choice', null]); assert.deepEqual(w.sent.at(-1).buttons, ['ai', 'person']); assert.match(w.sent[0].text, /not open for investments/); assert.equal(w.ai.length, 0, 'AI reads nothing before the person agrees');
+    write('hello?'); await until(/press one of the buttons/); press('ai'); await until(/email address/); write('ivo@example.com'); await until(/AI assistant<\/b>\nRead <a href="http[^"]+\/fees">fees<\/a>/);
+    assert.ok(w.sent.some((m) => m.text.includes(`<b>WDC-${t.id}</b>`))); assert.ok(w.ai[0].includes('fees') && !w.ai[0].includes('ivo@example.com'));
+    const raw = rawText(); for (const x of ['Ivo', 'ivo@example.com', 'hello?', key]) assert.ok(!raw.includes(x), `${x} is stored encrypted`);
+    assert.match((await boss('/admin/tickets?q=ivo%20nov')).text, new RegExp(`WDC-${t.id}`), 'search still finds it');
+    const row = JSON.parse((await boss('/admin/chat/list')).text).open.find((x) => x.id === t.id); assert.deepEqual([row.app, row.state, row.name], ['Telegram', 'ai', 'Ivo Novak']);
+    await boss(`/admin/chat/${t.id}`, { do: 'send', text: 'Hello <Ivo> & welcome' }); await until(/<b>Admin, Whitmore team<\/b>\nHello &lt;Ivo&gt; &amp; welcome/);
+    const calls = w.ai.length; write('thanks'); await new Promise((r) => setTimeout(r, 60)); assert.equal(w.ai.length, calls, 'the AI stays out');
+    await boss(`/admin/chat/${t.id}`, { do: 'release' }); await soon(() => w.ai.length === calls + 1);
+    write('/person'); await until(/A person will join/); const c2 = w.ai.length; write('still here'); await new Promise((r) => setTimeout(r, 60)); assert.equal(w.ai.length, c2, 'AI stops when the person asks'); assert.equal((await boss(`/admin/chat/${t.id}`, { do: 'release' })).status, 400); assert.match((await boss(`/admin/tickets/${t.id}`, { do: 'draft' })).text, /not agreed to AI/);
+    write({ photo: [{}] }); await until(/only read text/); assert.match(one("SELECT body FROM messages WHERE ticket_id=? AND author='customer' ORDER BY id DESC", t.id).body, /Sent a photo/);
+    const all1 = has(t); TG.handle({ update_id: ++n, message: { from, chat: { id: -5, type: 'group' }, text: 'hi' } }); assert.equal(has(t), all1); assert.equal(lastOf('telegram').id, t.id, 'groups are ignored');
+    w.fail = (u) => (/sendMessage/.test(u) ? [{ ok: false, error_code: 403, description: 'Forbidden: bot was blocked by the user' }, 403] : null);
+    await boss(`/admin/chat/${t.id}`, { do: 'send', text: 'Are you there?' }); await soon(async () => { const m = JSON.parse((await boss(`/admin/chat/${t.id}`)).text).messages; return m.some((x) => x.failed) && m.some((x) => x.from === 'note' && /blocked the bot/.test(x.html)); }); w.fail = () => null;
+    write('/end'); await until(/You ended this chat/); write('One more question'); await soon(() => lastOf('telegram').id !== t.id); assert.deepEqual([lastOf('telegram').stage, lastOf('telegram').email], [null, 'ivo@example.com'], 'a returning person is not asked again');
+    run("UPDATE tickets SET category='complaint' WHERE id=?", t.id); write('/delete'); await until(/cannot be undone/); press('erase'); await until(/have been deleted/); assert.equal(lastOf('telegram').id, t.id, 'only the complaint is kept');
+    const s0 = w.sent.length; for (let i = 0; i < 60; i++) write('/privacy'); await soon(() => w.sent.some((m) => /many messages/.test(m.text))); await new Promise((r) => setTimeout(r, 30)); assert.ok(w.sent.length - s0 <= 41);
+    await boss('/admin/apps', { app: 'telegram', do: 'off' }); assert.equal(setting('telegram_token'), ''); assert.equal((await boss(`/admin/chat/${t.id}`, { do: 'send', text: 'x' })).status, 400); assert.doesNotMatch((await client()('/contact')).text, /t\.me/);
+  } finally { TG.stop(); w.done(); aiOn(false); }
+});
+test('whatsapp: only signed messages count, once, and problems show without stopping the rest', async () => {
+  const w = outsideWorld(), secret = 'ab'.repeat(16), phone = '106540352242922'; let n = 0; const until = (re) => soon(() => w.sent.some((m) => re.test(m.text)));
+  const hook = (value, key = secret) => { const body = JSON.stringify({ object: 'whatsapp_business_account', entry: [{ id: '1', changes: [{ field: 'messages', value: { metadata: { phone_number_id: phone }, ...value } }] }] }); return fetch(`${base}/hooks/whatsapp`, { method: 'POST', body, headers: { 'content-type': 'application/json', 'x-hub-signature-256': `sha256=${crypto.createHmac('sha256', key).update(body).digest('hex')}` } }); };
+  const write = (x, id = `wamid.${++n}`) => hook({ contacts: [{ profile: { name: 'Ana Ruiz' }, wa_id: '34600000001', user_id: 'ES.1' }], messages: [{ from: '34600000001', from_user_id: 'ES.1', id, timestamp: '1', ...(typeof x === 'string' ? { type: 'text', text: { body: x } } : x) }] });
+  aiOn(true);
+  try {
+    assert.equal((await fetch(`${base}/hooks/whatsapp?hub.mode=subscribe&hub.verify_token=&hub.challenge=1`)).status, 403); assert.equal((await write('early')).status, 403, 'nothing is taken in before it is connected');
+    const token = (await boss('/admin/apps')).text.match(/Verify token<\/dt><dd><code>([^<]+)/)[1]; assert.equal(await (await fetch(`${base}/hooks/whatsapp?hub.mode=subscribe&hub.verify_token=${token}&hub.challenge=987`)).text(), '987');
+    const form = { app: 'whatsapp', do: 'connect', phone, account: '102290129340398', token: 'EAAtest', secret, pin: '' };
+    assert.equal((await boss('/admin/apps', { ...form, phone: '+1 555' })).status, 400); w.fail = () => [{ error: { code: 190, message: 'x' } }, 401]; assert.match((await boss('/admin/apps', form)).text, /no longer works/); assert.equal(setting('whatsapp_token'), ''); w.fail = () => null;
+    assert.match((await boss('/admin/apps', form)).text, /\+1 555 010 0000/); assert.ok(w.calls.some(([u]) => u.endsWith('/102290129340398/subscribed_apps'))); assert.match((await client()('/contact')).text, /wa\.me\/15550100000/);
+    assert.equal((await hook({ messages: [] }, 'cd'.repeat(16))).status, 403); await write('How do **loans** work?', 'same'); await write('How do **loans** work?', 'same'); await until(/Who would you like/);
+    const t = lastOf('whatsapp'); assert.equal(t.name, 'Ana Ruiz'); assert.equal(one("SELECT count(*) n FROM messages WHERE ticket_id=? AND author='customer'", t.id).n, 1, 'a repeated message counts once'); assert.deepEqual(w.sent.at(-1).buttons, ['ai', 'person']); assert.ok(w.sent.at(-1).text.length < 1024);
+    await write({ type: 'interactive', interactive: { type: 'button_reply', button_reply: { id: 'ai', title: 'AI assistant' } } }); await until(/email address/); await write('skip'); await until(/\*AI assistant\*\nRead fees: http/); assert.ok(!rawText().includes('34600000001') && !rawText().includes('EAAtest'));
+    await write('Person'); await until(/A person will join/); await boss(`/admin/chat/${t.id}`, { do: 'send', text: 'Hi Ana' }); await until(/\*Admin, Whitmore team\*\nHi Ana/);
+    // Meta says later that it could not be delivered, because the account was limited.
+    await soon(() => one("SELECT ext FROM messages WHERE ticket_id=? AND author='agent'", t.id).ext); await hook({ statuses: [{ id: one("SELECT ext FROM messages WHERE ticket_id=? AND author='agent'", t.id).ext, status: 'failed', errors: [{ code: 368, title: 'Blocked' }] }] });
+    assert.equal(one("SELECT sent FROM messages WHERE ticket_id=? AND author='agent'", t.id).sent, -1); assert.match((await boss('/admin')).text, /WhatsApp has a problem/); assert.match((await boss('/admin/apps')).text, /blocked or limited this account/); assert.equal((await talk().say('hello')).messages.length, 2, 'the website chat still works');
+    // Someone who hides their number is reached by the ID WhatsApp gives.
+    await hook({ contacts: [{ profile: { name: 'Hidden' }, user_id: 'US.9' }], messages: [{ from_user_id: 'US.9', id: 'h1', type: 'text', text: { body: 'hello' } }] }); await soon(() => w.sent.some((m) => m.to === 'US.9'));
+    run('UPDATE tickets SET heard=? WHERE id=?', new Date(Date.now() - 25 * 36e5).toISOString(), t.id); assert.match((await boss(`/admin/chat/${t.id}`, { do: 'send', text: 'late' })).text, /within 24 hours/);
+  } finally { w.done(); aiOn(false); run("DELETE FROM health WHERE key='whatsapp'"); }
+});
 let dash; // Registering is rate limited, so a later test closes this account.
 test('the customer dashboard shows real figures only', async () => {
   const c = dash = client(); await c('/register', { ...person, email: 'dash@example.com' });
@@ -375,7 +450,6 @@ test('people can download their information and close their account', async () =
   await boss(`/admin/customers/${id}`, { do: 'close', confirm: 'dash@example.com' }); assert.ok(!one('SELECT 1 FROM customers WHERE id=?', id)); assert.equal((await c2('/account')).to, '/login');
 });
 test('admin: own password, health page, exports, every page opens', async () => {
-  const boss = await newAdmin('self@example.com', 'super');
   assert.equal((await boss('/admin/me', { old: 'nope', password: 'a brand new phrase' })).status, 400); assert.match((await boss('/admin/me', { old: 'another long phrase', password: 'a brand new phrase' })).text, /Password changed/);
   const home = await boss('/admin'); assert.equal(home.status, 200);
   for (const [, u] of home.text.matchAll(/<a href="(\/admin[^"]*)"/g)) assert.equal((await boss(u)).status, 200, u);

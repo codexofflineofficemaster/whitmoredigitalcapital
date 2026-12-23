@@ -7,19 +7,20 @@ import { addMessage, answer, history, sendReply, ref, working } from './tickets.
 import { aiReady } from './chat.js';
 import { is, mark, clear } from './live.js';
 import { publicKey, subscribe, unsubscribe, alertTeam } from './push.js';
+import { LIVE, blocked, channelName, outside } from './channels.js';
 import { icon, mark as logo } from './art.js';
 import { asset } from './views.js';
 
-const get = (id) => one("SELECT * FROM tickets WHERE id=? AND channel='chat'", Number(id) || 0);
+const get = (id) => one(`SELECT * FROM tickets WHERE id=? AND channel IN ${LIVE}`, Number(id) || 0);
 const firstName = (id) => (id ? one('SELECT name FROM admins WHERE id=?', id)?.name.split(' ')[0] : null) || null;
 const state = (t) => (t.status === 'closed' ? 'closed' : t.handler === 'person' ? 'person' : t.wants ? 'wants' : 'ai');
 const row = (t) => {
   const m = one("SELECT author,body,created FROM messages WHERE ticket_id=? AND author IN ('customer','agent','ai','bot') ORDER BY id DESC", t.id);
-  return { id: t.id, ref: ref(t.id), name: t.name, email: t.email, state: state(t), who: firstName(t.assigned), mine: t.assigned, online: is('visitor', t.id), typing: is('visitorTyping', t.id), at: m?.created || t.created, last: m ? { from: m.author, text: m.body.replace(/\s+/g, ' ').slice(0, 90) } : null };
+  return { id: t.id, ref: ref(t.id), app: outside(t.channel) ? channelName(t.channel) : '', name: t.name, email: t.email, state: state(t), who: firstName(t.assigned), mine: t.assigned, online: is('visitor', t.id), typing: is('visitorTyping', t.id), at: m?.created || t.created, last: m ? { from: m.author, text: m.body.replace(/\s+/g, ' ').slice(0, 90) } : null };
 };
 const full = (t) => {
   const list = history(t.id, true), draft = list.find((m) => m.author === 'draft');
-  return { ...row(t), aiTyping: working.has(t.id), customer: t.customer_id, started: t.created, draft: draft?.body || '', messages: list.filter((m) => m.author !== 'draft').map((m) => ({ id: m.id, from: m.author, at: m.created, name: m.author === 'agent' ? firstName(m.admin_id) || 'Team' : '', ...(m.author === 'customer' ? { text: m.body } : { html: md(m.body).toString() }) })) };
+  return { ...row(t), aiTyping: working.has(t.id), customer: t.customer_id, started: t.created, draft: draft?.body || '', messages: list.filter((m) => m.author !== 'draft').map((m) => ({ id: m.id, from: m.author, at: m.created, failed: m.sent === -1, name: m.author === 'agent' ? firstName(m.admin_id) || 'Team' : '', ...(m.author === 'customer' ? { text: m.body } : { html: md(m.body).toString() }) })) };
 };
 
 export function staffChat(admin) {
@@ -34,11 +35,11 @@ ${!aiReady() && h`<p class="banner"><span>No AI is connected, so visitors only g
 <main class="talk" hidden><header><button class="ico back" id="back" aria-label="Back to the list">${icon('back')}</button><div class="who"><b id="t-name"></b><small id="t-info"></small></div><button class="go" id="take">Take over</button><button class="soft" id="release" hidden>Give back to AI</button><details class="more"><summary class="ico" aria-label="More">${icon('dots')}</summary><div><a id="t-ticket">Open the ticket</a><button data-do="close">Close this chat</button></div></details></header>
 <div id="log" role="log" aria-live="polite" tabindex="0"></div><div id="draft" hidden><b>AI suggests</b><p></p><button class="soft">Use this</button></div>
 <form id="send"><p id="hint"></p><div><textarea id="text" rows="1" aria-label="Message" placeholder="Write a message" maxlength="8000"></textarea><button class="go round" aria-label="Send">${icon('send')}</button></div><div class="tools"><label><input type="checkbox" id="note"> Note for the team only</label><select id="saved" aria-label="Saved replies"><option value="">Saved replies</option>${all('SELECT * FROM replies ORDER BY title').map((r) => h`<option value="${r.body}">${r.title}</option>`)}</select></div></form></main>
-<section class="none"><div>${logo}<h1>Choose a chat</h1><p>The AI answers visitors. You can watch any chat as it happens and take over when you want.</p></div></section><p id="toast" role="status" hidden></p><script src="${asset('chat-app.js')}" type="module"></script></body></html>`.toString()));
+<section class="none"><div>${logo}<h1>Choose a chat</h1><p>The AI answers customers. You can watch any chat as it happens and take over when you want.</p></div></section><p id="toast" role="status" hidden></p><script src="${asset('chat-app.js')}" type="module"></script></body></html>`.toString()));
   admin.get('/chat/app.webmanifest', (_q, res) => res.type('application/manifest+json').json({ id: '/admin/chat', name: 'Whitmore Chat', short_name: 'Whitmore Chat', description: 'Live chat for the Whitmore team', start_url: '/admin/chat', scope: '/admin/', display: 'standalone', background_color: '#071d20', theme_color: '#071d20', icons: [{ src: '/icons/chat-192.png', sizes: '192x192', type: 'image/png' }, { src: '/icons/chat-512.png', sizes: '512x512', type: 'image/png' }, { src: '/icons/chat-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }] }));
   admin.get('/chat/list', (req, res) => {
-    const open = all("SELECT * FROM tickets WHERE channel='chat' AND status<>'closed' ORDER BY wants DESC,updated DESC LIMIT 200").map(row);
-    res.json({ open, closed: req.query.closed === '1' ? all("SELECT * FROM tickets WHERE channel='chat' AND status='closed' ORDER BY updated DESC LIMIT 100").map(row) : [] });
+    const open = all(`SELECT * FROM tickets WHERE channel IN ${LIVE} AND status<>'closed' ORDER BY wants DESC,updated DESC LIMIT 200`).map(row);
+    res.json({ open, closed: req.query.closed === '1' ? all(`SELECT * FROM tickets WHERE channel IN ${LIVE} AND status='closed' ORDER BY updated DESC LIMIT 100`).map(row) : [] });
   });
   admin.post('/chat/device', limit('device', 30, 60), (req, res) => {
     if (req.body.off) { unsubscribe(req.admin.id, req.body.off); return res.json({ ok: true }); }
@@ -64,11 +65,13 @@ ${!aiReady() && h`<p class="banner"><span>No AI is connected, so visitors only g
     if (b.do === 'take') take();
     else if (b.do === 'release') {
       if (!aiReady()) return fail('No AI is connected, so there is nothing to give this chat to.');
+      if (outside(t.channel) && t.ai_ok !== 1) return fail('This customer has not agreed to AI reading this chat, so a person must answer.');
       run("UPDATE tickets SET handler='ai',wants=0,assigned=NULL WHERE id=?", t.id); addMessage(t.id, 'event', 'The Whitmore AI assistant is answering again.'); audit(me, 'Gave chat back to AI', ref(t.id));
       if (history(t.id).filter((m) => m.author !== 'event').at(-1)?.author === 'customer') answer(t.id).catch(() => {});
     } else if (b.do === 'close') { addMessage(t.id, 'event', 'This chat has been closed. You can start a new one at any time.'); run("UPDATE tickets SET status='closed',wants=0 WHERE id=?", t.id); audit(me, 'Closed chat', ref(t.id)); } else if (b.do === 'note') { if (!text) return fail('Write a note first.'); addMessage(t.id, 'note', text, me.id); } else if (b.do === 'send') {
       if (!text) return fail('Write a message first.');
-      if (t.status === 'closed') return fail('This chat is closed. Write from the ticket instead, and it goes by email.');
+      if (t.status === 'closed') return fail(`This chat is closed. Write from the ticket instead, and it goes ${outside(t.channel) ? `to ${channelName(t.channel)}` : 'by email'}.`);
+      if (blocked(t)) return fail(blocked(t));
       if (t.handler === 'person' && t.assigned && t.assigned !== me.id) return fail(`${firstName(t.assigned)} is answering this chat. Take over first.`);
       const bad = checkClaims(text); if (bad.length) return fail(bad[0]);
       take(); clear('staffTyping', t.id); sendReply(get(t.id), 'agent', text, me.id, `${me.name}\n${setting('company_name')}`);

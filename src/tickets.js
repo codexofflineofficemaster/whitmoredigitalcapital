@@ -1,6 +1,7 @@
-import { all, one, run, now, setting } from './db.js';
+import { all, one, run, now, setting, lock } from './db.js';
 import { draftReply, jobOf } from './ai.js';
 import { is } from './live.js';
+import { outside, soon } from './channels.js';
 import { sendTemplate, link } from './mail.js';
 
 export const ref = (id) => `WDC-${id}`;
@@ -27,7 +28,9 @@ export function openTicket({ subject, category, channel, email, name, body, cust
 export function addMessage(ticketId, author, body, adminId = null, intake = 0) {
   // A new customer message makes an old draft out of date.
   if (author === 'customer') run("DELETE FROM messages WHERE ticket_id=? AND author='draft'", ticketId);
-  run('INSERT INTO messages(ticket_id,author,body,admin_id,created,intake) VALUES(?,?,?,?,?,?)', ticketId, author, body, adminId, now(), intake);
+  const { channel } = one('SELECT channel FROM tickets WHERE id=?', ticketId), away = outside(channel), goes = away && ['agent', 'ai', 'bot', 'event'].includes(author);
+  run('INSERT INTO messages(ticket_id,author,body,admin_id,created,intake,sent) VALUES(?,?,?,?,?,?,?)', ticketId, author, away ? lock(body) : body, adminId, now(), intake, goes ? 0 : null);
+  if (goes) soon(channel);
   if (author === 'agent') run("UPDATE tickets SET handler='person',wants=0,stage=NULL WHERE id=?", ticketId);
   if (['customer', 'agent', 'ai'].includes(author)) run('UPDATE tickets SET status=?,updated=? WHERE id=?', author === 'customer' ? 'open' : 'waiting', now(), ticketId);
 }
@@ -36,6 +39,7 @@ export function sendReply(t, author, body, adminId = null, signature = '') {
   run("DELETE FROM messages WHERE ticket_id=? AND author='draft'", t.id);
   addMessage(t.id, author, body, adminId);
   // A chat reply also goes by email when the person has left the website.
+  if (outside(t.channel)) return; // Already on its way there.
   if (t.channel !== 'chat' || (t.email && !is('visitor', t.id))) sendTemplate('reply', t.email, { ref: ref(t.id), subject: t.channel === 'chat' ? 'Your chat with Whitmore' : t.subject, message: body, signature: signature || 'Whitmore AI assistant\nThis reply was written by AI. Reply "person" to reach our team.' });
 }
 /** Tickets the AI is working on now, so the chat can show that it is typing. */
@@ -45,6 +49,7 @@ export async function answer(id, draftOnly = false) {
   const t = one('SELECT * FROM tickets WHERE id=?', id);
   const job = jobOf(t);
   if (setting(`${setting(`job_${job}_provider`)}_on`) !== '1') return 'off';
+  if (outside(t.channel) && t.ai_ok !== 1) return 'refused';
   const talk = () => history(id).filter((m) => m.author !== 'event' && !m.intake), before = talk();
   if (!before.length) return 'stale';
   // Once a person has replied, AI only drafts, so it never talks over the team.

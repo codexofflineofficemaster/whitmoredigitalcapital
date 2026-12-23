@@ -42,6 +42,8 @@ Say "I would like a person" in chat or email. Your message is then held for our 
 
 We may use Anthropic, OpenAI or DeepSeek. The message you send, and the earlier messages in the same conversation, may be sent to the provider we are using so that it can write a reply. Please leave out passwords, recovery phrases and identity documents.
 
+In Telegram and WhatsApp, we ask before any AI reads your messages, and you can change your answer at any time.
+
 If you prefer that AI does not handle your message, say so in the first line.
 
 ## Your rights over automated decisions

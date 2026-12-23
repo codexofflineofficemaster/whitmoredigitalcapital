@@ -19,6 +19,8 @@ related: /security, /contact, /learn/spot-a-crypto-scam, /learn/check-a-company,
 
 If any of these happens, it is not us.
 
+If we use Telegram or WhatsApp, our account is linked on the [contact page](/contact). Any other account with our name is not ours.
+
 ## How to check a message
 
 1. Do not use the link or number in the message.

@@ -5,6 +5,9 @@ import { flushOutbox, pollInbox } from './mail.js';
 import { checkDue } from './rates.js';
 import { refreshPrices, refreshCharts, refreshNews, refreshFx } from './market.js';
 import { closeQuiet } from './chat.js';
+import { start as startTelegram } from './telegram.js';
+import { forget } from './whatsapp.js';
+import { resume } from './channels.js';
 import { sendDue } from './newsletter.js';
 import { weeklyGuide } from './guides.js';
 import { openTicket, addMessage, answer } from './tickets.js';
@@ -15,10 +18,12 @@ every(60e3, () => pollInbox({ openTicket, addMessage, answer }));
 every(60e3, sendDue);
 every(36e5, closeQuiet);
 every(36e5, checkDue);
+every(36e5, forget);
 every(36e5, weeklyGuide);
 every(36e5, () => { run('DELETE FROM sessions WHERE expires<?', Date.now()); run('DELETE FROM tokens WHERE expires<?', Date.now()); });
 // Each job starts with the app, then repeats. A failed source keeps its last good answer.
 for (const [ms, f] of [[60e3, refreshPrices], [15 * 60e3, refreshCharts], [10 * 60e3, refreshNews], [6 * 36e5, refreshFx]]) { every(ms, f); f(); }
+startTelegram(); resume();
 app.listen(PORT, HOST, () => {
   console.log(`Whitmore is running on port ${PORT}`);
   if (!one('SELECT 1 FROM admins')) console.log('No admins yet. Run: npm run create-admin -- you@example.com "Your Name"');

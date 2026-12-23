@@ -37,12 +37,18 @@ CREATE INDEX IF NOT EXISTS i_msg ON messages(ticket_id); CREATE INDEX IF NOT EXI
 
 const cache = new Map();
 const prep = (sql) => cache.get(sql) || (cache.set(sql, db.prepare(sql)), cache.get(sql));
-export const all = (sql, ...a) => prep(sql).all(...a);
-export const one = (sql, ...a) => prep(sql).get(...a);
+/** Text locked with lock() is stored encrypted and comes back readable from all() and one(). In SQL, use plain(column). */
+const LOCK = 'enc1:';
+export const lock = (s) => LOCK + seal(String(s));
+const plain = (v) => { if (typeof v !== 'string' || !v.startsWith(LOCK)) return v; try { return unseal(v.slice(LOCK.length)); } catch { return v; } };
+db.function('plain', { deterministic: true }, plain);
+const open = (row) => { for (const k in row) row[k] = plain(row[k]); return row; };
+export const all = (sql, ...a) => prep(sql).all(...a).map(open);
+export const one = (sql, ...a) => open(prep(sql).get(...a));
 export const run = (sql, ...a) => prep(sql).run(...a);
 export const now = () => new Date().toISOString();
 
-const SECRET = new Set(['smtp_pass', 'imap_pass', 'push_private', 'anthropic_key', 'openai_key', 'deepseek_key']);
+const SECRET = new Set(['smtp_pass', 'imap_pass', 'push_private', 'anthropic_key', 'openai_key', 'deepseek_key', 'telegram_token', 'whatsapp_token', 'whatsapp_secret']);
 export function setting(key) {
   const row = one('SELECT value FROM settings WHERE key=?', key);
   if (!row) return SETTINGS[key] ?? '';
@@ -119,6 +125,15 @@ CREATE TABLE IF NOT EXISTS health(key TEXT PRIMARY KEY, ok_at TEXT, error TEXT, 
     add('tickets', 'handler', "TEXT NOT NULL DEFAULT 'ai'"); add('tickets', 'stage', 'TEXT'); add('tickets', 'asked', 'INTEGER NOT NULL DEFAULT 0'); add('tickets', 'wants', 'INTEGER NOT NULL DEFAULT 0'); add('messages', 'intake', 'INTEGER NOT NULL DEFAULT 0');
     // Chats a person had already answered stay with that person.
     run("UPDATE tickets SET handler='person' WHERE id IN (SELECT ticket_id FROM messages WHERE author='agent')");
+  },
+  // 23 December 2026: messaging apps. peer finds a person again without storing who they are; peer_box is their address there, encrypted.
+  () => {
+    const add = (t, c, type) => all(`PRAGMA table_info(${t})`).some((x) => x.name === c) || db.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${type}`);
+    // heard: when they last wrote. ext: the app's own number for a message. seen: messages already taken in.
+    // ai_ok: the person agreed that AI may read this chat (1), refused (0), or was not asked. sent: see channels.js.
+    add('tickets', 'peer', 'TEXT'); add('tickets', 'peer_box', 'TEXT'); add('tickets', 'ai_ok', 'INTEGER'); add('tickets', 'heard', 'TEXT');
+    add('messages', 'sent', 'INTEGER'); add('messages', 'ext', 'TEXT');
+    db.exec('CREATE INDEX IF NOT EXISTS i_peer ON tickets(peer) WHERE peer IS NOT NULL; CREATE INDEX IF NOT EXISTS i_unsent ON messages(id) WHERE sent=0; CREATE INDEX IF NOT EXISTS i_ext ON messages(ext) WHERE ext IS NOT NULL; CREATE TABLE IF NOT EXISTS seen(id TEXT PRIMARY KEY, at TEXT NOT NULL)');
   },
 ];
 db.exec('BEGIN IMMEDIATE');

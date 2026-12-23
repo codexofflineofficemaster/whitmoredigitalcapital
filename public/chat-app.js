@@ -22,16 +22,16 @@ function rows() {
   if (!show.length) box.append(el('p', 'empty', { open: 'No open chats. New ones appear here by themselves.', wants: 'Nobody is waiting for a person.', ai: 'The AI is not in any chat now.', closed: 'No closed chats yet.' }[filter]));
   for (const t of show) {
     const wrap = el('div'), b = el('button', `row ${t.state}`); wrap.setAttribute('role', 'listitem'); b.dataset.id = t.id; if (t.id === id) b.setAttribute('aria-current', 'true');
-    const av = el('span', `av${t.online ? ' on' : ''}`, initials(t.name)); av.title = t.online ? 'On the website now' : 'Has left the website';
+    const av = el('span', `av${t.online ? ' on' : ''}`, initials(t.name)); av.title = t.app ? `Writes by ${t.app}` : t.online ? 'On the website now' : 'Has left the website';
     const mid = el('span', 'mid'), top = el('span', 'top2'); top.append(el('b', '', t.name), el('time', '', ago(t.at)));
     const from = { ai: 'AI: ', bot: 'Assistant: ', agent: 'Team: ' }[t.last?.from] || '';
-    mid.append(top, el('span', 'last', t.typing ? 'Typing...' : from + (t.last?.text || '')), el('span', 'st', `${label(t)}, ${t.ref}`)); b.append(av, mid); b.addEventListener('click', () => open(t.id)); wrap.append(b); box.append(wrap);
+    mid.append(top, el('span', 'last', t.typing ? 'Typing...' : from + (t.last?.text || '')), el('span', 'st', `${label(t)}, ${t.ref}${t.app ? `, ${t.app}` : ''}`)); b.append(av, mid); b.addEventListener('click', () => open(t.id)); wrap.append(b); box.append(wrap);
     if (focus === String(t.id)) b.focus();
   }
 }
 function draw(t) {
   now = t; body.classList.add('in'); $('.talk').hidden = false; $('.none').hidden = true;
-  $('#t-name').textContent = t.name; $('#t-info').textContent = [t.ref, t.email || 'no email given', t.online ? 'on the website now' : 'has left the website'].join(', ');
+  $('#t-name').textContent = t.name; $('#t-info').textContent = [t.ref, t.email || 'no email given', t.app ? `by ${t.app}` : t.online ? 'on the website now' : 'has left the website'].join(', ');
   const mine = t.state === 'person' && t.mine === me, over = t.state === 'closed';
   $('#take').hidden = mine || over; $('#release').hidden = !body.dataset.ai || t.state !== 'person' || over; $('#t-ticket').href = `/admin/tickets/${t.id}`; $('[data-do=close]').hidden = over;
   const note = $('#note').checked;
@@ -44,7 +44,7 @@ function draw(t) {
     if (m.from === 'event') { const p = el('div', 'event'); p.innerHTML = m.html; log.append(p); last = ''; continue; }
     const side = m.from === 'customer' ? 'them' : m.from, d = el('div', `msg ${side}${last === side ? ' same' : ''}`);
     if (last !== side) d.append(el('small', '', { them: t.name, ai: 'AI assistant', bot: 'Assistant', note: 'Team note' }[side] || m.name));
-    const b = el('div', 'bub'); if (m.html != null) b.innerHTML = m.html; else b.textContent = m.text; b.title = new Date(m.at).toLocaleString(); d.append(b, el('time', '', clock(m.at))); log.append(d); last = side;
+    const b = el('div', 'bub'); if (m.html != null) b.innerHTML = m.html; else b.textContent = m.text; b.title = new Date(m.at).toLocaleString(); d.append(b, el('time', m.failed ? 'failed' : '', m.failed ? 'Not delivered' : clock(m.at))); log.append(d); last = side;
   }
   if (t.aiTyping || t.typing) { const d = el('div', `msg ${t.aiTyping ? 'ai' : 'them'}`); d.append(el('small', '', t.aiTyping ? 'AI is writing' : `${t.name} is typing`)); const b = el('div', 'bub dots'); b.append(el('i'), el('i'), el('i')); d.append(b); log.append(d); }
   if (atEnd) log.scrollTop = log.scrollHeight; atEnd = false;
