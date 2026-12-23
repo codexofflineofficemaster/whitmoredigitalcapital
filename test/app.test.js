@@ -226,3 +226,9 @@ test('market prices and news: parsed, filtered, and hidden when out of date', as
   run('UPDATE feeds SET fetched=? WHERE key=?', new Date(Date.now() - 25 * 36e5).toISOString(), 'prices'); assert.equal(M.market().coins.length, 0, 'day-old prices are not shown');
   setSetting('news_on', '0'); assert.equal(M.news().length, 0); setSetting('news_on', '1');
 });
+test('the shine setting changes the public pages, not admin', async () => {
+  const c = client(), a = await newAdmin('look@example.com', 'super');
+  assert.ok((await c('/')).text.includes('shine s2')); assert.ok(!(await a('/admin/settings')).text.includes('shine s2'));
+  assert.equal((await a('/admin/settings', { part: 'look', shine: '3' })).status, 302); assert.ok((await c('/fees')).text.includes('shine s3'));
+  await a('/admin/settings', { part: 'look', shine: '"><script>' }); assert.equal(setting('shine'), '3'); setSetting('shine', '2');
+});

@@ -79,7 +79,7 @@ drop = 0.5 * (1 - step(470, 500, np.hypot(x - 7, y - 11)))
 alpha = np.maximum(face, drop * (1 - face))
 img = np.dstack([col * face[..., None], alpha])
 img = Image.fromarray((np.clip(img, 0, 1) * 255 + 0.5).astype(np.uint8), 'RGBA')
-for size in (1500, 840):
+for size in (840,):
     img.resize((size, size), Image.LANCZOS).save(f'{OUT}seal-{size}.webp', quality=74, alpha_quality=80, method=6)
 
 # Fine grain and woven cloth, as small tiles that repeat without a seam.

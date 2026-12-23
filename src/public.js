@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { h, md, raw, money, date } from './html.js';
 import { page, hero, field, area, select, note } from './views.js';
-import { rosette } from './art.js';
+import { seal, sideSeal } from './art.js';
 import { marketPages, strip, coinCards, headlines, newsNote } from './marketpages.js';
 import { news } from './market.js';
 import { all, one, run, now, block, plans, setting } from './db.js';
@@ -33,7 +33,7 @@ ${select('Loan', 'plan', plans('loan').map((p, i) => [i, `${p.name}, ${p.months}
 pub.get('/', (req, res) => {
   const latest = all("SELECT slug,title,summary,topic FROM articles WHERE status='published' ORDER BY id LIMIT 4");
   res.send(page(req, { title: setting('company_name'), cls: 'home', desc: block('home_intro'), schema: [org(), { '@context': 'https://schema.org', '@type': 'WebSite', name: setting('company_name'), url: SITE_URL }],
-    body: h`<section class="hero"><div class="wrap"><div><h1>${block('home_title')}</h1><p>${block('home_intro')}</p><p class="row"><a class="btn light" href="/plan-finder">Find a plan</a><a class="quiet" href="/register">Create an account</a></p></div></div>${rosette}</section>${strip()}
+    body: h`<section class="hero"><div class="wrap"><div><h1>${block('home_title')}</h1><p>${block('home_intro')}</p><p class="row"><a class="btn light" href="/plan-finder">Find a plan</a><a class="quiet" href="/register">Create an account</a></p></div></div>${seal}</section>${strip()}
 <nav class="wrap doors" aria-label="Start here"><a href="/invest"><b>Invest</b><span>Share in a plan's actual results, up or down.</span></a><a href="/fixed-term"><b>Fix a rate</b><span>Commit crypto for 1 to 24 months.</span></a><a href="/loans"><b>Borrow</b><span>Raise cash without selling your crypto.</span></a><a href="/companies"><b>For companies</b><span>Treasury reserves and working capital.</span></a></nav>
 ${(() => { const cards = coinCards(4), list = news(6, 2); return (cards || list.length > 0) && h`<section class="tint"><div class="wrap band">${cards && h`<div class="split"><h2>The market right now</h2><p>Know what the price is doing before you decide anything. <a href="/markets">All prices and exchange rates</a></p></div>${cards}`}${list.length > 0 && h`<div class="split newsy"><h2>In the news</h2><p>Headlines from independent publishers. <a href="/news">All crypto news</a></p></div>${headlines(list)}${newsNote}`}</div></section>`; })()}
 <section class="wrap band"><div class="split"><h2>Investment plans: everyone in a plan gets the same percentage</h2><p>Choose by how long you can leave the money. No plan carries a target or promised return, because results depend on markets.</p></div>${planTable()}<p><a href="/compare">Compare every plan side by side</a></p></section>
@@ -70,7 +70,7 @@ pub.get('/learn/:slug', (req, res, next) => {
   if (!a) return next();
   const more = all("SELECT slug,title FROM articles WHERE status='published' AND id<>? ORDER BY topic=? DESC,id LIMIT 3", a.id, a.topic);
   res.send(page(req, { title: a.title, desc: a.summary, schema: [{ '@context': 'https://schema.org', '@type': 'Article', headline: a.title, description: a.summary, dateModified: a.updated, author: org(), publisher: org(), mainEntityOfPage: SITE_URL + req.path }, crumbs(['Home', '/'], ['Learn', '/learn'], [a.title, req.path])],
-    body: h`<article><section class="lead"><div class="wrap"><p><a href="/learn">Learning centre</a>, ${a.topic}</p><h1>${a.title}</h1><p>${a.summary}</p></div></section><div class="wrap band prose">${md(a.body)}<p class="fine">Updated ${date(a.updated)}. Education only, not financial, legal or tax advice.</p><h2>Read next</h2><ul>${more.map((m) => h`<li><a href="/learn/${m.slug}">${m.title}</a></li>`)}</ul></div></article>` }));
+    body: h`<article><section class="lead"><div class="wrap"><p><a href="/learn">Learning centre</a>, ${a.topic}</p><h1>${a.title}</h1><p>${a.summary}</p></div>${sideSeal}</section><div class="wrap band prose">${md(a.body)}<p class="fine">Updated ${date(a.updated)}. Education only, not financial, legal or tax advice.</p><h2>Read next</h2><ul>${more.map((m) => h`<li><a href="/learn/${m.slug}">${m.title}</a></li>`)}</ul></div></article>` }));
 });
 
 const TOPICS = [['support', 'General question'], ['sales', 'Investment plans or loans'], ['security', 'Security or a suspected scam'], ['complaint', 'Complaint']];
