@@ -7,6 +7,9 @@ export const STATUS = 'Whitmore Digital Capital is not open for investments, dep
 export const SETTINGS = {
   company_name: 'Whitmore Digital Capital', legal_name: '', postal_address: '', support_email: 'support@whitmoredigitalcapital.com',
   countries_off: '', management_fee: '1.5', loan_fee: '1', loan_warn: '130', loan_sale: '115', loan_hours: '48',
+  market_on: '1', market_coins: 'BTC, ETH, SOL, XRP, ADA, LINK, LTC, USDC', news_on: '1',
+  news_feeds: 'Cointelegraph | https://cointelegraph.com/rss\nDecrypt | https://decrypt.co/feed\nThe Block | https://www.theblock.co/rss.xml',
+  news_block: 'sponsored, press release, price prediction, presale, casino, giveaway, airdrop, 100x, 1000x',
   smtp_host: '', smtp_port: '587', smtp_user: '', smtp_pass: '', smtp_from: '',
   imap_host: '', imap_port: '993', imap_user: '', imap_pass: '',
   anthropic_key: '', openai_key: '', deepseek_key: '',

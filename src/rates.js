@@ -19,7 +19,7 @@ export function fetchPage(url, hops = 3) {
     let u; try { u = new URL(url); } catch { return fail(new Error('That web address is not valid.')); }
     const host = u.hostname.replace(/^\[|\]$/g, '');
     if (u.protocol !== 'https:' || (u.port && u.port !== '443') || (net.isIP(host) && !isPublic(host))) return fail(new Error('Only public https pages can be read.'));
-    const req = https.get(u, { lookup, agent: false, signal: AbortSignal.timeout(20000), headers: { 'user-agent': 'Mozilla/5.0 (compatible; RateReader/1.0)', accept: 'text/html', 'accept-encoding': 'identity' } }, (r) => {
+    const req = https.get(u, { lookup, agent: false, signal: AbortSignal.timeout(20000), headers: { 'user-agent': 'Mozilla/5.0 (compatible; SiteReader/1.0)', accept: 'text/html,application/json,application/xml;q=0.9,*/*;q=0.5', 'accept-encoding': 'identity' } }, (r) => {
       if (r.statusCode >= 300 && r.statusCode < 400 && r.headers.location) { r.resume(); return hops ? fetchPage(new URL(r.headers.location, u).href, hops - 1).then(done, fail) : fail(new Error('The page kept redirecting.')); }
       if (r.statusCode !== 200) { r.resume(); return fail(new Error(`The website answered with error ${r.statusCode}.`)); }
       const parts = []; let size = 0;

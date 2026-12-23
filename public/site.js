@@ -96,6 +96,32 @@ $('#gl-find')?.addEventListener('input', (e) => {
   for (const d of document.querySelectorAll('#gl > div')) { d.hidden = !d.textContent.toLowerCase().includes(q); n += !d.hidden; }
   $('#gl-none').hidden = n > 0;
 });
+const cv = $('#convert');
+let recount;
+if (cv) {
+  const fx = JSON.parse(cv.dataset.fx); recount = () => {
+    const c = $('#cv-coin').value, m = $('#cv-money').value, n = Math.max(0, num($('#cv-amount').value)), v = n * JSON.parse(cv.dataset.prices)[c] * fx[m], [b, s] = $('#cv-out').children;
+    b.textContent = new Intl.NumberFormat('en-US', { maximumFractionDigits: v < 10 ? 4 : v < 1e4 ? 2 : 0 }).format(v); s.textContent = `${m} for ${n} ${c}`;
+  };
+  cv.addEventListener('input', recount); recount();
+}
+if ($('[data-live]')) {
+  const show = (n) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: n < 10 ? 4 : 2 }).format(n);
+  const pull = async () => {
+    if (document.hidden) return;
+    try {
+      const d = await (await fetch('/market.json')).json(); if (!d.coins.length) return;
+      for (const c of d.coins) for (const row of document.querySelectorAll(`[data-coin="${c.sym}"]`)) {
+        const p = $('[data-price]', row), t = show(c.price), mv = $('[data-move]', row);
+        if (p.textContent !== t) { const up = num(t) > num(p.textContent); p.textContent = t; p.classList.remove('rose', 'fell'); void p.offsetWidth; p.classList.add(up ? 'rose' : 'fell'); }
+        if (c.change != null) { mv.className = `move ${c.change < 0 ? 'down' : 'up'}`; mv.textContent = `${c.change < 0 ? '▼' : '▲'} ${Math.abs(c.change).toFixed(2)}%`; }
+      }
+      for (const e of document.querySelectorAll('[data-at]')) { e.dateTime = d.at; e.textContent = new Date(d.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); }
+      if (cv) { cv.dataset.prices = JSON.stringify(Object.fromEntries(d.coins.map((c) => [c.sym, c.price]))); recount(); }
+    } catch { /* keep the prices already shown */ }
+  };
+  setInterval(pull, 60000); document.addEventListener('visibilitychange', pull);
+}
 const drops = document.querySelectorAll('.top details');
 const shut = (but) => { if (matchMedia('(min-width:941px)').matches) for (const d of drops) if (d !== but) d.open = false; };
 document.addEventListener('click', (e) => shut(e.target.closest('.top details')));

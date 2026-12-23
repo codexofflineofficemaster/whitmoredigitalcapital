@@ -11,12 +11,13 @@ import { sendTemplate, link, testSmtp, design } from './mail.js';
 import { complete, draftArticle } from './ai.js';
 import { history, sendReply, addMessage, answer, ref } from './tickets.js';
 import { checkRates } from './rates.js';
+import { COINS, status, newsProblems, refreshPrices, refreshCharts, refreshNews, refreshFx } from './market.js';
 import { thread, badPw, PW } from './account.js';
 import { isEmail } from './public.js';
 
 export const admin = Router();
 const bare = (req, title, body, msg) => page(req, { title, index: false, chat: false, cls: 'admin', body: h`${hero(title)}<section class="wrap band narrow">${msg}${body}</section>` });
-const MENU = [['/admin', 'Overview', null], ['/admin/tickets', 'Tickets', 'tickets'], ['/admin/customers', 'Customers', 'customers'], ['/admin/plans', 'Plans and loans', 'plans'], ['/admin/rates', 'Competitors', 'plans'], ['/admin/pages', 'Pages', 'content'], ['/admin/articles', 'Articles', 'content'], ['/admin/contacts', 'Contacts', 'contacts'], ['/admin/email', 'Email', 'email'], ['/admin/ai', 'AI', 'ai'], ['/admin/settings', 'Settings', 'settings'], ['/admin/team', 'Team', 'super'], ['/admin/activity', 'Activity', 'audit']];
+const MENU = [['/admin', 'Overview', null], ['/admin/tickets', 'Tickets', 'tickets'], ['/admin/customers', 'Customers', 'customers'], ['/admin/plans', 'Plans and loans', 'plans'], ['/admin/rates', 'Competitors', 'plans'], ['/admin/pages', 'Pages', 'content'], ['/admin/market', 'Prices and news', 'content'], ['/admin/articles', 'Articles', 'content'], ['/admin/contacts', 'Contacts', 'contacts'], ['/admin/email', 'Email', 'email'], ['/admin/ai', 'AI', 'ai'], ['/admin/settings', 'Settings', 'settings'], ['/admin/team', 'Team', 'super'], ['/admin/activity', 'Activity', 'audit']];
 const show = (req, title, body, msg) => {
   const said = msg || (req.query.ok ? note('good', 'Saved.') : '');
   return page(req, { title, index: false, chat: false, cls: 'admin', body: h`<div class="desk"><nav aria-label="Admin">${MENU.filter(([, , p]) => !p || req.admin.can(p)).map(([u, t]) => h`<a href="${u}" ${raw((u === '/admin' ? req.path === '/' : (req.baseUrl + req.path).startsWith(u)) ? 'aria-current="page"' : '')}>${t}</a>`)}<form method="post" action="/admin/logout"><button class="linkish">Log out</button></form></nav><section><h1>${title}</h1>${said}${body}</section></div>` });
@@ -299,6 +300,24 @@ admin.post('/ai', need('ai'), async (req, res) => {
     if (b.test) { try { await complete(p, 'Reply with one word.', [{ role: 'user', content: 'Say ready.' }]); return res.send(aiPage(req, note('good', `${PROVIDERS[p]} answered. It is working.`))); } catch (e) { return res.send(aiPage(req, note('bad', `Test failed. ${e.message}`))); } }
   }
   res.redirect('/admin/ai?ok=1');
+});
+
+// ---- Market prices and news
+const marketPage = (req, msg) => show(req, 'Prices and news', h`<p>These are public market prices and headlines from other companies. They do not change any Whitmore rate.</p>
+<h2>Sources</h2><ul class="list">${[['prices', 'Prices, every minute'], ['charts', 'Seven-day charts, every 15 minutes'], ['fx', 'Exchange rates, every 6 hours'], ['news', 'News, every 10 minutes']].map(([k, t]) => { const s = status(k); return h`<li><b>${t}</b><span>${s.fetched ? `Last worked ${when(s.fetched)}` : 'Not loaded yet'}${s.error ? `. Problem: ${s.error}` : ''}</span></li>`; })}</ul>${newsProblems().length > 0 && h`<p class="note bad">${newsProblems().join(' ')}</p>`}
+<form method="post" class="form"><button class="btn plain" name="do" value="refresh">Update all now</button></form>
+<h2>What to show</h2><form method="post" class="form">${select('Prices and exchange rates', 'market_on', [[1, 'Shown'], [0, 'Hidden']], setting('market_on'))}${field('Coins, in order', 'market_coins', { value: setting('market_coins'), hint: `Choose from ${Object.keys(COINS).join(', ')}. The first four appear on the home page.` })}${select('News', 'news_on', [[1, 'Shown'], [0, 'Hidden']], setting('news_on'))}${area('News feeds, one per line', 'news_feeds', setting('news_feeds'), { hint: 'Name | https address of the RSS feed. Up to 10.', rows: 5, optional: true })}${area('Hide headlines that contain', 'news_block', setting('news_block'), { hint: 'Words separated by commas. Paste part of a headline to hide that one.', rows: 3, optional: true })}<button class="btn" name="do" value="save">Save</button></form>`, msg);
+admin.get('/market', need('content'), (req, res) => res.send(marketPage(req)));
+admin.post('/market', need('content'), limit('market', 20, 10), async (req, res) => {
+  const b = req.body;
+  if (b.do === 'save') {
+    const lines = String(b.news_feeds || '').replace(/\r/g, '').trim(), list = String(b.market_coins || '').toUpperCase().split(/[\s,]+/).filter(Boolean), wrong = list.filter((c) => !(c in COINS));
+    if (!list.length || wrong.length) return res.status(400).send(marketPage(req, note('bad', wrong.length ? `These coins are not available: ${wrong.join(', ')}.` : 'List at least one coin.')));
+    if (lines && lines.split('\n').some((l) => !/^[^|]{1,40}\|\s*https:\/\/\S+$/.test(l.trim()))) return res.status(400).send(marketPage(req, note('bad', 'Write each feed as a name, then |, then an address starting with https://')));
+    for (const [k, v] of [['market_on', b.market_on === '0' ? '0' : '1'], ['news_on', b.news_on === '0' ? '0' : '1'], ['market_coins', list.join(', ')], ['news_feeds', lines], ['news_block', String(b.news_block || '').slice(0, 2000)]]) if (setting(k) !== v) { audit(req.admin, 'Changed prices and news', `${k}: ${setting(k)} to ${v}`); setSetting(k, v); }
+  }
+  refreshCharts(); await Promise.all([refreshPrices(), refreshFx(), refreshNews()]);
+  res.redirect('/admin/market?ok=1');
 });
 
 // ---- Settings

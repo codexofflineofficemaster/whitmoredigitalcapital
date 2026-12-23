@@ -1,7 +1,9 @@
 import { Router } from 'express';
 import { h, md, raw, money, date } from './html.js';
 import { page, hero, field, area, select, note } from './views.js';
-import { rosette } from './art.js';
+import { coin } from './art.js';
+import { marketPages, strip, coinCards, headlines, newsNote } from './marketpages.js';
+import { news } from './market.js';
 import { all, one, run, now, block, plans, setting } from './db.js';
 import { SITE_URL } from './env.js';
 import { limit, readCookie, setCookie } from './auth.js';
@@ -11,7 +13,7 @@ import { STATUS } from './defaults.js';
 import { pages, PATHS, crumbs, terms } from './pages.js';
 
 export const pub = Router();
-pub.use(pages);
+pub.use(pages, marketPages);
 const org = () => ({ '@context': 'https://schema.org', '@type': 'Organization', name: setting('company_name'), url: SITE_URL, logo: `${SITE_URL}/icons/icon-512.png`, email: setting('support_email') });
 const planTable = () => h`<div class="plans">${plans('invest').map((p) => h`<article><h3>${p.name}</h3><p>${p.about}</p><dl><div><dt>Term</dt><dd>${p.term}</dd></div><div><dt>Withdrawing</dt><dd>${p.notice}</dd></div><div><dt>Minimum</dt><dd>${money(p.minimum)}</dd></div></dl></article>`)}</div>`;
 const returnTool = h`<form class="tool" id="return-tool"><div class="inputs">
@@ -31,11 +33,12 @@ ${select('Loan', 'plan', plans('loan').map((p, i) => [i, `${p.name}, ${p.months}
 pub.get('/', (req, res) => {
   const latest = all("SELECT slug,title,summary,topic FROM articles WHERE status='published' ORDER BY id LIMIT 4");
   res.send(page(req, { title: setting('company_name'), cls: 'home', desc: block('home_intro'), schema: [org(), { '@context': 'https://schema.org', '@type': 'WebSite', name: setting('company_name'), url: SITE_URL }],
-    body: h`<section class="hero"><div class="wrap"><div><h1>${block('home_title')}</h1><p>${block('home_intro')}</p><p class="row"><a class="btn light" href="/plan-finder">Find a plan</a><a class="quiet" href="/register">Create an account</a></p></div></div>${rosette}</section>
+    body: h`<section class="hero"><div class="wrap"><div><h1>${block('home_title')}</h1><p>${block('home_intro')}</p><p class="row"><a class="btn light" href="/plan-finder">Find a plan</a><a class="quiet" href="/register">Create an account</a></p></div>${coin}</div></section>${strip()}
 <nav class="wrap doors" aria-label="Start here"><a href="/invest"><b>Invest</b><span>Share in a plan's actual results, up or down.</span></a><a href="/fixed-term"><b>Fix a rate</b><span>Commit crypto for 1 to 24 months.</span></a><a href="/loans"><b>Borrow</b><span>Raise cash without selling your crypto.</span></a><a href="/companies"><b>For companies</b><span>Treasury reserves and working capital.</span></a></nav>
+${(() => { const cards = coinCards(4), list = news(6, 2); return (cards || list.length > 0) && h`<section class="tint"><div class="wrap band">${cards && h`<div class="split"><h2>The market right now</h2><p>Know what the price is doing before you decide anything. <a href="/markets">All prices and exchange rates</a></p></div>${cards}`}${list.length > 0 && h`<div class="split newsy"><h2>In the news</h2><p>Headlines from independent publishers. <a href="/news">All crypto news</a></p></div>${headlines(list)}${newsNote}`}</div></section>`; })()}
 <section class="wrap band"><div class="split"><h2>Investment plans: everyone in a plan gets the same percentage</h2><p>Choose by how long you can leave the money. No plan carries a target or promised return, because results depend on markets.</p></div>${planTable()}<p><a href="/compare">Compare every plan side by side</a></p></section>
-<section class="tint"><div class="wrap band"><div class="split"><h2>Fixed terms: know the rate before you join</h2><p>Each term shows what leaving early costs. It is not a bank deposit and is not FDIC insured.</p></div>${terms()}<p><a href="/fixed-term">How the fixed-term plan works, and its risks</a></p></div></section>
-<section class="wrap band duo"><div><h2>Check the sum yourself</h2><p>A plan's return is what it earned or lost, less costs, divided by its value at the start. Change the figures and see what every investor would get.</p><p><a href="/tools">Open all the calculators</a></p></div><div class="shade">${returnTool}</div></section>
+<section class="bright"><div class="wrap band"><div class="split"><h2>Fixed terms: know the rate before you join</h2><p>Each term shows what leaving early costs. It is not a bank deposit and is not FDIC insured.</p></div>${terms()}<p><a href="/fixed-term">How the fixed-term plan works, and its risks</a></p></div></section>
+<section class="wrap band duo"><div><h2>Check the sum yourself</h2><p>A plan's return is what it earned or lost, less costs, divided by its value at the start. Change the figures and see what every investor would get.</p><p><a href="/tools">Open all the calculators</a></p></div>${returnTool}</section>
 <section class="tint"><div class="wrap band duo"><div><h2>Borrow without selling</h2><p>${block('loans_intro')}</p><ol class="steps"><li>Apply and send documents</li><li>A person reviews and decides</li><li>Both sides sign</li><li>You pledge crypto and receive the loan</li></ol><p><a href="/loan-health">What happens if prices fall</a></p></div>${loanTool()}</div></section>
 <section class="wrap band"><div class="split"><h2>Four questions to ask any crypto company</h2><p>Companies have failed because customers could not get straight answers. These are ours today.</p></div><dl class="asked"><div><dt>Can I lose money?</dt><dd>Yes. You could lose some or all of it. <a href="/risk">The risks</a></dd></div><div><dt>Is it insured?</dt><dd>No. Crypto is not covered by the FDIC or any government scheme. <a href="/custody">Custody and insurance</a></dd></div><div><dt>What does it cost?</dt><dd>Every fee is on one page. <a href="/fees">Fees</a></dd></div><div><dt>What is still missing?</dt><dd>The custodian, the outside reviewer and the company's permissions. <a href="/transparency">What we will publish</a></dd></div></dl></section>
 <section class="deep"><div class="wrap band"><div class="split"><h2>Understand it before you use it</h2><p>Plain guides to crypto, trading and lending, including how to check whether a company is genuine.</p></div><div class="reads">${latest.map((a) => h`<a href="/learn/${a.slug}"><small>${a.topic}</small><b>${a.title}</b><span>${a.summary}</span></a>`)}</div><p class="row"><a href="/learn">Visit the learning centre</a><a href="/glossary">Look up a word</a></p></div></section>` }));
@@ -118,6 +121,6 @@ pub.all('/unsubscribe', (req, res) => {
 
 const PAGES = ['/', '/invest', '/loans', '/how-returns-are-earned', ...PATHS, '/learn', '/security', '/risk', '/help', '/contact', '/terms', '/privacy'];
 pub.get('/sitemap.xml', (_q, res) => res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${PAGES.map((p) => `<url><loc>${SITE_URL}${p}</loc></url>`).join('')}${all("SELECT slug,updated FROM articles WHERE status='published'").map((a) => `<url><loc>${SITE_URL}/learn/${a.slug}</loc><lastmod>${a.updated.slice(0, 10)}</lastmod></url>`).join('')}</urlset>`));
-pub.get('/robots.txt', (_q, res) => res.type('text/plain').send(`User-agent: *\nDisallow: /admin\nDisallow: /account\nDisallow: /chat\n\nSitemap: ${SITE_URL}/sitemap.xml\n`));
+pub.get('/robots.txt', (_q, res) => res.type('text/plain').send(`User-agent: *\nDisallow: /admin\nDisallow: /account\nDisallow: /chat\nDisallow: /market.json\n\nSitemap: ${SITE_URL}/sitemap.xml\n`));
 pub.get('/llms.txt', (_q, res) => res.type('text/plain').send(`# ${setting('company_name')}\n\n> ${block('home_intro')} ${STATUS}\n\n## Main pages\n${[['Investment plans', '/invest'], ['Fixed-term plan', '/fixed-term'], ['Compare plans', '/compare'], ['Loans', '/loans'], ['Loan health', '/loan-health'], ['Fees', '/fees'], ['Transparency', '/transparency'], ['Custody', '/custody'], ['Glossary', '/glossary'], ['How returns are earned', '/how-returns-are-earned'], ['Risks', '/risk'], ['Help', '/help']].map(([t, u]) => `- [${t}](${SITE_URL}${u})`).join('\n')}\n\n## Guides\n${all("SELECT slug,title,summary FROM articles WHERE status='published'").map((a) => `- [${a.title}](${SITE_URL}/learn/${a.slug}): ${a.summary}`).join('\n')}\n`));
 export { raw };

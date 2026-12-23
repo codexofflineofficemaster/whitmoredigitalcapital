@@ -206,3 +206,23 @@ test('an update keeps the data of a site already running', async () => {
   assert.equal(n("SELECT count(*) FROM plans WHERE kind='fixed'"), 5); assert.equal(n('SELECT count(*) FROM articles'), 19); assert.equal(n("SELECT name FROM plans WHERE slug='core'"), 'Our name');
   assert.equal(n("SELECT value FROM blocks WHERE key='home_title'"), 'Our headline'); assert.equal(n('SELECT count(*) FROM tickets'), 1); d.close();
 });
+test('market prices and news: parsed, filtered, and hidden when out of date', async () => {
+  const M = await import('../src/market.js'); const c = client(), t = Math.floor(Date.now() / 1000), ago = (h) => new Date(Date.now() - h * 36e5).toUTCString();
+  assert.ok((await c('/markets')).text.includes('not available right now'), 'no prices is said plainly');
+  const pages = {
+    'Ticker?': JSON.stringify({ error: [], result: { XXBTZUSD: { c: ['50000.5', '1'] }, XETHZUSD: { c: ['2000', '1'] }, SOLUSD: { c: ['bad'] } } }),
+    'OHLC?pair=XBTUSD': JSON.stringify({ error: [], result: { XXBTZUSD: Array.from({ length: 168 }, (_, i) => [t - (168 - i) * 3600, '1', '1', '1', '40000.4', '1', '1', 1]), last: t } }), 'OHLC?': JSON.stringify({ error: ['EGeneral:Too many requests'] }),
+    eurofxref: `<Cube time='${new Date().toISOString().slice(0, 10)}'><Cube currency='USD' rate='1.25'/><Cube currency='GBP' rate='1.0'/></Cube>`,
+    cointelegraph: `<rss><item><title><![CDATA[Bitcoin &amp; <b>ether</b> <script>x</script> rise]]></title><link>https://news.example/a?utm_source=rss&amp;id=2</link><pubDate>${ago(1)}</pubDate></item><item><title>Bad link</title><link>javascript:alert(1)</link><pubDate>${ago(1)}</pubDate></item><item><title>Hot PRESALE now</title><link>https://news.example/b</link><pubDate>${ago(2)}</pubDate></item></rss>`,
+  };
+  const read = async (u) => { const k = Object.keys(pages).find((x) => u.includes(x)); if (!k) throw new Error('down'); return pages[k]; };
+  assert.deepEqual([await M.refreshPrices(read), await M.refreshCharts(read, 0), await M.refreshFx(read), await M.refreshNews(read)], [true, true, true, true]);
+  const { coins } = M.market(); assert.deepEqual(coins.map((x) => x.sym), ['BTC', 'ETH']); assert.equal(coins[0].change.toFixed(1), '25.0'); assert.equal(coins[1].change, null);
+  assert.equal(M.fx().perUsd.GBP, 0.8); assert.equal(M.fx().perUsd.EUR, 0.8); assert.equal(M.newsProblems().length, 2);
+  assert.deepEqual(M.news().map((x) => x.url), ['https://news.example/a?id=2']);
+  for (const u of ['/', '/news', '/markets']) { const r = await c(u); assert.equal(r.status, 200); assert.ok(!r.text.includes('<script>x') && !r.text.includes('javascript:')); }
+  assert.ok((await c('/')).text.includes('$50,000.50')); assert.ok((await c('/')).text.includes('Bitcoin &amp; '));
+  assert.equal(await M.refreshPrices(async () => { throw new Error('down'); }), false); assert.equal(M.market().coins.length, 2, 'the last good prices stay');
+  run('UPDATE feeds SET fetched=? WHERE key=?', new Date(Date.now() - 25 * 36e5).toISOString(), 'prices'); assert.equal(M.market().coins.length, 0, 'day-old prices are not shown');
+  setSetting('news_on', '0'); assert.equal(M.news().length, 0); setSetting('news_on', '1');
+});
