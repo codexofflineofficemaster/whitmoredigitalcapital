@@ -1,13 +1,13 @@
 /** Newsletters. They go only to people who confirmed their address and have not left. */
 import { all, one, run, now, setting, audit, db } from './db.js';
-import { compose } from './mail.js';
+import { compose, canSend } from './mail.js';
 
 export { compose };
 const LIST = "SELECT email FROM contacts WHERE confirmed IS NOT NULL AND unsubscribed=0 ORDER BY id";
 export const audience = () => all(LIST);
 /** Everything that has to be put right before a newsletter may leave. United States law requires the postal address. */
 export const blocked = () => [
-  [!setting('smtp_host') || !setting('smtp_from'), 'The email server is not set up.'],
+  [!canSend(), 'The email server is not set up.'],
   [!setting('postal_address'), 'A postal address is missing. It appears in the email only, never on the website, and a PO box is allowed.'],
   [!audience().length, 'Nobody has confirmed a subscription yet.'],
 ].filter(([on]) => on).map(([, t]) => t);

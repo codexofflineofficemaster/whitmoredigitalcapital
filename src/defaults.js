@@ -15,6 +15,7 @@ export const SETTINGS = {
   news_block: 'sponsored, press release, price prediction, presale, casino, giveaway, airdrop, 100x, 1000x',
   smtp_host: '', smtp_port: '587', smtp_user: '', smtp_pass: '', smtp_from: '',
   imap_host: '', imap_port: '993', imap_user: '', imap_pass: '',
+  ms_app: '', ms_tenant: '', ms_secret: '', ms_refresh: '', ms_address: '', ms_since: '', ms_cursor: '',
   anthropic_key: '', openai_key: '', deepseek_key: '',
   anthropic_model: 'claude-opus-5-6', openai_model: 'gpt-6.2-sol', deepseek_model: 'deepseek-v4-pro',
   anthropic_on: '0', openai_on: '0', deepseek_on: '0',

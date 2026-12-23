@@ -50,7 +50,7 @@ export const run = (sql, ...a) => prep(sql).run(...a);
 export const NEXT_TICKET = '(SELECT max((SELECT coalesce(max(id),0) FROM tickets),(SELECT ticket FROM gone))+1)';
 export const now = () => new Date().toISOString();
 
-const SECRET = new Set(['smtp_pass', 'imap_pass', 'push_private', 'anthropic_key', 'openai_key', 'deepseek_key', 'telegram_token', 'whatsapp_token', 'whatsapp_secret', 'turnstile_secret']);
+const SECRET = new Set(['smtp_pass', 'imap_pass', 'push_private', 'anthropic_key', 'openai_key', 'deepseek_key', 'telegram_token', 'whatsapp_token', 'whatsapp_secret', 'turnstile_secret', 'ms_secret', 'ms_refresh']);
 export function setting(key) {
   const row = one('SELECT value FROM settings WHERE key=?', key);
   if (!row) return SETTINGS[key] ?? '';
@@ -139,6 +139,7 @@ CREATE TABLE IF NOT EXISTS health(key TEXT PRIMARY KEY, ok_at TEXT, error TEXT, 
   },
   // 23 December 2026: notes about a person, and deleting tickets. gone keeps the highest number deleted, so no ticket number is given out twice.
   () => db.exec(`CREATE TABLE IF NOT EXISTS people_notes(id INTEGER PRIMARY KEY, customer_id INTEGER, mail TEXT, peer TEXT, ticket_id INTEGER, body TEXT NOT NULL, admin_id INTEGER, created TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS mail_seen(id TEXT PRIMARY KEY, at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS gone(only INTEGER PRIMARY KEY CHECK(only=1), ticket INTEGER NOT NULL); INSERT OR IGNORE INTO gone VALUES(1,0);
 CREATE TRIGGER IF NOT EXISTS ticket_gone AFTER DELETE ON tickets BEGIN UPDATE gone SET ticket=max(ticket,OLD.id); END;`),
   // 23 December 2026: WhatsApp no longer asks before AI answers. Someone who was asked and chose a person keeps that. The rest only asked for a person.

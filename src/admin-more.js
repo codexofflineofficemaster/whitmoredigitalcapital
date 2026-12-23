@@ -6,7 +6,7 @@ import { asset, field, area, note } from './views.js';
 import { all, one, run, now, setting, audit } from './db.js';
 import { need, limit, endAll, endSession, startSession } from './auth.js';
 import { checkClaims } from './claims.js';
-import { design } from './mail.js';
+import { design, canSend, canRead } from './mail.js';
 import { draftNewsletter } from './ai.js';
 import { audience, blocked, compose, sendNow, sendTest } from './newsletter.js';
 import { startConversation, ref } from './tickets.js';
@@ -62,7 +62,7 @@ ${x.id && h`<fieldset class="panel"><legend>Send it</legend>${field('Send later,
     if (old) run("UPDATE newsletters SET subject=?,body=?,status='draft',send_at=NULL,error=NULL,updated=? WHERE id=? AND status<>'sent'", x.subject, x.body, now(), id);
     else id = Number(run('INSERT INTO newsletters(subject,body,status,created,updated) VALUES(?,?,?,?,?)', x.subject, x.body, 'draft', now(), now()).lastInsertRowid);
     const saved = () => one('SELECT * FROM newsletters WHERE id=?', id);
-    if (b.do === 'test') { sendTest(saved(), req.admin.email); return res.send(editor(req, saved(), note('good', `Saved. A test is on its way to ${req.admin.email}${setting('smtp_host') ? '.' : ', and waits in the outbox until the email server is set up.'}`))); }
+    if (b.do === 'test') { sendTest(saved(), req.admin.email); return res.send(editor(req, saved(), note('good', `Saved. A test is on its way to ${req.admin.email}${canSend() ? '.' : ', and waits in the outbox until the email server is set up.'}`))); }
     if (b.do === 'send') {
       const why = blocked();
       if (why.length) return res.status(400).send(editor(req, saved(), h`<div class="note bad" role="alert"><p>Not sent.</p><ul>${why.map((t) => h`<li>${t}</li>`)}</ul></div>`));
@@ -133,9 +133,9 @@ ${x.id && h`<fieldset class="panel"><legend>Send it</legend>${field('Send later,
     let copy = null; try { copy = fs.readdirSync(dir).filter((f) => /^whitmore-.*\.db$/.test(f)).map((f) => fs.statSync(path.join(dir, f)).mtime).sort((a, b) => b - a)[0]; } catch { /* no backup folder here */ }
     const disk = fs.statfsSync(DATA_DIR), free = disk.bavail * disk.bsize, wait = one("SELECT count(*) n, min(created) old FROM outbox WHERE status='queued' AND newsletter_id IS NULL"), feeds = feedList();
     res.send(show(req, 'System health', h`${table(['Part', 'State', 'Detail'], [
-      line('Sending email', ...seen('mail', setting('smtp_host') && setting('smtp_from'), 'The sending server is not set up under Settings.')),
+      line('Sending email', ...seen('mail', canSend(), 'The sending server is not set up under Settings.')),
       line('Emails waiting', !wait.n || Date.now() - Date.parse(wait.old) < 36e5, wait.n ? `${wait.n} waiting since ${when(wait.old)}` : 'None'),
-      line('Reading replies', ...seen('inbox', setting('imap_host'), 'The receiving server is not set up, so email replies do not become tickets.')),
+      line('Reading replies', ...seen('inbox', canRead(), 'The receiving server is not set up, so email replies do not become tickets.')),
       line('AI', ...seen('ai', ['anthropic', 'openai', 'deepseek'].some((p) => setting(`${p}_on`) === '1'), 'No provider is switched on.')),
       line('Telegram', ...(setting('telegram_token') ? seen('telegram', true, '') : [true, 'Not connected. It is optional.'])),
       line('WhatsApp', ...(setting('whatsapp_token') ? seen('whatsapp', true, '') : [true, 'Not connected. It is optional.'])),

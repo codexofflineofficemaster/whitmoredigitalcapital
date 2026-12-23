@@ -6,6 +6,7 @@ import { esc, md, plain } from './html.js';
 import { SITE_URL } from './env.js';
 import { sign } from './security.js';
 import { report } from './health.js';
+import { msOn, msAddress, msTransport, msPoll } from './microsoft.js';
 
 const fill = (s, v) => s.replace(/\{\{(\w+)\}\}/g, (_, k) => String(v[k] ?? ''));
 export function design(bodyMd, foot = '') {
@@ -20,25 +21,30 @@ export function compose(x, email) {
     headers: { 'List-Unsubscribe': `<${out}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' },
   };
 }
+export const queue = (to, subject, body) => run('INSERT INTO outbox(recipient,subject,html,text,status,created) VALUES(?,?,?,?,?,?)', to, subject.replace(/[\r\n]+/g, ' '), design(body), plain(body), 'queued', now());
 /** Put a designed email in the queue. It waits there until an email server is set up. */
 export function sendTemplate(key, to, vars) {
   const t = one('SELECT * FROM templates WHERE key=?', key);
   const body = fill(t.body, vars);
-  run('INSERT INTO outbox(recipient,subject,html,text,status,created) VALUES(?,?,?,?,?,?)', to, fill(t.subject, vars).replace(/[\r\n]+/g, ' '), design(body), plain(body), 'queued', now());
+  queue(to, fill(t.subject, vars), body);
 }
 const transport = () => nodemailer.createTransport({
   host: setting('smtp_host'), port: Number(setting('smtp_port')), secure: setting('smtp_port') === '465', requireTLS: setting('smtp_port') !== '465',
   auth: setting('smtp_user') ? { user: setting('smtp_user'), pass: setting('smtp_pass') } : undefined, connectionTimeout: 15000,
 });
+/** The address our email comes from. A connected Microsoft mailbox goes before the email server. */
+export const sender = () => (msOn() ? { name: setting('company_name'), address: msAddress() } : setting('smtp_from'));
+export const canSend = () => msOn() || !!(setting('smtp_host') && setting('smtp_from'));
+export const canRead = () => msOn() || !!setting('imap_host');
 export const testSmtp = () => transport().verify();
 
 const WAIT = [1, 5, 30, 120, 360]; // Minutes before each new try.
 let sending = false;
 export async function flushOutbox(t = null) {
-  if (sending || !setting('smtp_host') || !setting('smtp_from')) return;
+  if (sending || !canSend()) return;
   sending = true;
   try {
-    t ??= transport();
+    t ??= msOn() ? msTransport : transport();
     // Newsletters wait behind password resets and replies.
     for (const m of all("SELECT * FROM outbox WHERE status='queued' AND coalesce(next_at,0)<=? ORDER BY newsletter_id IS NOT NULL, id LIMIT 20", Date.now())) {
       const news = m.newsletter_id && one('SELECT * FROM newsletters WHERE id=?', m.newsletter_id);
@@ -46,7 +52,7 @@ export async function flushOutbox(t = null) {
       if (m.newsletter_id && (!news || one('SELECT unsubscribed FROM contacts WHERE email=?', m.recipient)?.unsubscribed !== 0)) { run("UPDATE outbox SET status='skipped' WHERE id=?", m.id); continue; }
       const mail = news ? compose(news, m.recipient) : { subject: m.subject, html: m.html, text: m.text, headers: m.headers ? JSON.parse(m.headers) : {} };
       try {
-        await t.sendMail({ from: setting('smtp_from'), to: m.recipient, ...mail });
+        await t.sendMail({ from: sender(), to: m.recipient, ...mail });
         run("UPDATE outbox SET status='sent',sent=?,error=NULL WHERE id=?", now(), m.id); report('mail');
       } catch (e) {
         // Wait longer after each try, so a short outage does not lose an email.
@@ -62,9 +68,9 @@ export async function receive(source, { openTicket, addMessage }) {
   const m = await simpleParser(source);
   const from = m.from?.value?.[0];
   const auto = String(m.headers.get('auto-submitted') || 'no').toLowerCase();
-  const own = (setting('smtp_from').match(/[^\s<>]+@[^\s<>]+/) || [''])[0].toLowerCase();
+  const own = [msAddress(), (setting('smtp_from').match(/[^\s<>]+@[^\s<>]+/) || [''])[0].toLowerCase()];
   // Auto-replies and our own address are skipped, otherwise two robots could answer each other forever.
-  if (!from?.address || auto !== 'no' || /mailer-daemon|no-?reply/i.test(from.address) || from.address.toLowerCase() === own || m.headers.get('precedence')) return null;
+  if (!from?.address || auto !== 'no' || /mailer-daemon|no-?reply/i.test(from.address) || own.includes(from.address.toLowerCase()) || m.headers.get('precedence')) return null;
   const text = (m.text || '').split(/\n(?:On .+wrote:|-{2,} ?Original Message|From: )/)[0].split('\n').filter((l) => !l.startsWith('>')).join('\n').trim().slice(0, 20000) || '(no text)';
   const ref = (m.subject || '').match(/\[WDC-(\d+)\]/);
   const t = ref && one('SELECT * FROM tickets WHERE id=? AND lower(email)=?', Number(ref[1]), from.address.toLowerCase());
@@ -74,8 +80,12 @@ export async function receive(source, { openTicket, addMessage }) {
 }
 let polling = false;
 export async function pollInbox(handlers) {
-  if (polling || !setting('imap_host')) return;
+  if (polling || !canRead()) return;
   polling = true;
+  if (msOn()) {
+    try { await msPoll(async (source) => { const got = await receive(source, handlers); if (got) handlers.answer(got.ticket); }); report('inbox'); } catch (e) { report('inbox', e); } finally { polling = false; }
+    return;
+  }
   const c = new ImapFlow({ host: setting('imap_host'), port: Number(setting('imap_port')), secure: true, auth: { user: setting('imap_user'), pass: setting('imap_pass') }, logger: false });
   c.on('error', () => {});
   try {

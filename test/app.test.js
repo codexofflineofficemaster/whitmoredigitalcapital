@@ -35,9 +35,8 @@ const client = () => {
   };
 };
 const person = { kind: 'person', name: 'Test Person', email: 'person@example.com', country: 'US', currency: 'EUR', password: 'a long enough phrase', agree: 'on' };
-async function newAdmin(email, role, perms = []) {
+async function newAdmin(email, role, perms = [], c = client()) {
   const id = Number(run('INSERT INTO admins(email,name,role,perms,created) VALUES(?,?,?,?,?)', email, 'Admin', role, JSON.stringify(perms), now()).lastInsertRowid);
-  const c = client();
   const r = await c(new URL(invite(id)).pathname + new URL(invite(id)).search, { password: 'another long phrase' });
   const secret = r.text.match(/name="secret" value="([^"]+)"/)[1];
   assert.equal((await c('/admin')).to, '/admin/login', 'no access before two-step login');
@@ -585,4 +584,44 @@ test('one guide a week, taken from the list', async () => {
     fail = false; assert.equal(await weeklyGuide(t + 9e7), true); assert.equal(setting('guide_topics'), 'Second'); assert.equal(await weeklyGuide(t + 2 * 864e5), false);
     const a = one("SELECT * FROM articles WHERE title='What a halving is'"); assert.deepEqual([a.status, a.topic], ['draft', 'Basics']);
   } finally { globalThis.fetch = real; put({ openai_on: '0', guide_weekly: '0', guide_topics: '' }); }
+});
+test('Microsoft mailbox: only a super admin connects it, mail becomes tickets once, and replies go out through it', async () => {
+  const M = await import('../src/microsoft.js'), { pollInbox } = await import('../src/mail.js'), real = globalThis.fetch, log = [], ID = '11111111-2222-3333-4444-555555555555';
+  let inbox = [], refused = null, down = false; const mime = (id) => `From: Cara <cara@example.com>\r\nTo: s@x.co\r\nSubject: Help ${id}\r\n\r\nHello from ${id}`;
+  const J = (d, status = 200) => new Response(JSON.stringify(d), { status });
+  globalThis.fetch = async (u, o = {}) => {
+    u = String(u); if (u.startsWith(base)) return real(u, o); log.push({ u, o });
+    if (u.includes('/oauth2/v2.0/token')) return refused ? J({ error: 'invalid_grant', error_description: refused }, 400) : J({ access_token: 'pass', refresh_token: `key-${log.length}`, expires_in: 3600, scope: 'Mail.Read Mail.Send User.Read' });
+    if (down) return J({ error: { message: 'Busy' } }, 503);
+    if (u.includes('/me?')) return J({ mail: 'Help@Example.com' });
+    if (u.endsWith('/$value')) return new Response(mime(u.match(/messages\/(.+)\/\$value/)[1]));
+    if (u.includes('/messages?')) return J({ value: inbox });
+    if (u.endsWith('/sendMail')) return new Response(null, { status: 202 });
+  };
+  try {
+    app.set('trust proxy', 1); // Its own addresses, so it does not use up the other tests' limits.
+    const from = (n) => { const c = client(); return (u, b) => c(u, b, { 'x-forwarded-for': `203.0.113.${n}` }); };
+    const staff = await newAdmin('ms-staff@example.com', 'admin', ['settings'], from(21)), boss = await newAdmin('ms-boss@example.com', 'super', [], from(22)), other = await newAdmin('ms-other@example.com', 'super', [], from(23));
+    for (const u of ['/admin/microsoft/start', '/admin/microsoft/callback?code=x&state=y']) assert.equal((await staff(u)).status, 403, u);
+    assert.equal((await staff('/admin/microsoft', { do: 'off' })).status, 403); assert.ok(!(await staff('/admin/settings')).text.includes('Client secret value'));
+    const save = (x) => boss('/admin/microsoft', { do: 'save', app: ID, tenant: ID, secret: 'a-secret~value.1234567', ...x });
+    assert.match((await save({ secret: ID })).text, /That is the Secret ID/); assert.equal((await save({ app: 'x' })).status, 400); assert.equal((await save()).status, 302);
+    const seen = (await boss('/admin/settings')).text; assert.ok(!seen.includes('a-secret~value')); assert.ok(seen.includes(M.CALLBACK)); assert.notEqual(one("SELECT value FROM settings WHERE key='ms_secret'").value, 'a-secret~value.1234567');
+    const go = async () => new URL((await boss('/admin/microsoft/start')).to), to = await go(), back = (s) => `/admin/microsoft/callback?code=c&state=${s}`, state = to.searchParams.get('state');
+    assert.equal(to.origin + to.pathname, `https://login.microsoftonline.com/${ID}/oauth2/v2.0/authorize`); assert.equal(to.searchParams.get('scope'), 'offline_access User.Read Mail.Read Mail.Send'); assert.equal(to.searchParams.get('redirect_uri'), M.CALLBACK);
+    assert.equal((await boss(back('made-up'))).status, 400); assert.equal((await other(back(state))).status, 400, 'someone else cannot finish it'); assert.equal(M.msOn(), false);
+    assert.match((await boss(`/admin/microsoft/callback?error=access_denied&state=${(await go()).searchParams.get('state')}`)).text, /cancelled/);
+    const s2 = (await go()).searchParams.get('state'); assert.equal((await boss(back(s2))).status, 302); assert.equal(M.msAddress(), 'help@example.com'); assert.equal((await boss(back(s2))).status, 400, 'works once');
+    // Reading
+    const soon = new Date(Date.now() + 1000).toISOString(), answered = [], hands = { ...T, answer: (id) => answered.push(id) }; inbox = [{ id: 'm1', receivedDateTime: soon }];
+    await pollInbox(hands); await pollInbox(hands); assert.equal(answered.length, 1); assert.equal(one("SELECT count(*) n FROM tickets WHERE email='cara@example.com'").n, 1);
+    down = true; inbox.push({ id: 'm2', receivedDateTime: soon }); await pollInbox(hands); assert.match(one("SELECT error FROM health WHERE key='inbox'").error, /Busy/);
+    down = false; await pollInbox(hands); assert.equal(answered.length, 2, 'nothing is lost after an outage'); assert.equal(one("SELECT error FROM health WHERE key='inbox'").error, null);
+    // Sending
+    run("UPDATE outbox SET status='sent' WHERE status='queued'"); await boss('/admin/microsoft', { do: 'test' }); await flushOutbox();
+    const sent = log.find((x) => x.u.endsWith('/sendMail')), raw = Buffer.from(sent.o.body, 'base64').toString(); assert.match(raw, /From: Whitmore Digital Capital <help@example.com>/); assert.match(raw, /To: ms-boss@example.com/); assert.equal(one('SELECT status FROM outbox ORDER BY id DESC LIMIT 1').status, 'sent');
+    assert.equal(await receive('From: help@example.com\r\nSubject: x\r\n\r\ny', T), null, 'our own address is skipped');
+    await boss('/admin/microsoft', { do: 'off' }); assert.equal(M.msOn(), false); assert.equal(setting('ms_refresh'), '');
+    refused = 'AADSTS7000222: expired'; assert.match((await boss(back((await go()).searchParams.get('state')))).text, /client secret has expired/);
+  } finally { globalThis.fetch = real; app.set('trust proxy', 0); M.msDisconnect(); }
 });

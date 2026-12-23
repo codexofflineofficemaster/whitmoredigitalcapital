@@ -27,7 +27,7 @@ Use one server that keeps a permanent disk, with HTTPS in front. Set `NODE_ENV=p
 
 ## First steps in admin (`/admin`)
 
-1. **Settings:** legal name, email server, countries, social accounts. The postal address is only for newsletter emails and never appears on the website.
+1. **Settings:** legal name, Microsoft email or an email server, countries, social accounts. The postal address is only for newsletter emails and never appears on the website.
 2. **AI:** add a key, press "Save and test", then choose a provider and mode for each job.
 3. **Pages:** have a lawyer review every page linked from `/legal` before launch. They are drafts.
 
@@ -45,7 +45,7 @@ Use one server that keeps a permanent disk, with HTTPS in front. Set `NODE_ENV=p
 | --- | --- |
 | `src/channels.js`, `src/conversation.js`, `src/telegram.js`, `src/whatsapp.js` | Messaging apps. A new app needs one file like `telegram.js`, plugged into `channels.js`. Text from these apps is stored encrypted |
 | `src/public.js`, `src/account.js`, `src/admin.js` | Pages for visitors, customers and admins |
-| `src/ai.js`, `src/tickets.js`, `src/mail.js` | AI providers, ticket flow, email in and out |
+| `src/ai.js`, `src/tickets.js`, `src/mail.js`, `src/microsoft.js` | AI providers, ticket flow, email in and out |
 | `src/rates.js` | Competitor rate tracking |
 | `deploy/` | Server install, updates and backups |
 | `src/defaults.js`, `content/articles/` | Starting text, plans, settings and guides |
