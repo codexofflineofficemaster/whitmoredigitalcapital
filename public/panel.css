@@ -36,3 +36,4 @@
 .two-apps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;align-items:start}.two-apps code{overflow-wrap:anywhere}.two-apps details{margin-top:14px}.two-apps summary{cursor:pointer;font-weight:600}.two-apps ol,.two-apps ul{padding-left:1.3em}
 @media(max-width:1100px){.two-apps{grid-template-columns:minmax(0,1fr)}}
 .two-apps .facts{grid-template-columns:minmax(0,1fr)}
+.person-notes article{background:#fff0c7;border-radius:12px;padding:12px 16px;margin-bottom:10px}.person-notes article p{margin:0 0 4px;white-space:pre-wrap;overflow-wrap:anywhere;max-width:none}.person-notes article div{display:flex;gap:18px;align-items:baseline}.person-notes small{color:#655122}.person-notes details summary{cursor:pointer;font-size:14px;text-decoration:underline}.person-notes details[open] summary{display:none}.person-notes .form{margin:0;gap:12px}

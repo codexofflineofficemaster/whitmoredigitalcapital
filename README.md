@@ -35,6 +35,7 @@ Use one server that keeps a permanent disk, with HTTPS in front. Set `NODE_ENV=p
 
 - The "not open yet" notice (`STATUS` in `src/defaults.js`) shows on every public page and is not an admin setting.
 - `src/claims.js` stops pages, plans, articles, emails and replies that claim FDIC cover, promised returns, licences or no risk, or that ask for a payment. It is a wording filter, so people still need to read what they publish.
+- Deleting tickets and chats needs its own permission under Team, and complaints can only be deleted by a super admin. Deleted text stays in older backups until those are replaced.
 - AI replies that fail that check, or need a person, are saved as drafts in every mode.
 - Plans have no return field. Phase 2 works returns out from recorded results and costs.
 

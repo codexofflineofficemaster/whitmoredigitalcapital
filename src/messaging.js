@@ -13,7 +13,7 @@ const health = (k) => one('SELECT * FROM health WHERE key=?', k);
 const state = (k, title) => { const s = health(k); return h`<p><span class="state ${s?.error ? 'off' : 'on'}">${s?.error ? 'Needs attention' : 'Connected'}</span> ${title}</p>${s?.error && h`<p class="note bad">${s.error} (${when(s.error_at)})</p>`}<p>${s?.ok_at ? `Last worked ${when(s.ok_at)}.` : 'Not used yet.'}</p>`; };
 const secret = (label, name, saved, hint = '') => field(label, name, { type: 'password', optional: saved, attrs: 'autocomplete="off" spellcheck="false"', hint: saved ? 'Saved. Leave empty to keep it.' : hint });
 const part = (k) => h`<input type="hidden" name="app" value="${k}">`;
-const shown = (k) => h`<form method="post" class="form">${part(k)}${select('Link on the contact page', 'public', [[1, 'Shown'], [0, 'Hidden']], setting(`${k}_public`))}<div class="row"><button class="btn small" name="do" value="public">Save</button><button class="btn small plain" name="do" value="off">Disconnect</button></div></form>`;
+const shown = (k) => h`<form method="post" class="form">${part(k)}${select('Icon and link on the website', 'public', [[1, 'Shown'], [0, 'Hidden']], setting(`${k}_public`))}<div class="row"><button class="btn small" name="do" value="public">Save</button><button class="btn small plain" name="do" value="off">Disconnect</button></div></form>`;
 
 const telegramCards = () => {
   const on = telegram.ready(), key = secret('Bot key from BotFather', 'token', false, 'Stored encrypted. Never send it to anyone in a chat or an email.');

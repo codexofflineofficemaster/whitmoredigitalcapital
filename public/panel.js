@@ -33,3 +33,4 @@ if (box) {
 // The live chat numbers in admin.
 const liveBox = $('#live-chats');
 if (liveBox) setInterval(async () => { if (document.hidden) return; try { const r = await fetch('/admin?live=1'); if (r.ok && !r.redirected) liveBox.innerHTML = await r.text(); } catch { /* the next try will do */ } }, 8000);
+const every = document.querySelector('#pick-all'); if (every) every.addEventListener('change', () => { for (const b of document.querySelectorAll('[form=pick]')) b.checked = every.checked; });

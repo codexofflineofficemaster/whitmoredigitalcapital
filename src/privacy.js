@@ -1,6 +1,7 @@
 /** Giving people a copy of their information, and closing accounts. */
 import { all, one, run, db } from './db.js';
 import { ref } from './tickets.js';
+import { forgetPerson, ofCustomer } from './people.js';
 import { countryName } from './defaults.js';
 
 export function personalData(id) {
@@ -24,7 +25,7 @@ export function closeAccount(id) {
     run('UPDATE tickets SET customer_id=NULL WHERE customer_id=?', id);
     run("DELETE FROM sessions WHERE kind='customer' AND user_id=?", id); run("DELETE FROM tokens WHERE purpose IN ('verify','reset') AND user_id=?", id);
     run('DELETE FROM outbox WHERE recipient=? AND newsletter_id IS NULL', c.email); run('UPDATE contacts SET unsubscribed=1,name=NULL,company=NULL WHERE email=?', c.email);
-    run('DELETE FROM customers WHERE id=?', id);
+    forgetPerson(ofCustomer(c)); run('DELETE FROM customers WHERE id=?', id);
     db.exec('COMMIT');
   } catch (e) { db.exec('ROLLBACK'); throw e; }
 }

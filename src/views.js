@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import { h, raw, esc } from './html.js';
-import { mark, sideSeal, icon } from './art.js';
+import { mark, sideSeal, icon, brand } from './art.js';
 import { STATUS } from './defaults.js';
 import { setting } from './db.js';
 import { SITE_URL } from './env.js';
@@ -34,8 +34,15 @@ const TRAIL = '<!--trail-->';
 const trail = (req, title) => { const p = req.path, up = p.startsWith('/learn/') ? ['/learn', 'Guides'] : p.startsWith('/invest/') ? ['/invest', 'Investment plans'] : p.startsWith('/loans/') ? ['/loans', 'Loans'] : null; return h`<nav class="trail" aria-label="You are here"><a href="/">Home</a>${GROUP.get(p) && h`<span>${GROUP.get(p)}</span>`}${up && h`<a href="${up[0]}">${up[1]}</a>`}<span aria-current="page">${title}</span></nav>`.toString(); };
 const ld = (o) => raw(`<script type="application/ld+json">${JSON.stringify(o).replace(/</g, '\\u003c')}</script>`);
 
+/** The messaging apps that are connected and set to show on the website, under Messaging apps in admin. */
+export const appLinks = () => [
+  setting('whatsapp_number') && setting('whatsapp_public') === '1' && { key: 'whatsapp', name: 'WhatsApp', id: setting('whatsapp_number'), url: `https://wa.me/${setting('whatsapp_number').replace(/\D/g, '')}` },
+  setting('telegram_bot') && setting('telegram_public') === '1' && { key: 'telegram', name: 'Telegram', id: `@${setting('telegram_bot')}`, url: `https://t.me/${setting('telegram_bot')}` },
+].filter(Boolean);
+const appIcons = (cls) => { const l = appLinks(); return l.length > 0 && h`<div class="${cls}">${l.map((a) => h`<a href="${a.url}" rel="noopener" target="_blank" aria-label="Chat with us on ${a.name}" title="Chat with us on ${a.name}">${brand(a.key)}</a>`)}</div>`; };
+
 /** The chat window. It works on the public website and inside the customer's account. */
-export const chatWindow = () => h`<link rel="stylesheet" href="${asset('chat.css')}"><button id="chat-open" class="chat-open" aria-expanded="false" aria-controls="chat" aria-label="Chat with us"><span class="talks">${icon('chat')}</span><span class="shut">${icon('x')}</span><i hidden></i></button>
+export const chatWindow = () => h`<link rel="stylesheet" href="${asset('chat.css')}">${appIcons('chat-apps')}<button id="chat-open" class="chat-open" aria-expanded="false" aria-controls="chat" aria-label="Chat with us"><span class="talks">${icon('chat')}</span><span class="shut">${icon('x')}</span><i hidden></i></button>
 <section id="chat" class="chat" hidden aria-label="Chat"><header class="chat-head"><span class="face" id="chat-face">${mark}</span><template id="chat-mark">${mark}</template><div><b id="chat-title">Whitmore</b><small id="chat-sub"></small></div><details class="chat-menu" hidden><summary aria-label="Chat options">${icon('dots')}</summary><div><button type="button" id="chat-person">Ask for a person</button><button type="button" id="chat-end">End this chat</button></div></details><button type="button" id="chat-close" aria-label="Close the chat window">${icon('x')}</button></header>
 <div id="chat-log" role="log" aria-live="polite" tabindex="0" aria-label="Messages"></div><form id="chat-form"><p class="oops" role="alert" hidden></p><button type="button" id="chat-new" hidden>Start a new chat</button><div><textarea name="message" rows="1" maxlength="4000" aria-label="Message" placeholder="Write a message"></textarea><button class="go" aria-label="Send">${icon('send')}</button></div><p>Never share passwords or recovery phrases. By chatting you accept our <a href="/terms">terms</a> and <a href="/privacy">privacy notice</a>.</p></form></section><script src="${asset('chat.js')}" type="module"></script>`;
 
@@ -58,7 +65,7 @@ ${cls !== 'admin' && h`<p class="status">${STATUS}</p>`}
 ${cls !== 'admin' && h`<a class="find-link" href="/search" ${here(req, '/search')}><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.500" cy="8.500" r="5.500"/><path d="M13 13l5 5"/></svg><span>Search</span></a><a class="btn small" href="${req.customer ? '/account' : '/login'}">${req.customer ? 'My account' : 'Log in'}</a>`}</nav></header>
 <main id="main">${body}</main>
 ${cls !== 'admin' && h`<footer><div class="wrap news-in"><div><h2>Hear when something opens</h2><p>New guides, new pages and each stage as it is finished. No price tips, and no more than two emails a month.</p></div>${signup()}</div>
-<div class="wrap foot"><div><a class="brand" href="/">${mark}<span>Whitmore <small>Digital Capital</small></span></a><p>${STATUS}</p><p class="row"><button class="linkish" id="install" hidden>Install the app</button>${socials().map(([n, u]) => h`<a href="${u}" rel="noopener me" target="_blank">${n}</a>`)}</p></div>
+<div class="wrap foot"><div><a class="brand" href="/">${mark}<span>Whitmore <small>Digital Capital</small></span></a><p>${STATUS}</p><p class="row"><button class="linkish" id="install" hidden>Install the app</button>${socials().map(([n, u]) => h`<a href="${u}" rel="noopener me" target="_blank">${n}</a>`)}</p>${appIcons('foot-apps')}</div>
 ${FOOT.map(([t, u]) => h`<nav aria-label="${t}"><b>${t}</b>${u.map(([l, n]) => h`<a href="${l}">${n}</a>`)}</nav>`)}</div>
 <div class="wrap fine"><p>Digital assets are volatile and you may lose some or all of your money. Crypto assets and investments are not bank deposits and are not FDIC insured. Nothing on this website is an offer or personal advice.</p><p>&copy; ${new Date().getUTCFullYear()} ${setting('legal_name') || name}. <a href="#main">Back to top</a></p></div></footer>
 <aside class="cookie" id="cookie" aria-label="Cookies" hidden><p><b>Only the cookies we need.</b> They keep you logged in and let you return to a chat. No tracking or advertising. <a href="/cookies">Cookies</a></p><button class="btn small">Got it</button></aside>`}

@@ -2,10 +2,11 @@
  * A conversation in a messaging app: the opening questions, the choice between AI and a person, and the commands. The same for every app.
  * People choose first whether AI may read their messages, because those go to an outside AI company.
  */
-import { one, all, run, now, lock, audit, db } from './db.js';
+import { one, all, run, now, lock, NEXT_TICKET } from './db.js';
 import { sign } from './security.js';
 import { STATUS } from './defaults.js';
-import { addMessage, history, ref } from './tickets.js';
+import { addMessage, deleteTickets, history, ref } from './tickets.js';
+import { forgetPerson } from './people.js';
 import { aiReady, finish, heard, isIntake, respond, wantPerson } from './chat.js';
 
 const get = (id) => one('SELECT * FROM tickets WHERE id=?', id);
@@ -24,7 +25,7 @@ function tooMany(peer) {
 }
 function begin(app, peer, { address, name }) {
   const last = one('SELECT * FROM tickets WHERE channel=? AND peer=? ORDER BY id DESC LIMIT 1', app.channel, peer), known = !!last && !last.stage && (last.ai_ok !== null || !aiReady());
-  const id = Number(run("INSERT INTO tickets(subject,category,channel,status,email,name,created,updated,handler,stage,peer,peer_box,ai_ok) VALUES(?,'support',?,'open',?,?,?,?,'ai',?,?,?,?)",
+  const id = Number(run(`INSERT INTO tickets(id,subject,category,channel,status,email,name,created,updated,handler,stage,peer,peer_box,ai_ok) VALUES(${NEXT_TICKET},?,'support',?,'open',?,?,?,?,'ai',?,?,?,?)`,
     lock(`${app.name} chat`), app.channel, lock(last?.email || ''), lock(String(name || '').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Visitor'), now(), now(), known ? null : aiReady() ? 'choice' : 'email', peer, lock(address), last?.ai_ok ?? null).lastInsertRowid);
   return [id, known];
 }
@@ -54,10 +55,8 @@ function choose(app, t, ok, reply) {
   return history(t.id).filter((m) => !m.intake && m.author !== 'event').at(-1)?.author === 'customer' ? settled(app, t.id, reply) : undefined;
 }
 function erase(app, peer) {
-  const list = all("SELECT id FROM tickets WHERE channel=? AND peer=? AND category<>'complaint'", app.channel, peer);
-  db.exec('BEGIN IMMEDIATE');
-  try { for (const { id } of list) { run('DELETE FROM messages WHERE ticket_id=?', id); run('DELETE FROM tickets WHERE id=?', id); } db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; }
-  if (list.length) audit(null, `Deleted ${app.name} chats`, `At the customer's request: ${list.map((t) => ref(t.id)).join(', ')}`);
+  deleteTickets(all("SELECT * FROM tickets WHERE channel=? AND peer=? AND category<>'complaint'", app.channel, peer), null, `At the customer's request, in ${app.name}: `);
+  forgetPerson({ customer: null, mail: null, peer, ticket: null });
 }
 /**
  * One message from a person. who: { key, address, name }. key finds them again and address is where replies go.

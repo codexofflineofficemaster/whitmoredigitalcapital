@@ -29,11 +29,26 @@ function rows() {
     if (focus === String(t.id)) b.focus();
   }
 }
+/** Notes about the person, on every chat they have. */
+let aboutDrawn = '';
+function about(t) {
+  const k = JSON.stringify([t.id, t.about, t.name]); if (k === aboutDrawn) return; aboutDrawn = k;
+  $('#about b').textContent = `Notes about ${t.name}`; $('#about summary span').textContent = t.about.length ? `${t.about.length > 1 ? `${t.about.length} notes. ` : ''}${t.about[0].text}` : 'None yet';
+  $('#about').classList.toggle('some', t.about.length > 0);
+  $('#about ul').replaceChildren(...t.about.map((n) => {
+    const li = el('li'), d = el('div'); d.append(el('p', '', n.text), el('small', '', `${n.who}, ${new Date(n.at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}`)); li.append(d);
+    if (n.drop) { const b = el('button', '', 'Delete'); b.addEventListener('click', async () => { if (await sure('Delete this note?', 'It goes for the whole team and cannot be undone.')) act({ do: 'forget', note: n.id }); }); li.append(b); }
+    return li;
+  }));
+}
+/** Asks before something is deleted. */
+const sure = (title, words) => new Promise((done) => { const d = $('#sure'); $('h2', d).textContent = title; $('p', d).textContent = words; d.returnValue = ''; d.addEventListener('close', () => done(d.returnValue === 'yes'), { once: true }); d.showModal(); });
 function draw(t) {
   now = t; body.classList.add('in'); $('.talk').hidden = false; $('.none').hidden = true;
   $('#t-name').textContent = t.name; $('#t-info').textContent = [t.ref, t.email || 'no email given', t.app ? `by ${t.app}` : t.online ? 'on the website now' : 'has left the website'].join(', ');
   const mine = t.state === 'person' && t.mine === me, over = t.state === 'closed';
   $('#take').hidden = mine || over; $('#release').hidden = !body.dataset.ai || t.state !== 'person' || over; $('#t-ticket').href = `/admin/tickets/${t.id}`; $('[data-do=close]').hidden = over;
+  $('[data-do=delete]').hidden = !t.canDelete; about(t);
   const note = $('#note').checked;
   $('#hint').textContent = note ? 'The visitor will not see this note.' : over ? 'This chat is closed.' : mine ? '' : t.state === 'person' ? `${t.who || 'Someone'} is answering. Take over to write.` : `${body.dataset.ai ? 'The AI is answering. ' : ''}Your first message takes over the chat.`;
   $('#text').disabled = !note && (over || (t.state === 'person' && !mine));
@@ -51,7 +66,7 @@ function draw(t) {
 }
 const load = async () => { if (!id) return; const want = id; try { const t = await ask(`${id}${Date.now() - typedAt < 4000 ? '?typing=1' : ''}`); if (want === id) draw(t); } catch (e) { if (want === id && /no longer/.test(e.message)) { leave(); toast(e.message); } } };
 const refresh = async () => { try { const d = await ask(`list${filter === 'closed' ? '?closed=1' : ''}`); list = d.open; shut = d.closed; rows(); document.title = `${list.filter((t) => t.state === 'wants').length ? `(${list.filter((t) => t.state === 'wants').length}) ` : ''}Whitmore Chat`; } catch { /* the next try will show it */ } };
-function open(n) { if (n !== id) { $('#text').value = ''; $('#note').checked = false; } id = n; drawn = ''; atEnd = true; if (location.hash !== `#${n}`) history.pushState(null, '', `#${n}`); $('.more').open = false; load(); rows(); }
+function open(n) { if (n !== id) { $('#text').value = ''; $('#note').checked = false; $('#about input').value = ''; $('#about').open = false; } id = n; drawn = ''; atEnd = true; if (location.hash !== `#${n}`) history.pushState(null, '', `#${n}`); $('.more').open = false; load(); rows(); }
 function leave() { id = 0; now = null; body.classList.remove('in'); $('.talk').hidden = true; $('.none').hidden = false; if (location.hash) history.replaceState(null, '', location.pathname); rows(); }
 addEventListener('popstate', () => { const n = Number(location.hash.slice(1)); if (n) open(n); else leave(); });
 $('#back').addEventListener('click', leave);
@@ -61,6 +76,13 @@ const act = async (data) => { const want = id; try { const t = await ask(id, dat
 $('#take').addEventListener('click', async () => { if (await act({ do: 'take' })) $('#text').focus(); });
 $('#release').addEventListener('click', () => act({ do: 'release' }));
 $('[data-do=close]').addEventListener('click', () => { $('.more').open = false; act({ do: 'close' }); });
+$('[data-do=about]').addEventListener('click', () => { $('.more').open = false; $('#about').open = true; $('#about input').focus(); });
+$('#about form').addEventListener('submit', async (e) => { e.preventDefault(); const box = $('#about input'), was = box.value; if (was.trim() && await act({ do: 'about', text: was }) && box.value === was) box.value = ''; });
+$('[data-do=delete]').addEventListener('click', async () => {
+  $('.more').open = false; const t = now;
+  if (!await sure(`Delete ${t.ref}?`, `${t.complaint ? 'This is a complaint, and you may have to show later how it was handled. ' : ''}This removes the chat with ${t.name} for good, with its ticket and messages. ${t.app ? `Messages already in their ${t.app} app stay there.` : 'The visitor will no longer see it.'} It cannot be undone.`)) return;
+  try { await ask(t.id, { do: 'delete' }); if (id === t.id) leave(); toast(`${t.ref} is deleted.`); refresh(); } catch (e) { toast(e.message); }
+});
 $('#note').addEventListener('change', () => now && draw(now));
 const text = $('#text'), grow = () => { text.style.height = 'auto'; text.style.height = `${Math.min(160, text.scrollHeight)}px`; };
 text.addEventListener('input', () => { grow(); if (!$('#note').checked && now?.state === 'person') typedAt = Date.now(); });

@@ -17,9 +17,10 @@ import { is } from './live.js';
 import { adminMore, download } from './admin-more.js';
 import { staffChat } from './staffchat.js';
 import { messaging } from './messaging.js';
-import { CHANNELS, LIVE, blocked, channelName } from './channels.js';
+import { CHANNELS, LIVE, blocked, channelName, outside } from './channels.js';
 import { personalData, closeAccount } from './privacy.js';
-import { history, sendReply, addMessage, answer, ref } from './tickets.js';
+import { history, sendReply, addMessage, answer, ref, mayDelete, deleteTickets } from './tickets.js';
+import { ofTicket, ofCustomer, addNote, dropNote, notesCard } from './people.js';
 import { checkRates } from './rates.js';
 import { COINS, status, newsProblems, refreshPrices, refreshCharts, refreshNews, refreshFx } from './market.js';
 import { thread, badPw, PW } from './account.js';
@@ -36,7 +37,7 @@ const MENU = [['', [['/admin', 'Overview', null, 'home']]],
   ['System', [['/admin/ai', 'AI', 'ai', 'spark'], ['/admin/settings', 'Settings', 'settings', 'gear'], ['/admin/team', 'Team', 'super', 'shield'], ['/admin/health', 'System health', 'settings', 'pulse'], ['/admin/activity', 'Activity', 'audit', 'list'], ['/admin/me', 'My account', null, 'me']]]];
 const COUNT = { '/admin/chat': `SELECT count(*) n FROM tickets WHERE channel IN ${LIVE} AND status<>'closed' AND wants=1`, '/admin/tickets': `SELECT count(*) n FROM tickets WHERE status='open' AND channel NOT IN ${LIVE}` };
 const show = (req, title, body, msg, actions) => panel(req, {
-  title, body, kind: 'admin', logout: '/admin/logout', msg: msg || (req.query.ok ? note('good', 'Saved.') : ''), exact: ['/admin'],
+  title, body, kind: 'admin', logout: '/admin/logout', msg: msg || (req.query.ok ? note('good', 'Saved.') : req.query.gone ? note('good', 'Deleted.') : ''), exact: ['/admin'],
   groups: MENU.map(([t, l]) => [t, l.filter(([, , p]) => !p || req.admin.can(p)).map(([u, n, , i]) => [u, n, i, COUNT[u] ? one(COUNT[u]).n : 0])]),
   user: { name: req.admin.name, note: req.admin.role === 'super' ? 'Super admin' : 'Admin' }, actions: actions ?? h`<a class="btn plain" href="/">View the site</a>`,
 });
@@ -115,11 +116,11 @@ const CAT = { support: 'Support', sales: 'Sales', security: 'Security', complain
 const ST = { open: 'Waiting for us', waiting: 'Answered', closed: 'Closed' };
 admin.get('/tickets', need('tickets'), (req, res) => {
   const s = ST[req.query.status] ? req.query.status : 'open';
-  const q = String(req.query.q || '').trim();
+  const q = String(req.query.q || '').trim(), can = req.admin.can('remove');
   const list = q ? all("SELECT * FROM tickets WHERE plain(subject) LIKE ? OR plain(email) LIKE ? OR plain(name) LIKE ? OR ('WDC-'||id)=? ORDER BY updated DESC LIMIT 200", `%${q}%`, `%${q}%`, `%${q}%`, q.toUpperCase()) : all('SELECT * FROM tickets WHERE status=? ORDER BY updated DESC LIMIT 200', s);
   const drafts = new Set(all("SELECT ticket_id FROM messages WHERE author='draft'").map((x) => x.ticket_id));
   res.send(show(req, 'Tickets', h`<div class="bar"><nav class="seg" aria-label="Status">${Object.entries(ST).map(([k, t]) => h`<a href="?status=${k}" ${raw(!q && s === k ? 'aria-current="page"' : '')}>${t}</a>`)}</nav><form class="find"><input name="q" aria-label="Search tickets" placeholder="Name, email, subject or reference" value="${q}"><button class="btn small">Search</button></form></div>
-${table(['Reference', 'Subject', 'From', 'Type', 'Came by', 'Updated'], list.map((t) => [ref(t.id), h`<a href="/admin/tickets/${t.id}">${t.subject}</a>${drafts.has(t.id) && h` <span class="tag">AI draft</span>`}`, h`${t.name}<br><small>${t.email}</small>`, CAT[t.category], channelName(t.channel), when(t.updated)]), q ? 'No tickets match that search.' : 'No tickets here.')}`, '', h`<a class="btn plain" href="/admin/write">Write to someone</a><a class="btn" href="/admin/chat">${icon('chat')}Live chat</a>`));
+${table([...(can ? [raw('<input type="checkbox" id="pick-all" aria-label="Tick all tickets">')] : []), 'Reference', 'Subject', 'From', 'Type', 'Came by', 'Updated'], list.map((t) => [...(can ? [h`<input type="checkbox" name="ids" value="${t.id}" form="pick" aria-label="Tick ${ref(t.id)}">`] : []), ref(t.id), h`<a href="/admin/tickets/${t.id}">${t.subject}</a>${drafts.has(t.id) && h` <span class="tag">AI draft</span>`}`, h`${t.name}<br><small>${t.email}</small>`, CAT[t.category], channelName(t.channel), when(t.updated)]), q ? 'No tickets match that search.' : 'No tickets here.')}${can && list.length > 0 && h`<form method="post" action="/admin/tickets/delete" id="pick" class="row"><button class="btn small danger">Delete ticked tickets</button></form>`}`, '', h`<a class="btn plain" href="/admin/write">Write to someone</a><a class="btn" href="/admin/chat">${icon('chat')}Live chat</a>`));
 });
 const ticketPage = (req, t, msg, text) => {
   const list = history(t.id, true);
@@ -128,16 +129,29 @@ const ticketPage = (req, t, msg, text) => {
   const c = t.customer_id && one('SELECT * FROM customers WHERE id=?', t.customer_id);
   return show(req, t.subject, h`<p>${ref(t.id)}, from ${t.name}${t.email && ` (${t.email})`}, by ${channelName(t.channel)}. ${c && h`<a href="/admin/customers/${c.id}">Open customer</a>`} ${t.channel in CHANNELS && t.status !== 'closed' && h`<a href="/admin/chat#${t.id}">Open in live chat</a>`}</p>
 <form method="post" action="/admin/tickets/${t.id}/set" class="bar">${select('Type', 'category', Object.entries(CAT), t.category)}${select('Status', 'status', Object.entries(ST), t.status)}${select('Handled by', 'assigned', [['', 'Nobody yet'], ...all('SELECT id,name FROM admins WHERE disabled=0').map((a) => [a.id, a.name])], t.assigned ?? '')}<button class="btn small">Update</button></form>
+${card(`Notes about ${t.name}`, notesCard(ofTicket(t), `/admin/tickets/${t.id}/notes`, req.admin))}
 ${thread(list.filter((m) => m.author !== 'draft'))}
-${saved.length > 0 && h`<form class="bar">${select('Saved reply', 'reply', saved.map((r) => [r.id, r.title]))}<button class="btn small plain">Use it</button></form>`}<form method="post" class="form reply">${draft && text === undefined && h`<p class="note">AI wrote this draft. Check and edit it before sending.</p>`}${area('Reply', 'message', text ?? draft?.body ?? '', { rows: 9 })}<div class="row"><button class="btn" name="do" value="send">Send reply</button><button class="btn plain" name="do" value="note">Save as internal note</button><button class="btn plain" name="do" value="draft" formnovalidate>Ask AI for a draft</button></div></form>`, msg);
+${saved.length > 0 && h`<form class="bar">${select('Saved reply', 'reply', saved.map((r) => [r.id, r.title]))}<button class="btn small plain">Use it</button></form>`}<form method="post" class="form reply">${draft && text === undefined && h`<p class="note">AI wrote this draft. Check and edit it before sending.</p>`}${area('Reply', 'message', text ?? draft?.body ?? '', { rows: 9 })}<div class="row"><button class="btn" name="do" value="send">Send reply</button><button class="btn plain" name="do" value="note">Save as internal note</button><button class="btn plain" name="do" value="draft" formnovalidate>Ask AI for a draft</button></div></form>${mayDelete(t, req.admin) && h`<form method="post" action="/admin/tickets/delete" class="row"><input type="hidden" name="ids" value="${t.id}"><button class="btn danger">Delete this ticket</button></form>`}`, msg);
 };
 const getTicket = (req, res, next) => { req.ticket = one('SELECT * FROM tickets WHERE id=?', Number(req.params.id) || 0); return req.ticket ? next() : res.status(404).send(show(req, 'Ticket not found', '')); };
+// Deleting takes two steps: the first shows what would go.
+admin.post('/tickets/delete', need('tickets'), need('remove'), (req, res) => {
+  const picked = [req.body.ids || []].flat().slice(0, 200).map((x) => one('SELECT * FROM tickets WHERE id=?', Number(x) || 0)).filter(Boolean), list = picked.filter((t) => mayDelete(t, req.admin)), kept = picked.length - list.length;
+  const apps = [...new Set(list.map((t) => t.channel).filter(outside))].map(channelName).join(' and '), many = list.length > 1;
+  if (!list.length) return res.status(400).send(show(req, 'Nothing to delete', h`<p>${kept ? 'Only a super admin can delete a complaint.' : 'Tick at least one ticket first.'} <a href="/admin/tickets">Back to tickets</a></p>`));
+  if (req.body.sure === '1') { deleteTickets(list, req.admin); return res.redirect('/admin/tickets?gone=1'); }
+  return res.send(show(req, many ? `Delete ${list.length} tickets?` : `Delete ${ref(list[0].id)}?`, card('', h`<ul class="list">${list.map((t) => h`<li><b>${ref(t.id)}, ${t.name}</b><span>${t.subject}${t.category === 'complaint' && ' (complaint)'}</span></li>`)}</ul><p>This removes ${many ? 'them' : 'it'} for good, with all messages and any emails about ${many ? 'them' : 'it'}, including emails still waiting to be sent. The customer will not see ${many ? 'them' : 'it'} on the website any more.${apps && ` Messages already in their ${apps} app stay there.`} It cannot be undone.</p>${list.some((t) => t.category === 'complaint') && note('bad', 'This includes a complaint. You may have to show later how it was handled.')}${kept > 0 && h`<p>${kept} complaint${kept > 1 ? 's' : ''} will be kept. Only a super admin can delete those.</p>`}
+<form method="post" class="row">${list.map((t) => h`<input type="hidden" name="ids" value="${t.id}">`)}<button class="btn danger" name="sure" value="1">Delete for good</button><a class="btn plain" href="${many ? '/admin/tickets' : `/admin/tickets/${list[0].id}`}">Keep ${many ? 'them' : 'it'}</a></form>`)));
+});
+const saveNote = (req, p) => (req.body.drop ? dropNote(p, req.body.drop, req.admin) : addNote(p, req.body.note, req.admin));
+admin.post('/tickets/:id/notes', need('tickets'), getTicket, (req, res) => { saveNote(req, ofTicket(req.ticket)); res.redirect(`/admin/tickets/${req.ticket.id}?ok=1`); });
 admin.get('/tickets/:id', need('tickets'), getTicket, (req, res) => res.send(ticketPage(req, req.ticket)));
 admin.post('/tickets/:id', need('tickets'), getTicket, async (req, res) => {
   const t = req.ticket, text = String(req.body.message || '').trim();
   if (req.body.do === 'draft') {
     // Drafting by hand never sends, whatever mode is set.
     const r = await answer(t.id, true);
+    if (!one('SELECT 1 FROM tickets WHERE id=?', t.id)) return res.redirect('/admin/tickets');
     return res.send(ticketPage(req, t, r === 'off' ? note('bad', 'The AI provider for this kind of ticket is switched off. Turn it on under AI.') : r === 'error' ? note('bad', 'AI could not write a draft. The reason is in the notes.') : r === 'refused' ? note('bad', 'This customer has not agreed to AI reading this chat.') : ''));
   }
   if (!text) return res.send(ticketPage(req, t, note('bad', 'Write a message first.')));
@@ -169,7 +183,7 @@ admin.get('/customers/:id', need('customers'), (req, res) => {
   if (!c) return res.status(404).send(show(req, 'Customer not found', ''));
   const t = all('SELECT * FROM tickets WHERE customer_id=? ORDER BY id DESC', c.id);
   res.send(show(req, c.company || c.name, h`<dl class="facts"><div><dt>Contact</dt><dd>${c.name}, ${c.email}</dd></div><div><dt>Account</dt><dd>${c.kind === 'company' ? 'Company' : 'Individual'}</dd></div><div><dt>Country</dt><dd>${countryName(c.country)}</dd></div><div><dt>Home currency</dt><dd>${c.currency}</dd></div><div><dt>Email</dt><dd>${c.verified ? 'Confirmed' : 'Not confirmed'}</dd></div><div><dt>Two-step login</dt><dd>${c.totp ? 'On' : 'Off'}</dd></div><div><dt>Accepted terms</dt><dd>${c.accepted || when(c.created)}</dd></div></dl>
-<form method="post" class="row"><button class="btn ${c.disabled ? '' : 'danger'}" name="do" value="${c.disabled ? 'enable' : 'disable'}">${c.disabled ? 'Allow log in again' : 'Block this account'}</button>${c.totp && h`<button class="btn plain" name="do" value="no2fa">Remove two-step login</button>`}</form><p class="row">${req.admin.can('tickets') && h`<a href="/admin/write?to=${c.id}">Write to them</a>`}<a href="/admin/customers/${c.id}/data">Download their information</a></p><h2>Tickets</h2>${table(['Reference', 'Subject', 'Status'], t.map((x) => [ref(x.id), req.admin.can('tickets') ? h`<a href="/admin/tickets/${x.id}">${x.subject}</a>` : x.subject, ST[x.status]]), 'No tickets yet.')}<h2>Close this account</h2><p>Deletes the account and its messages for good. Complaints are kept. Do this only when the customer asked and you have checked that it is them.</p><form method="post" class="form">${field('Type their email address to confirm', 'confirm', { type: 'email', attrs: 'autocomplete="off"' })}<button class="btn danger" name="do" value="close">Close and delete</button></form>`));
+<form method="post" class="row"><button class="btn ${c.disabled ? '' : 'danger'}" name="do" value="${c.disabled ? 'enable' : 'disable'}">${c.disabled ? 'Allow log in again' : 'Block this account'}</button>${c.totp && h`<button class="btn plain" name="do" value="no2fa">Remove two-step login</button>`}</form><p class="row">${req.admin.can('tickets') && h`<a href="/admin/write?to=${c.id}">Write to them</a>`}<a href="/admin/customers/${c.id}/data">Download their information</a></p>${card(`Notes about ${c.name}`, notesCard(ofCustomer(c), `/admin/customers/${c.id}/notes`, req.admin))}<h2>Tickets</h2>${table(['Reference', 'Subject', 'Status'], t.map((x) => [ref(x.id), req.admin.can('tickets') ? h`<a href="/admin/tickets/${x.id}">${x.subject}</a>` : x.subject, ST[x.status]]), 'No tickets yet.')}<h2>Close this account</h2><p>Deletes the account and its messages for good. Complaints are kept. Do this only when the customer asked and you have checked that it is them.</p><form method="post" class="form">${field('Type their email address to confirm', 'confirm', { type: 'email', attrs: 'autocomplete="off"' })}<button class="btn danger" name="do" value="close">Close and delete</button></form>`));
 });
 admin.get('/customers/:id/data', need('customers'), (req, res) => {
   const id = Number(req.params.id) || 0;
@@ -177,6 +191,7 @@ admin.get('/customers/:id/data', need('customers'), (req, res) => {
   audit(req.admin, 'Downloaded customer information', `Customer ${id}`);
   download(res, `whitmore-customer-${id}.json`, 'application/json; charset=utf-8', JSON.stringify(personalData(id), null, 2));
 });
+admin.post('/customers/:id/notes', need('customers'), (req, res) => { const c = one('SELECT * FROM customers WHERE id=?', Number(req.params.id) || 0); if (!c) return res.redirect('/admin/customers'); saveNote(req, ofCustomer(c)); return res.redirect(`/admin/customers/${c.id}?ok=1`); });
 admin.post('/customers/:id', need('customers'), (req, res) => {
   const id = Number(req.params.id) || 0, act = req.body.do;
   const c = one('SELECT * FROM customers WHERE id=?', id);

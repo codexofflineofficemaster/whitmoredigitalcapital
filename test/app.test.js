@@ -166,12 +166,13 @@ test('chat: asks for a name and an email, gives a ticket number, and works with 
   const x = talk(); await x.say('hello'); await x.say('Kim'); await x.say('skip'); await x.say('skip'); assert.deepEqual([newest().name, newest().email, newest().stage], ['Kim', '', null]);
   assert.equal((await x.act('end')).closed, true); await x.say('again'); assert.equal((await x.get()).closed, false);
 });
+let agent; // Setting up admins is rate limited, so later tests share these.
 test('chat: the AI answers, a person takes over at any time, and can give it back', async () => {
   const real = globalThis.fetch, sent = []; let reply = { reply: 'Read [fees](/fees).', simple: true, needs_human: false }, hold = null;
   globalThis.fetch = async (u, o) => { if (!String(u).includes('api.deepseek.com')) return real(u, o); sent.push(o.body); if (hold) await hold; return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(reply) } }] })); };
   for (const [k, x] of [['deepseek_on', '1'], ['deepseek_key', 'k'], ['job_chat_provider', 'deepseek'], ['job_chat_mode', 'auto']]) setSetting(k, x);
   try {
-    const boss = await newAdmin('chatter@example.com', 'admin', ['tickets']), post = (id, b) => boss(`/admin/chat/${id}`, b), v = talk();
+    const boss = agent = await newAdmin('chatter@example.com', 'admin', ['tickets']), post = (id, b) => boss(`/admin/chat/${id}`, b), v = talk();
     await v.say('What are the fees?'); await v.say('Bo'); await v.say('bo@example.com'); const { id } = newest(); await soon(async () => (await v.get()).messages.at(-1).from === 'ai');
     assert.match((await v.get()).messages.at(-1).html, /<a href="\/fees">/); assert.ok(sent[0].includes('What are the fees?') && !sent[0].includes('bo@example.com'), 'the AI does not get the email address');
     assert.equal(JSON.parse((await boss('/admin/chat/list')).text).open.find((t) => t.id === id).state, 'ai');
@@ -267,6 +268,41 @@ test('whatsapp: only signed messages count, once, and problems show without stop
     await hook({ contacts: [{ profile: { name: 'Hidden' }, user_id: 'US.9' }], messages: [{ from_user_id: 'US.9', id: 'h1', type: 'text', text: { body: 'hello' } }] }); await soon(() => w.sent.some((m) => m.to === 'US.9'));
     run('UPDATE tickets SET heard=? WHERE id=?', new Date(Date.now() - 25 * 36e5).toISOString(), t.id); assert.match((await boss(`/admin/chat/${t.id}`, { do: 'send', text: 'late' })).text, /within 24 hours/);
   } finally { w.done(); aiOn(false); run("DELETE FROM health WHERE key='whatsapp'"); }
+});
+test('deleting: only with permission, complaints only by a super admin, and a number is never used twice', async () => {
+  const staff = agent, v = talk(); await v.say('Please delete me'); await v.say('Del'); await v.say('del@example.com');
+  const t = newest(), rm = (c, id, sure) => c('/admin/tickets/delete', { ids: String(id), ...(sure ? { sure: '1' } : {}) });
+  await boss(`/admin/chat/${t.id}`, { do: 'send', text: 'Hello Del' });
+  run("INSERT INTO outbox(recipient,subject,html,text,status,created) VALUES('del@example.com',?,'','','waiting','x')", `[WDC-${t.id}] Your chat`);
+  assert.equal((await rm(staff, t.id, true)).status, 403); assert.equal((await staff(`/admin/chat/${t.id}`, { do: 'delete' })).status, 403); assert.doesNotMatch((await staff(`/admin/tickets/${t.id}`)).text, /Delete this ticket/);
+  run(`UPDATE admins SET perms='["tickets","remove"]' WHERE email='chatter@example.com'`); run("UPDATE tickets SET category='complaint' WHERE id=?", t.id);
+  assert.match((await staff(`/admin/chat/${t.id}`, { do: 'delete' })).text, /super admin/); assert.equal((await rm(staff, t.id, true)).status, 400); run("UPDATE tickets SET category='support' WHERE id=?", t.id);
+  assert.match((await rm(staff, t.id)).text, /cannot be undone/); assert.ok(one('SELECT 1 FROM tickets WHERE id=?', t.id), 'the first step only asks');
+  assert.deepEqual(JSON.parse((await staff(`/admin/chat/${t.id}`, { do: 'delete' })).text), { gone: true });
+  assert.ok(!one('SELECT 1 FROM messages WHERE ticket_id=?', t.id) && !one("SELECT 1 FROM outbox WHERE instr(subject,?)", `[WDC-${t.id}]`)); assert.equal((await staff(`/admin/chat/${t.id}`)).status, 404);
+  assert.equal((await v.get()).messages.length, 0); await v.say('hello again'); assert.equal(newest().id, t.id + 1, 'the old number is not used again');
+  assert.equal((await rm(boss, newest().id, true)).to, '/admin/tickets?gone=1'); assert.match((await boss('/admin/activity')).text, /Deleted ticket/);
+  // The AI is still writing when the chat is deleted.
+  const w = outsideWorld(), real = globalThis.fetch; let free; const hold = new Promise((r) => { free = r; }); globalThis.fetch = async (u, o) => { if (String(u).includes('deepseek')) await hold; return real(u, o); }; aiOn(true);
+  try { const x = talk(); await x.say('What are the fees?'); await x.say('Al'); await x.say('al@example.com'); const { id } = newest(); await soon(() => T.working.has(id)); await boss(`/admin/chat/${id}`, { do: 'delete' }); free(); await soon(() => !T.working.has(id)); assert.ok(!one('SELECT 1 FROM messages WHERE ticket_id=?', id)); } finally { w.done(); aiOn(false); }
+});
+test('notes about a person follow them, stay with the team, and go when they go', async () => {
+  const v = talk(); await v.say('First question'); const a = newest(), ab = (id, b) => boss(`/admin/chat/${id}`, b), about = async (id) => JSON.parse((await ab(id)).text).about.map((n) => n.text);
+  await ab(a.id, { do: 'about', text: 'Prefers <calls>' }); await v.say('Noa'); await v.say('Noa@example.com');
+  const v2 = talk(); await v2.say('Second question'); await v2.say('Noa'); await v2.say('noa@example.com'); const b = newest(); assert.deepEqual(await about(b.id), ['Prefers <calls>'], 'a note written before the address was given still follows');
+  assert.ok(!JSON.stringify([await v.get(), await v2.get()]).includes('Prefers')); assert.match((await boss(`/admin/tickets/${b.id}`)).text, /Prefers &lt;calls&gt;/);
+  const x = talk(); await x.say('Someone else'); await x.say('Zed'); await x.say('zed@example.com'); assert.deepEqual(await about(newest().id), []); assert.equal((await ab(newest().id, { do: 'forget', note: String(one('SELECT max(id) n FROM people_notes').n) })).status, 400, 'only from the person it belongs to');
+  assert.ok(!JSON.stringify(new DatabaseSync(path.join(process.env.DATA_DIR, 'whitmore.db'), { readOnly: true }).prepare('SELECT * FROM people_notes').all()).match(/Prefers|noa@/i), 'stored encrypted');
+  await boss(`/admin/tickets/${b.id}/notes`, { note: 'Second note' }); await ab(a.id, { do: 'delete' }); assert.equal((await about(b.id)).length, 2, 'kept while they have another chat');
+  await boss(`/admin/tickets/${b.id}/notes`, { drop: String(one('SELECT max(id) n FROM people_notes').n) }); assert.equal((await about(b.id)).length, 1); await ab(b.id, { do: 'delete' }); assert.equal(one('SELECT count(*) n FROM people_notes').n, 0);
+});
+test('messaging app icons show on the website only when connected and switched on', async () => {
+  const home = async () => (await client()('/')).text, was = ['telegram_bot', 'whatsapp_number'].map((k) => [k, setting(k)]);
+  try {
+    setSetting('telegram_bot', ''); setSetting('whatsapp_number', ''); assert.doesNotMatch(await home(), /chat-apps/);
+    setSetting('telegram_bot', 'WhitmoreTestBot'); setSetting('whatsapp_number', '+1 555 010 0000'); const t = await home(); assert.match(t, /class="chat-apps">.*wa\.me\/15550100000.*t\.me\/WhitmoreTestBot/s); assert.match(t, /class="foot-apps"/);
+    setSetting('whatsapp_public', '0'); assert.doesNotMatch(await home(), /wa\.me/);
+  } finally { setSetting('whatsapp_public', '1'); for (const [k, x] of was) setSetting(k, x); }
 });
 let dash; // Registering is rate limited, so a later test closes this account.
 test('the customer dashboard shows real figures only', async () => {

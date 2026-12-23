@@ -3,7 +3,7 @@
  * The assistant asks for a name and an email in the conversation, then answers. A person can take over at any time.
  */
 import { Router } from 'express';
-import { all, one, run, now, setting, lock } from './db.js';
+import { all, one, run, now, setting, lock, NEXT_TICKET } from './db.js';
 import { md } from './html.js';
 import { token, sha } from './security.js';
 import { setCookie, readCookie, limit } from './auth.js';
@@ -12,6 +12,7 @@ import { is, mark, clear } from './live.js';
 import { alertTeam } from './push.js';
 import { search } from './pages.js';
 import { LIVE, channelName, outside } from './channels.js';
+import { gaveEmail } from './people.js';
 
 export const chat = Router();
 const get = (id) => one('SELECT * FROM tickets WHERE id=?', id);
@@ -50,7 +51,7 @@ export async function respond(id) {
 /** One step of the opening questions. Returns true while there is still something to ask. */
 function intake(t, text) {
   const email = findEmail(text), rest = cleanName(text.replace(email || '\0', '').replace(/[,;]+\s*$/, '').replace(/\b(and )?(my )?e-?mail( address)?( is)?:?\s*$/i, '').trim());
-  if (email && !t.email) run('UPDATE tickets SET email=? WHERE id=?', outside(t.channel) ? lock(email) : email, t.id);
+  if (email && !t.email) { run('UPDATE tickets SET email=? WHERE id=?', outside(t.channel) ? lock(email) : email, t.id); gaveEmail(t.id, email); }
   if (t.stage === 'name') {
     if (rest && looksLikeName(rest)) run('UPDATE tickets SET name=? WHERE id=?', rest.slice(0, 80), t.id);
     else if (!email && t.asked < 1) { run('UPDATE tickets SET asked=asked+1 WHERE id=?', t.id); say(t.id, 'bot', 'I will answer that in a moment. What name should I use for you?', 1); return true; }
@@ -104,7 +105,7 @@ chat.post('/chat', limit('chat', 60, 10), (req, res, next) => (mine(req) && mine
   if (!t || t.status === 'closed') {
     const k = token(), c = req.customer;
     setCookie(res, 'chat', k, 7 * 864e5);
-    const id = Number(run("INSERT INTO tickets(subject,category,channel,status,customer_id,email,name,token,created,updated,handler,stage) VALUES(?,'support','chat','open',?,?,?,?,?,?,'ai',?)", text.slice(0, 80), c?.id ?? null, c?.email || '', c?.name || 'Visitor', sha(k), now(), now(), c ? null : 'name').lastInsertRowid);
+    const id = Number(run(`INSERT INTO tickets(id,subject,category,channel,status,customer_id,email,name,token,created,updated,handler,stage) VALUES(${NEXT_TICKET},?,'support','chat','open',?,?,?,?,?,?,'ai',?)`, text.slice(0, 80), c?.id ?? null, c?.email || '', c?.name || 'Visitor', sha(k), now(), now(), c ? null : 'name').lastInsertRowid);
     mark('visitor', id);
     say(id, 'customer', text);
     // Some people give their address in the first message.

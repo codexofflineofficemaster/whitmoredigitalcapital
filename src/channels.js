@@ -19,6 +19,7 @@ export const blocked = (t) => (outside(t.channel) ? plugs[t.channel] ? plugs[t.c
 
 /** The team sees that a message did not arrive, and why. */
 export function failed(m, why) {
+  if (!one('SELECT 1 FROM messages WHERE id=?', m.id)) return; // Deleted while we were sending.
   run('UPDATE messages SET sent=-1 WHERE id=?', m.id);
   if (['agent', 'ai'].includes(m.author)) run("INSERT INTO messages(ticket_id,author,body,created) VALUES(?,'note',?,?)", m.ticket_id, lock(`Not delivered. ${why}`), now());
 }
