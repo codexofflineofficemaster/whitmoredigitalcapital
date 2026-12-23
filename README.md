@@ -27,9 +27,9 @@ Use one server that keeps a permanent disk, with HTTPS in front. Set `NODE_ENV=p
 
 ## First steps in admin (`/admin`)
 
-1. **Settings:** legal name, postal address, email server, countries.
+1. **Settings:** legal name, email server, countries, social accounts. The postal address is only for newsletter emails and never appears on the website.
 2. **AI:** add a key, press "Save and test", then choose a provider and mode for each job.
-3. **Pages:** have a lawyer review Terms, Privacy and Risk before launch. They are drafts.
+3. **Pages:** have a lawyer review every page linked from `/legal` before launch. They are drafts.
 
 ## Rules built into the code
 
@@ -52,4 +52,4 @@ Use one server that keeps a permanent disk, with HTTPS in front. Set `NODE_ENV=p
 
 ## Adding starting content later
 
-New plans or guides that should reach sites already running go in a new step at the end of `STEPS` in `src/db.js`. Each step runs once. Edits and deletions made in admin are left alone. Page wording lives in `src/copy.js` and `src/defaults.js`; text edited in admin wins over both.
+New plans or guides that should reach sites already running go in a new step at the end of `STEPS` in `src/db.js`. Each step runs once. Edits and deletions made in admin are left alone. Page wording lives in `content/pages/`, `src/copy.js`, `src/more-copy.js` and `src/defaults.js`. A new file in `content/pages/` becomes a new page at its `route`, and appears in admin, search and the site map by itself; text edited in admin wins over both.

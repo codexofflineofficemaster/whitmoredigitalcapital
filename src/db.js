@@ -53,7 +53,10 @@ export function setSetting(key, value) {
   const v = SECRET.has(key) ? (value ? seal(value) : '') : String(value);
   run('INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', key, v);
 }
-export const block = (key) => one('SELECT value FROM blocks WHERE key=?', key)?.value ?? BLOCKS[key]?.text ?? '';
+/** Settings that page text can quote, written as {{loan_warn}} and so on. */
+const QUOTED = ['management_fee', 'loan_fee', 'loan_warn', 'loan_sale', 'loan_hours', 'company_name', 'legal_name'];
+export const block = (key) => blockRaw(key).replace(/\{\{(\w+)\}\}/g, (m, k) => (QUOTED.includes(k) ? setting(k) || (k === 'legal_name' ? setting('company_name') : '') : m));
+export const blockRaw = (key) => one('SELECT value FROM blocks WHERE key=?', key)?.value ?? BLOCKS[key]?.text ?? '';
 export function audit(admin, action, detail = '') {
   run('INSERT INTO audit(admin_id,who,action,detail,created) VALUES(?,?,?,?,?)', admin?.id ?? null, admin?.name ?? 'System', action, String(detail).slice(0, 2000), now());
 }
@@ -74,6 +77,11 @@ const STEPS = [
     addArticles(loadArticles().filter((a) => a.no <= 10));
   },
   () => { addPlans('fixed', FIXED); addArticles(loadArticles().filter((a) => a.no > 10 && a.no <= 20)); },
+  () => {
+    if (!all('PRAGMA table_info(customers)').some((c) => c.name === 'accepted')) db.exec('ALTER TABLE customers ADD COLUMN accepted TEXT');
+    run('INSERT OR IGNORE INTO templates VALUES(?,?,?)', 'newsletter', TEMPLATES.newsletter.subject, TEMPLATES.newsletter.body);
+    addArticles(loadArticles().filter((a) => a.no > 20 && a.no <= 40));
+  },
 ];
 db.exec('BEGIN IMMEDIATE');
 try {

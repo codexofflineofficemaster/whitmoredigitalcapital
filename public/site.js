@@ -122,6 +122,19 @@ if ($('[data-live]')) {
   };
   setInterval(pull, 60000); document.addEventListener('visibilitychange', pull);
 }
+const bar = $('#cookie');
+if (bar) {
+  let seen = true; try { seen = localStorage.getItem('cookie-note') === '1'; } catch { /* storage is off, so do not ask on every page */ }
+  bar.hidden = seen;
+  $('button', bar).addEventListener('click', () => { bar.hidden = true; try { localStorage.setItem('cookie-note', '1'); } catch { /* fine */ } });
+}
+const toc = $('.toc');
+if (toc) {
+  if (matchMedia('(max-width:999px)').matches) toc.open = false;
+  const links = [...toc.querySelectorAll('a')], parts = links.map((a) => document.getElementById(a.hash.slice(1)));
+  const mark = () => { let i = parts.findLastIndex((p) => p && p.getBoundingClientRect().top < 140); if (i < 0) i = 0; links.forEach((a, k) => a.classList.toggle('now', k === i)); };
+  addEventListener('scroll', mark, { passive: true }); mark();
+}
 const drops = document.querySelectorAll('.top details');
 const shut = (but) => { if (matchMedia('(min-width:941px)').matches) for (const d of drops) if (d !== but) d.open = false; };
 document.addEventListener('click', (e) => shut(e.target.closest('.top details')));

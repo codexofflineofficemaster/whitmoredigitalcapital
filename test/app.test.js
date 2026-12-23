@@ -12,7 +12,8 @@ const { checkClaims } = await import('../src/claims.js');
 const sec = await import('../src/security.js');
 const { invite, parseCsv } = await import('../src/admin.js');
 const { receive } = await import('../src/mail.js');
-const { PATHS } = await import('../src/pages.js');
+const { PAGES, search } = await import('../src/pages.js');
+const PATHS = [...PAGES.keys()];
 const T = await import('../src/tickets.js');
 const { md } = await import('../src/html.js');
 let server, base;
@@ -192,7 +193,7 @@ test('loan levels must make sense', async () => {
 test('every link on the public pages works', async () => {
   const c = client(), seen = new Set(['/']);
   for (const u of seen) { const r = await c(u); assert.ok(r.status < 400, `${u} ${r.status}`); if (!/^text|<html/.test(r.text.slice(0, 200)) || /^\/(login|register|forgot)/.test(u)) continue; for (const [, x] of r.text.matchAll(/href="(\/[^"#?]*)/g)) if (!/\.\w+$/.test(x)) seen.add(x); }
-  assert.ok(seen.size > 45);
+  assert.ok(seen.size > 95);
 });
 test('an update keeps the data of a site already running', async () => {
   const { execFileSync } = await import('node:child_process'); const { DatabaseSync } = await import('node:sqlite');
@@ -203,7 +204,7 @@ test('an update keeps the data of a site already running', async () => {
   d.exec("DELETE FROM plans WHERE kind='fixed'; DROP TABLE rates; DELETE FROM articles WHERE id>10; DELETE FROM articles WHERE slug='staking-explained'; UPDATE plans SET name='Our name' WHERE slug='core'; INSERT INTO blocks VALUES('home_title','Our headline'); INSERT INTO tickets(subject,category,channel,status,email,name,created,updated) VALUES('Keep','support','web','open','a@b.co','A','x','x'); PRAGMA user_version=0"); d.close();
   start(); start();
   d = new DatabaseSync(file); const n = (q) => Object.values(d.prepare(q).get())[0];
-  assert.equal(n("SELECT count(*) FROM plans WHERE kind='fixed'"), 5); assert.equal(n('SELECT count(*) FROM articles'), 19); assert.equal(n("SELECT name FROM plans WHERE slug='core'"), 'Our name');
+  assert.equal(n("SELECT count(*) FROM plans WHERE kind='fixed'"), 5); assert.equal(n('SELECT count(*) FROM articles'), 39); assert.equal(n("SELECT name FROM plans WHERE slug='core'"), 'Our name');
   assert.equal(n("SELECT value FROM blocks WHERE key='home_title'"), 'Our headline'); assert.equal(n('SELECT count(*) FROM tickets'), 1); d.close();
 });
 test('market prices and news: parsed, filtered, and hidden when out of date', async () => {
@@ -231,4 +232,29 @@ test('the shine setting changes the public pages, not admin', async () => {
   assert.ok((await c('/')).text.includes('shine s2')); assert.ok(!(await a('/admin/settings')).text.includes('shine s2'));
   assert.equal((await a('/admin/settings', { part: 'look', shine: '3' })).status, 302); assert.ok((await c('/fees')).text.includes('shine s3'));
   await a('/admin/settings', { part: 'look', shine: '"><script>' }); assert.equal(setting('shine'), '3'); setSetting('shine', '2');
+});
+test('newsletter: nothing is kept until the person confirms, and leaving works', async () => {
+  const c = client(), e = 'reader@example.com', saved = () => one('SELECT * FROM contacts WHERE email=?', e);
+  assert.equal((await c('/newsletter', { email: e })).status, 400, 'needs agreement');
+  assert.equal((await c('/newsletter', { email: 'nope', agree: 'on' })).status, 400);
+  assert.equal((await c('/newsletter', { email: e, agree: 'on' })).status, 200); assert.equal(saved(), undefined);
+  const u = new URL(one('SELECT text FROM outbox WHERE recipient=?', e).text.match(/http\S+/)[0]);
+  assert.equal((await c(u.pathname + u.search)).status, 200); assert.equal(saved(), undefined, 'opening the link is not enough');
+  assert.equal((await c(u.pathname + u.search.replace('reader', 'other'), { ok: '1' })).status, 400);
+  assert.equal((await c(u.pathname + u.search, { ok: '1' })).status, 200); assert.match(saved().source, /confirmed/);
+  await c(`/unsubscribe?e=${encodeURIComponent(e)}&s=${sec.sign(`unsub:${e}`)}`, { ok: '1' }); assert.equal(saved().unsubscribed, 1);
+});
+test('contact needs agreement, sign-up records it, and no postal address is shown', async () => {
+  const c = client(), form = { name: 'A', email: 'ask@example.com', topic: 'support', message: 'Hello' };
+  assert.equal((await c('/contact', form)).status, 400); assert.match((await c('/contact', { ...form, agree: 'on' })).text, /WDC-\d+/);
+  assert.match(one("SELECT accepted FROM customers WHERE email='person@example.com'").accepted, /version of/);
+  setSetting('postal_address', '12 Secret Street'); for (const u of PATHS) assert.ok(!(await c(u)).text.includes('Secret Street'), u); setSetting('postal_address', '');
+});
+test('search finds pages, guides and questions, and is safe', async () => {
+  assert.equal(search('scams')[0].path, '/avoid-scams'); assert.ok(search('margin call').some((r) => r.path.startsWith('/learn/'))); assert.ok(search('forgot password').some((r) => r.kind === 'Question')); assert.deepEqual(search('the'), []);
+  const r = await client()('/search?q=' + encodeURIComponent('"><script>x</script>')); assert.equal(r.status, 200); assert.ok(!r.text.includes('<script>x'));
+});
+test('page text shows the current figures, and links to a section exist', async () => {
+  const c = client(); setSetting('loan_warn', '137'); assert.match((await c('/how-borrowing-works')).text, /At 137% security/); setSetting('loan_warn', '130');
+  for (const u of PATHS) { const t = (await c(u)).text, main = t.slice(t.indexOf('<main'), t.indexOf('</main>')); assert.ok(!/\{\{|undefined|\[object/.test(main), u); for (const [, id] of main.matchAll(/href="#([^"]+)"/g)) assert.ok(t.includes(`id="${id}"`), `${u}#${id}`); assert.equal(t.match(/<h1/g).length, 1, u); }
 });

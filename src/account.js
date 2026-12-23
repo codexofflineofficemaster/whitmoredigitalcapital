@@ -9,9 +9,10 @@ import { REGIONS, countryName, CURRENCIES } from './defaults.js';
 import { sendTemplate, link } from './mail.js';
 import { openTicket, addMessage, answer, history, ref } from './tickets.js';
 import { isEmail } from './public.js';
+import { openCountries } from './pages.js';
 
 export const account = Router();
-export const openCountries = () => { const off = setting('countries_off').split(','); return Object.fromEntries(Object.entries(REGIONS).map(([r, l]) => [r, l.filter((c) => !off.includes(c))])); };
+export { openCountries };
 const box = (req, title, body, msg) => page(req, { title, index: false, body: h`${hero(title)}<section class="wrap band narrow">${msg}${body}</section>` });
 const PW = 'minlength="12" maxlength="200" autocomplete="new-password"';
 const badPw = (p) => (typeof p !== 'string' || p.length < 12 || p.length > 200 ? 'Use a password of at least 12 characters.' : /^(.)\1+$|password|123456|qwerty/i.test(p) ? 'That password is too easy to guess.' : '');
@@ -23,7 +24,7 @@ ${field('Email', 'email', { type: 'email', value: v.email, attrs: 'autocomplete=
 <label>Country<select name="country" required><option value="">Choose</option>${Object.entries(openCountries()).map(([r, l]) => h`<optgroup label="${r}">${l.map((c) => [countryName(c), c]).sort().map(([n, c]) => h`<option value="${c}" ${raw(v.country === c ? 'selected' : '')}>${n}</option>`)}</optgroup>`)}</select></label>
 ${select('Home currency', 'currency', CURRENCIES.map((c) => [c, c]), v.currency || 'USD')}
 ${field('Password', 'password', { type: 'password', hint: 'At least 12 characters', attrs: PW })}
-<label class="check"><input type="checkbox" name="agree" required> <span>I am 18 or over and accept the <a href="/terms">terms</a> and <a href="/privacy">privacy notice</a>.</span></label>
+<label class="check"><input type="checkbox" name="agree" required> <span>I am 18 or over and accept the <a href="/terms" target="_blank">terms of use</a>, the <a href="/privacy" target="_blank">privacy notice</a> and <a href="/electronic-documents" target="_blank">electronic documents</a>.</span></label>
 <button class="btn">Create account</button><p>Already have one? <a href="/login">Log in</a></p></form>`;
 account.get('/register', (req, res) => (req.customer ? res.redirect('/account') : res.send(box(req, 'Create an account', regForm()))));
 account.post('/register', limit('register', 8, 60), async (req, res) => {
@@ -34,7 +35,7 @@ account.post('/register', limit('register', 8, 60), async (req, res) => {
   if (err) return res.status(400).send(box(req, 'Create an account', regForm(b), note('bad', err)));
   const pw = await hashPassword(b.password);
   if (one('SELECT 1 FROM customers WHERE email=?', email)) return res.status(400).send(box(req, 'Create an account', regForm(b), note('bad', 'We could not create that account. If you already have one, log in or reset your password.')));
-  const id = Number(run('INSERT INTO customers(email,password,kind,name,company,country,currency,created) VALUES(?,?,?,?,?,?,?,?)', email, pw, b.kind === 'company' ? 'company' : 'person', b.name.trim().slice(0, 80), b.kind === 'company' ? b.company.trim().slice(0, 120) : null, b.country, b.currency, now()).lastInsertRowid);
+  const id = Number(run('INSERT INTO customers(email,password,kind,name,company,country,currency,created,accepted) VALUES(?,?,?,?,?,?,?,?,?)', email, pw, b.kind === 'company' ? 'company' : 'person', b.name.trim().slice(0, 80), b.kind === 'company' ? b.company.trim().slice(0, 120) : null, b.country, b.currency, now(), `${when(now())}, version of ${setting('legal_date')}`).lastInsertRowid);
   sendTemplate('verify', email, { name: b.name, link: link(`/verify?t=${makeToken('verify', id, 864e5)}`) });
   startSession(res, 'customer', id, 'full');
   res.redirect('/account');
