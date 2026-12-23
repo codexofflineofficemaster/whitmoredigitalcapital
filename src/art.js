@@ -12,7 +12,7 @@ function ring(r, amp, waves, turns, phase, n = 420) {
 }
 const layer = (cls, list) => `<g class="${cls}">${list.map((d) => `<path d="${d}"/>`).join('')}</g>`;
 const many = (k, f) => Array.from({ length: k }, (_, i) => f(i / k));
-export const rosetteSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" fill="none" stroke-width="1.1"><style>g{opacity:.72}.r1{stroke:#1f8a4c}.r2{stroke:#22e676}.r3{stroke:#c8ffdf}.disc{fill:#000}.seal{stroke:#fff;stroke-width:3.2;opacity:1}</style>
+export const rosetteSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" fill="none" stroke-width="1.1"><style>g{opacity:.72}.r1{stroke:#8fe3cf}.r2{stroke:#ffb49c}.r3{stroke:#f1fff9}.disc{fill:#12716f}.seal{stroke:#fff;stroke-width:3.2;opacity:1}</style>
 ${layer('r1', many(9, (p) => ring(430, 46, 36, 1, p * 6.283)))}
 ${layer('r2', many(8, (p) => ring(318, 62, 18, 1, p * 6.283)))}
 ${layer('r3', many(8, (p) => ring(205, 48, 12, 1, p * 6.283)))}
@@ -22,6 +22,5 @@ export const rosette = raw('<img class="rosette" src="/icons/rosette.svg" alt=""
 function wPaths() {
   return '<path d="M2 4 15 36 24 14"/><path d="M24 14 33 36 46 4"/><path d="M10 4 19.500 27"/><path d="M38 4 28.500 27"/>';
 }
-export const coin = raw('<div class="coin"><img src="/icons/coin.webp" alt="" width="900" height="900" fetchpriority="high"></div>');
 export const mark = raw(`<svg class="mark" viewBox="0 0 48 40" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3.600" stroke-linecap="square" stroke-linejoin="miter">${wPaths()}</svg>`);
-export const iconSvg = (size, pad) => `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 100 100"><rect width="100" height="100" fill="#050d08"/><g transform="translate(${pad} ${50 - (40 * (100 - 2 * pad)) / 96}) scale(${(100 - 2 * pad) / 48})" fill="none" stroke="#22e676" stroke-width="3.600" stroke-linecap="square">${wPaths()}</g></svg>`;
+export const iconSvg = (size, pad) => `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 100 100"><rect width="100" height="100" fill="#0b5458"/><g transform="translate(${pad} ${50 - (40 * (100 - 2 * pad)) / 96}) scale(${(100 - 2 * pad) / 48})" fill="none" stroke="#fff" stroke-width="3.600" stroke-linecap="square">${wPaths()}</g></svg>`;
