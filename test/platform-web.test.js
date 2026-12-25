@@ -74,15 +74,43 @@ test('sandbox wallet fixtures are admin-enabled, customer-selectable and disable
   const id=randomUUID();
   r=await request('/account/sandbox',a,{kind:'deposit',profile_id:p.id,amount:'0.1',id});
   assert.equal(r.status,302);
+  const checkout='/account/sandbox/deposits/'+id;
+  assert.equal(r.headers.get('location'),checkout);
+  assert.match(await (await request(checkout,a)).text(),/data:image\/png;base64/);
+  assert.equal((await request(checkout,session('customer',customer('other-wallet')))).status,404);
+  assert.equal((await request('/account/wallet',a)).headers.get('location'),'/account/sandbox');
+  for(const page of ['invest','loans']){
+    const dest=(await request('/account/'+page,a)).headers.get('location');
+    assert.match(dest,/^\/account\/sandbox\/products#/);
+    assert.equal((await request(dest,a)).status,200);
+  }
   assert.match((await (await request('/account/sandbox',a)).text()),/SIM-FIXTURE-/);
   assert.equal((await request('/admin/sandbox/wallets/requests/'+id+'/review',staff,{action:'approve'})).status,400);
   assert.equal((await request('/admin/sandbox/wallets/requests/'+id+'/scenario',staff,{scenario:'observe',event_id:randomUUID()})).status,302);
   assert.equal((await request('/admin/sandbox/wallets/requests/'+id+'/scenario',staff,{scenario:'confirm',event_id:randomUUID()})).status,302);
   assert.equal((await request('/admin/sandbox/wallets/requests/'+id+'/review',staff,{action:'approve'})).status,302);
+  const second=session('admin',admin('second-finance',['sandbox_money']));
+  const settle=who=>request('/admin/sandbox/wallets/requests/'+id+'/review',who,{action:'settle'});
+  assert.equal((await settle(staff)).status,400);
+  assert.equal((await settle(second)).status,302);
+  assert.equal((await settle(second)).status,400);
+  const receipt=await (await request(checkout,a)).text();
+  assert.match(receipt,/Credited to the sandbox balance/);
+  assert.doesNotMatch(receipt,/Test reference only/);
+  assert.match(await (await request('/account',a)).text(),/0\.1 BTC:bitcoin/);
+  const stale=randomUUID();
+  await request('/account/sandbox',a,{kind:'deposit',profile_id:p.id,amount:'1',id:stale});
+  const path='/admin/sandbox/wallets/requests/'+stale;
+  for(const scenario of ['observe','confirm'])assert.equal((await request(path+'/scenario',staff,{scenario,event_id:randomUUID()})).status,302);
+  run("UPDATE sandbox_wallet_intents SET expires_at='2000-01-01' WHERE request_id=?",stale);
+  assert.equal((await request(path+'/review',staff,{action:'approve'})).status,400);
+  assert.match(await (await request('/account/sandbox/deposits/'+stale,a)).text(),/strong>expired/);
   assert.match(await (await request('/account/sandbox/statement/json',a)).text(),/FICTIONAL SANDBOX STATEMENT/);
   assert.equal((await request('/admin/sandbox/reconciliation',staff)).status,200);
   delete process.env.WHITMORE_SANDBOX;
   assert.equal((await request('/account/sandbox',a)).status,404);
+  assert.equal((await request(checkout,a)).status,404);
+  assert.doesNotMatch(await (await request('/account',a)).text(),/Sandbox balances/);
 });
 test('NOWPayments provider test page requires staff and keeps test addresses and credentials private',async()=>{
   process.env.WHITMORE_SANDBOX='1';
