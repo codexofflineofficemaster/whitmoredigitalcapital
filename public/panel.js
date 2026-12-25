@@ -52,3 +52,22 @@ if (smtpTest) {
     btn.disabled = false; btn.textContent = was;
   });
 }
+
+// Settings forms marked "live" save in place, with no page reload. Each shows a short result under it.
+for (const form of document.querySelectorAll('form.live')) {
+  const said = document.createElement('p'); said.className = 'note'; said.setAttribute('role', 'status'); said.hidden = true; form.after(said);
+  let last = null;
+  form.addEventListener('click', (e) => { last = e.target.closest('button'); });
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const data = new FormData(form); if (last && last.name) data.append(last.name, last.value);
+    const btns = form.querySelectorAll('button'); for (const b of btns) b.disabled = true; said.hidden = true;
+    try {
+      const r = await fetch(form.getAttribute('action') || location.pathname, { method: 'POST', headers: { 'x-ajax': '1' }, body: new URLSearchParams(data) });
+      if (r.redirected) { location.href = '/admin/login'; return; }
+      const d = await r.json().catch(() => ({ error: 'Something went wrong. Please try again.' }));
+      said.textContent = d.ok || d.error || 'Saved.'; said.className = `note ${r.ok && !d.error ? 'good' : 'bad'}`; said.hidden = false;
+    } catch { said.textContent = 'Could not reach the server. Please try again.'; said.className = 'note bad'; said.hidden = false; }
+    for (const b of btns) b.disabled = false;
+  });
+}

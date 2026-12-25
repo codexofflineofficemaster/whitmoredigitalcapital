@@ -697,3 +697,20 @@ test('replies and notes send without a page reload, and the SMTP test box sends 
     assert.match(JSON.parse((await boss('/admin/settings/test-mail', { to: 'me@example.com' })).text).error, /Fill in the sending server/);
   } finally { app.set('trust proxy', 0); }
 });
+test('settings forms save without a page reload', async () => {
+  app.set('trust proxy', 1);
+  try {
+  const boss = await newAdmin('livesave@example.com', 'super', [], (() => { const c = client(); return (u, b, h = {}) => c(u, b, { 'x-forwarded-for': '203.0.113.88', ...h }); })());
+  // Without x-ajax the save still redirects (works with JavaScript off).
+  assert.equal((await boss('/admin/settings', { part: 'company', support_email: 'help@example.com' })).to, '/admin/settings?ok=1');
+  // With x-ajax it comes back as JSON and the value is stored, no redirect.
+  const ok = await boss('/admin/settings', { part: 'company', support_email: 'desk@example.com' }, { 'x-ajax': '1' });
+  assert.equal(ok.status, 200); assert.match(JSON.parse(ok.text).ok, /Saved/); assert.equal(setting('support_email'), 'desk@example.com');
+  // A bad value comes back as a JSON error, not an HTML page.
+  const bad = await boss('/admin/settings', { part: 'company', support_email: 'desk@example.com', alert_email: 'nope' }, { 'x-ajax': '1' });
+  assert.equal(bad.status, 400); assert.match(JSON.parse(bad.text).error, /team alerts/);
+  // A claim the site may not make is refused as JSON too.
+  const claim = await boss('/admin/settings', { part: 'company', support_email: 'desk@example.com', legal_name: 'FDIC insured bank' }, { 'x-ajax': '1' });
+  assert.equal(claim.status, 400); assert.ok(JSON.parse(claim.text).error.length > 0);
+  } finally { app.set('trust proxy', 0); }
+});
