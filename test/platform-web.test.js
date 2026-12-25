@@ -174,6 +174,21 @@ test('regular-site admin routes expose official provider tests without opening c
       assert.match(html,/2 currency codes returned/);assert.doesNotMatch(html,/fake-one-time-credential-not-real/);
       assert.equal(one("SELECT count(*) n FROM settings WHERE value LIKE '%fake-one-time-credential-not-real%'").n,0);
       assert.equal(one("SELECT count(*) n FROM audit WHERE detail LIKE '%fake-one-time-credential-not-real%'").n,0);
+      let reviews=0;
+      globalThis.fetch=async(url,options)=>{
+        assert.equal(url,'https://api.nowpayments.io/v1/payment/1234567');
+        assert.equal(options.method,'GET');assert.equal(options.headers['x-api-key'],liveSecret);
+        assert.equal(options.redirect,'error');reviews++;
+        return new Response(JSON.stringify({payment_id:'1234567',payment_status:'finished',price_amount:'1',price_currency:'usd',pay_amount:'0.00001',actually_paid:'0.00001',pay_currency:'btc',pay_address:'do-not-render-private-address'}));
+      };
+      const reviewForm={review_key:liveSecret,payment_reference:'1234567',expected_price:'1.00',expected_currency:'USD'};
+      assert.equal((await req(path+'/review-payment',finance,reviewForm)).status,403);
+      assert.equal((await req(path+'/review-payment',boss,reviewForm)).status,303);
+      assert.equal(reviews,1);
+      const reviewHtml=await (await req(path,boss)).text();
+      assert.match(reviewHtml,/Reference ending 4567/);assert.match(reviewHtml,/Matches provider quote/);
+      assert.doesNotMatch(reviewHtml,/do-not-render-private-address|fake-one-time-credential-not-real/);
+      assert.equal(one('SELECT count(*) n FROM sandbox_journal').n,0);
       globalThis.fetch=real;
       assert.match(await (await req('/admin/platform-status',boss)).text(),/Not open on this site/);
       assert.equal((await req('/admin/sandbox',boss)).status,404);

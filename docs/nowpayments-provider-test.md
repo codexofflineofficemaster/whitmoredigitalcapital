@@ -21,6 +21,10 @@ Use **Check provider connectivity** to call the public status endpoints of NOWPa
 
 A super administrator with two-step login can use **Verify production credential** on the HTTPS admin dashboard. This makes only the authenticated read-only currency-list request, does not save or redisplay the key, does not access balances or payment records, and records only the result, timestamp, and currency count. It never enables real payments or transfers. A successful response verifies that this endpoint responded with currency metadata, not that Whitmore has provider approval or that real transactions can be settled.
 
+## Existing production payment review
+
+A super administrator with two-step login can use **Review existing payment** on the HTTPS admin site to look up an existing authorized provider reference. Enter the original quoted price and its currency for an independent comparison with the provider's record. The one-time credential is not saved; the only request is an authenticated read-only GET for that payment ID. Original numeric tokens are compared exactly, and unknown/mismatched responses are rejected rather than automatically credited. The audit record saves only the reference suffix, provider-reported status, and comparison results, not payment amounts, addresses, account information or credentials. A finished status is not independent verification of wallet settlement; no customer records are credited or changed.
+
 ## What is and is not implemented
 
 The payment-test path contacts only the fixed official sandbox API and uses its real payment create and payment status operations. Test records keep provider payment ID, validated matching order and currency, and the observed status history. This initial integration uses authenticated polling, not callbacks. No addresses, payout requests, wallet secrets, real payments, customer information, investment returns or balance credits are sent or accepted. Results are available only to test staff; the test records are separate from the financial ledger. Real payment processing is blocked on every server, including production. Do not send cryptocurrency to a sandbox address. 

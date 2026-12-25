@@ -223,3 +223,38 @@ test('one-time production credential verification only makes a read-only currenc
   assert.equal((await p.checkProductionCredential(superId,secret)).status,'unexpected_response');
   assert.ok(!JSON.stringify(all('SELECT * FROM audit')).includes(secret));
 });
+test('existing payment review checks exact quotes and status without creating a payment or crediting a ledger',async()=>{
+  const id='12345678901234567890',secret='test-existing-payment-key-only';
+  let calls=0;
+  const observed=(overrides='')=>new Response('{"payment_id":12345678901234567890,"payment_status":"finished","price_amount":100.00,"price_currency":"usd","pay_amount":0.000000123456789012345678,"actually_paid":0.000000123456789012345677,"pay_currency":"btc","pay_address":"address-must-not-be-retained","outcome_amount":10,"order_description":"private-provider-data"'+overrides+'}');
+  globalThis.fetch=async(url,o)=>{
+    calls++;
+    assert.equal(url,'https://api.nowpayments.io/v1/payment/'+id);
+    assert.equal(o.method,'GET');assert.equal(o.redirect,'error');assert.equal(o.credentials,'omit');
+    assert.equal(o.headers['x-api-key'],secret);assert.equal(o.body,undefined);
+    return observed();
+  };
+  await assert.rejects(p.reviewExistingPayment(finance,secret,id,'100','usd'),/super administrator/);
+  await assert.rejects(p.reviewExistingPayment(superId,secret,'../../payment','100','usd'),/valid existing provider/);
+  await assert.rejects(p.reviewExistingPayment(superId,secret,id,'0','usd'),/positive quoted price/);
+  assert.equal(calls,0);
+  const got=await p.reviewExistingPayment(superId,secret,id,'100.0','USD');
+  assert.equal(got.result,'observed');assert.equal(got.providerStatus,'finished');
+  assert.equal(got.priceMatch,'match');assert.equal(got.quoteMatch,'below');assert.equal(got.referenceSuffix,'7890');
+  assert.equal(calls,1);
+  const got2=await p.reviewExistingPayment(superId,secret,id,'100.000000000000000001','USD');
+  assert.equal(got2.priceMatch,'mismatch');assert.equal(calls,2);
+  assert.equal(one('SELECT count(*) n FROM sandbox_journal').n,0);
+  const {all}=await import('../src/db.js');
+  const audit=JSON.stringify(all('SELECT * FROM audit'));
+  for(const disallowed of [secret,id,'address-must-not-be-retained','private-provider-data','0.000000123456789012345677'])assert.ok(!audit.includes(disallowed));
+  globalThis.fetch=async()=>new Response(JSON.stringify({payment_id:'9999',payment_status:'finished',price_amount:'100',price_currency:'usd',pay_amount:'0.01',actually_paid:'0.01',pay_currency:'btc'}));
+  assert.equal((await p.reviewExistingPayment(superId,secret,id,'100','usd')).result,'unexpected_response');
+  globalThis.fetch=async()=>new Response(JSON.stringify({payment_id:id,payment_status:'partially_paid',price_amount:'100',price_currency:'usd',pay_amount:'1e-8',actually_paid:'0',pay_currency:'btc'}));
+  const partial=await p.reviewExistingPayment(superId,secret,id,'100','usd');
+  assert.equal(partial.providerStatus,'partially_paid');assert.equal(partial.quoteMatch,'below');
+  assert.equal(p.testConfigured(),false);
+  globalThis.fetch=async()=>new Response(secret,{status:401});
+  assert.equal((await p.reviewExistingPayment(superId,secret,id,'100','usd')).result,'rejected');
+  assert.equal(one('SELECT count(*) n FROM sandbox_journal').n,0);
+});
