@@ -1,6 +1,7 @@
 /**
  * Real NOWPayments sandbox API integration, isolated from all customer and payment ledgers.
- * There is deliberately no production URL, destination wallet, payout, or real-money path.
+ * Only the provider's public production health endpoint is accessible read-only.
+ * There is deliberately no production payment, destination wallet, payout, or real-money path.
  */
 import { db, all, one, run, now, setting, setSetting, audit } from './db.js';
 import { PROD, APP_SECRET } from './env.js';
@@ -49,6 +50,47 @@ function access(operator) {
   const staff = one('SELECT role,perms,totp,disabled FROM admins WHERE id=?', operator);
   if (!staff || staff.disabled || !staff.totp || setting('admin_2fa') === '0' ||
       !(staff.role === 'super' || (!PROD && JSON.parse(staff.perms).includes('sandbox_money')))) fail('Authorized provider-test staff with two-step login required.', 403);
+}
+// This diagnostic is intentionally independent of the payment integration.
+// It can only make credential-free GET requests to two public status endpoints.
+const STATUS_URLS = Object.freeze({
+  production: 'https://api.nowpayments.io/v1/status',
+  sandbox: 'https://api-sandbox.nowpayments.io/v1/status'
+});
+const HEALTH = new Set(['reachable','http_error','unexpected_response','unreachable']);
+const HEALTH_ACTION = 'Checked NOWPayments public API availability';
+async function probeStatus(url) {
+  try {
+    const response = await fetch(url,{
+      method:'GET',headers:{accept:'application/json'},credentials:'omit',
+      redirect:'error',signal:AbortSignal.timeout(8000)
+    });
+    if (!response.ok) return 'http_error';
+    const raw=await response.text();
+    if(raw.length>4096) return 'unexpected_response';
+    let data;
+    try {data=JSON.parse(raw);} catch {data=raw;}
+    const message=typeof data==='string'?data:typeof data?.message==='string'?data.message:'';
+    return message.trim().toLowerCase()==='ok'?'reachable':'unexpected_response';
+  } catch {return 'unreachable';}
+}
+export async function checkAvailability(operator) {
+  access(operator);
+  const [production,sandbox]=await Promise.all([probeStatus(STATUS_URLS.production),probeStatus(STATUS_URLS.sandbox)]);
+  access(operator);
+  // Persist only the two status codes, never raw remote content or credentials.
+  audit(one('SELECT id,name,email FROM admins WHERE id=?',operator),HEALTH_ACTION,JSON.stringify({production,sandbox}));
+  return lastAvailability(operator);
+}
+export function lastAvailability(operator) {
+  access(operator);
+  const row=one('SELECT created,detail FROM audit WHERE admin_id=? AND action=? ORDER BY id DESC LIMIT 1',operator,HEALTH_ACTION);
+  if(!row)return null;
+  try {
+    const data=JSON.parse(row.detail);
+    if(!HEALTH.has(data.production)||!HEALTH.has(data.sandbox))return null;
+    return {production:data.production,sandbox:data.sandbox,checked:row.created};
+  } catch {return null;}
 }
 function ensureConfigured() {
   if (!testConfigured()) fail('Enable test mode and configure a sandbox API key first.', 503);

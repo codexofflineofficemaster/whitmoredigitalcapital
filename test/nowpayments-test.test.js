@@ -164,3 +164,33 @@ test('regular production admin can run only isolated provider sandbox tests; cus
   try {execFileSync(process.execPath,['--input-type=module','-e',code],{cwd:process.cwd(),env:{...process.env,NODE_ENV:'production',WHITMORE_SANDBOX:'0',DATA_DIR:dir,DB_FILE:path.join(dir,'production-test.db'),APP_SECRET:'new-production-test-only-secret-0123456789',NOWPAYMENTS_SANDBOX_API_KEY:''},encoding:'utf8'});}
   finally {fs.rmSync(dir,{recursive:true,force:true});}
 });
+test('public provider connectivity checks both environments without credentials or transaction calls',async()=>{
+  process.env.WHITMORE_SANDBOX='1';
+  const seen=[];
+  globalThis.fetch=async(url,options)=>{
+    seen.push(url);
+    assert.equal(options.method,'GET');
+    assert.equal(options.redirect,'error');
+    assert.equal(options.credentials,'omit');
+    assert.deepEqual(options.headers,{accept:'application/json'});
+    assert.ok(!options.body);
+    if(url==='https://api.nowpayments.io/v1/status')return new Response(JSON.stringify({message:'OK',secret:'do-not-save'}));
+    assert.equal(url,'https://api-sandbox.nowpayments.io/v1/status');
+    return new Response('not available',{status:503});
+  };
+  await assert.rejects(p.checkAvailability(support),/staff/);
+  assert.equal(seen.length,0);
+  const result=await p.checkAvailability(superId);
+  assert.deepEqual(seen.sort(),['https://api-sandbox.nowpayments.io/v1/status','https://api.nowpayments.io/v1/status']);
+  assert.equal(result.production,'reachable');
+  assert.equal(result.sandbox,'http_error');
+  assert.ok(!JSON.stringify(result).includes('do-not-save'));
+  assert.ok(!JSON.stringify(one('SELECT detail FROM audit ORDER BY id DESC LIMIT 1')).includes('do-not-save'));
+  assert.deepEqual(p.lastAvailability(superId),result);
+  assert.equal(p.lastAvailability(other),null);
+  assert.equal(p.testConfigured(),false);
+  assert.equal(one('SELECT count(*) n FROM sandbox_journal').n,0);
+  globalThis.fetch=async(url)=>{if(url.includes('api-sandbox'))throw Error('timeout');return new Response('<html>unexpected</html>');};
+  const bad=await p.checkAvailability(superId);
+  assert.equal(bad.production,'unexpected_response');assert.equal(bad.sandbox,'unreachable');
+});

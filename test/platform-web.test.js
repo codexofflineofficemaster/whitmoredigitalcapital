@@ -147,6 +147,18 @@ test('regular-site admin routes expose official provider tests without opening c
     try{
       assert.equal((await req(path,finance)).status,403);
       assert.equal((await req(path,boss)).status,200);
+      let probes=0;
+      globalThis.fetch=async(url,options)=>{
+        assert.ok(['https://api.nowpayments.io/v1/status','https://api-sandbox.nowpayments.io/v1/status'].includes(url));
+        assert.equal(options.method,'GET');assert.equal(options.redirect,'error');
+        assert.ok(!options.headers['x-api-key']);probes++;
+        return new Response(JSON.stringify({message:'OK'}));
+      };
+      assert.equal((await req(path+'/connectivity',finance,{})).status,403);
+      assert.equal((await req(path+'/connectivity',boss,{})).status,303);
+      assert.equal(probes,2);
+      assert.match(await (await req(path,boss)).text(),/Production: <strong>API reachable/);
+      globalThis.fetch=real;
       assert.match(await (await req('/admin/platform-status',boss)).text(),/Not open on this site/);
       assert.equal((await req('/admin/sandbox',boss)).status,404);
       assert.equal((await req(path+'/settings',boss,{mode:'live',sandbox_key:'not-a-real-key'})).status,400);

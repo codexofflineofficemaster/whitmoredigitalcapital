@@ -13,9 +13,13 @@ This integration connects to NOWPayments' official provider-operated sandbox, no
 
 Live mode is deliberately unavailable, including through direct requests, and no live credentials are requested or stored. On the regular site, only super administrators with two-step login may run these provider tests. Export or copy the test database only as sensitive encrypted material. Do not enter credentials into a public or non-encrypted remote connection.
 
+## Connectivity check on the regular admin site
+
+Use **Check provider connectivity** to call the public status endpoints of NOWPayments production and sandbox, without any API key. Only read-only GET requests are allowed, redirects are blocked, the check has a timeout, and only result codes and timestamps are recorded. A reachable status confirms only public service availability, not credential validity, payment creation, settlement, eligibility or live-payment readiness.
+
 ## What is and is not implemented
 
-The server contacts only the fixed official sandbox API and uses its real payment create and payment status operations. Test records keep provider payment ID, validated matching order and currency, and the observed status history. This initial integration uses authenticated polling, not callbacks. No addresses, payout requests, wallet secrets, real payments, customer information, investment returns or balance credits are sent or accepted. Results are available only to test staff; the test records are separate from the financial ledger. Real payment processing is blocked on every server, including production. Do not send cryptocurrency to a sandbox address. 
+The payment-test path contacts only the fixed official sandbox API and uses its real payment create and payment status operations. Test records keep provider payment ID, validated matching order and currency, and the observed status history. This initial integration uses authenticated polling, not callbacks. No addresses, payout requests, wallet secrets, real payments, customer information, investment returns or balance credits are sent or accepted. Results are available only to test staff; the test records are separate from the financial ledger. Real payment processing is blocked on every server, including production. Do not send cryptocurrency to a sandbox address. 
 
 Automated tests exercise the integration with controlled HTTP responses and check the fail-closed restrictions. A real provider run still needs an authorized sandbox account/key, a test host with network access, and a successful test run. Confirm business-model eligibility with the provider before any future production review.
 
