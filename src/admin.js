@@ -57,6 +57,8 @@ admin.get('/login', (req, res) => (req.admin ? res.redirect('/admin') : res.send
 admin.post('/login', limit('alogin', 15, 15), limit('alogin-mail', 8, 15, (r) => String(r.body.email).toLowerCase()), async (req, res) => {
   const u = one('SELECT * FROM admins WHERE email=? AND disabled=0', String(req.body.email || '').toLowerCase().trim());
   if (!(await checkPassword(req.body.password || '', u?.password))) return res.status(401).send(bare(req, 'Admin log in', login, note('bad', 'That email and password do not match.')));
+  // Two-step can be turned off from the server while setting up. The admin area is then protected by the password alone.
+  if (setting('admin_2fa') === '0') { startSession(res, 'admin', u.id, 'full'); audit(u, 'Logged in'); return home(req, res); }
   startSession(res, 'admin', u.id, u.totp ? 'code' : 'enrol');
   res.send(u.totp ? bare(req, 'Two-step login', codeForm) : await enrol(req, u));
 });

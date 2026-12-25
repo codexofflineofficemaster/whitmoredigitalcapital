@@ -635,3 +635,19 @@ test('database steps that servers already ran are never edited', async () => {
   const { STEPS } = await import('../src/db.js'), n = 10;
   assert.equal(STEPS.length, n); assert.equal(sec.sha(STEPS.map(String).join()).slice(0, 16), '17c549052c727d8d');
 });
+test('admin two-step can be switched off and on from the server', async () => {
+  app.set('trust proxy', 1); // Own addresses, so the sign-in limits do not clash with other tests.
+  try {
+    const email = '2fa@example.com', pw = 'another long phrase', far = (n) => { const c = client(); return (u, b) => c(u, b, { 'x-forwarded-for': `198.51.100.${n}` }); };
+    await newAdmin(email, 'super', [], far(1));
+    const login = (c) => c('/admin/login', { email, password: pw });
+    // On by default: the password alone stops at the two-step code.
+    let c = far(2); assert.match((await login(c)).text, /Six-digit code/); assert.equal((await c('/admin')).to, '/admin/login');
+    // Off: the password alone signs in, and the saved authenticator is cleared.
+    setSetting('admin_2fa', '0'); run('UPDATE admins SET totp=NULL, totp_step=0');
+    c = far(3); assert.equal((await login(c)).to, '/admin'); assert.match((await c('/admin')).text, /Hello/);
+    // Back on: the next sign in asks to set up an authenticator again.
+    setSetting('admin_2fa', '1'); run("DELETE FROM sessions WHERE kind='admin'");
+    c = far(4); assert.match((await login(c)).text, /Set up two-step login/);
+  } finally { setSetting('admin_2fa', '1'); app.set('trust proxy', 0); }
+});
