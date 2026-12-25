@@ -632,8 +632,8 @@ test('Microsoft mailbox: only a super admin connects it, mail becomes tickets on
 });
 test('database steps that servers already ran are never edited', async () => {
   // A running server does each step once, so a change to an old one never reaches it. Add a new step instead, then update both values.
-  const { STEPS } = await import('../src/db.js'), n = 10;
-  assert.equal(STEPS.length, n); assert.equal(sec.sha(STEPS.map(String).join()).slice(0, 16), '17c549052c727d8d');
+  const { STEPS } = await import('../src/db.js'), n = 11;
+  assert.equal(STEPS.length, n); assert.equal(sec.sha(STEPS.map(String).join()).slice(0, 16), '64aee830de57773b');
 });
 test('admin two-step can be switched off and on from the server', async () => {
   app.set('trust proxy', 1); // Own addresses, so the sign-in limits do not clash with other tests.
@@ -658,4 +658,24 @@ test('reset-admin links an existing admin and refuses an unknown one', async () 
   const ok = runIt('reset-me@example.com'); assert.equal(ok.code, 0); assert.match(ok.out, /\/admin\/setup\?t=/);
   const before = one('SELECT count(*) n FROM admins').n, no = runIt('nobody-here@example.com');
   assert.equal(no.code, 1); assert.match(no.out, /No admin login/); assert.equal(one('SELECT count(*) n FROM admins').n, before, 'does not create an admin');
+});
+test('email runs two lanes: conversations via Microsoft, notifications and marketing via SMTP', async () => {
+  const real = globalThis.fetch, graph = [];
+  globalThis.fetch = async (u, o = {}) => { u = String(u); if (u.startsWith(base)) return real(u, o); if (u.includes('/oauth2/v2.0/token')) return new Response(JSON.stringify({ access_token: 'p', refresh_token: 'r', expires_in: 3600, scope: 'Mail.Read Mail.Send' })); if (u.endsWith('/sendMail')) { graph.push(Buffer.from(o.body, 'base64').toString()); return new Response(null, { status: 202 }); } return new Response('{}'); };
+  const box = () => { const sent = []; return { sent, sendMail: async (m) => sent.push(m) }; };
+  try {
+    run("UPDATE outbox SET status='sent' WHERE status='queued'");
+    setSetting('ms_refresh', 'r'); setSetting('ms_address', 'help@example.com'); // Microsoft connected
+    Object.entries({ smtp_host: 'mail.example', smtp_from: 'W <news@example.com>' }).forEach(([k, v]) => setSetting(k, v));
+    run("INSERT INTO outbox(recipient,subject,html,text,kind,status,created) VALUES('cust@example.com','[WDC-7] Re','h','t','reply','queued',?)", now());
+    run("INSERT INTO outbox(recipient,subject,html,text,kind,status,created) VALUES('cust@example.com','Reset your password','h','t','note','queued',?)", now());
+    let b = box(); await flushOutbox(b);
+    assert.equal(graph.length, 1, 'the conversation reply went through Microsoft'); assert.match(graph[0], /To: cust@example.com/); assert.match(graph[0], /From: .*help@example.com/);
+    assert.deepEqual(b.sent.map((m) => m.to), ['cust@example.com'], 'the notification went through SMTP');
+    assert.equal(b.sent[0].replyTo, 'help@example.com', 'a reply to the notification comes back into the app');
+    // SMTP missing: the notification falls back to Microsoft so sign-in and password emails are never lost.
+    setSetting('smtp_host', ''); setSetting('smtp_from', ''); graph.length = 0;
+    run("INSERT INTO outbox(recipient,subject,html,text,kind,status,created) VALUES('cust@example.com','Reset your password','h','t','note','queued',?)", now());
+    await flushOutbox(); assert.equal(graph.length, 1, 'notification sent through Microsoft when SMTP is missing');
+  } finally { globalThis.fetch = real; const M = await import('../src/microsoft.js'); M.msDisconnect(); ['smtp_host', 'smtp_from'].forEach((k) => setSetting(k, '')); }
 });

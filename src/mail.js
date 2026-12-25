@@ -21,20 +21,22 @@ export function compose(x, email) {
     headers: { 'List-Unsubscribe': `<${out}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' },
   };
 }
-export const queue = (to, subject, body) => run('INSERT INTO outbox(recipient,subject,html,text,status,created) VALUES(?,?,?,?,?,?)', to, subject.replace(/[\r\n]+/g, ' '), design(body), plain(body), 'queued', now());
+export const queue = (to, subject, body, kind = 'note') => run('INSERT INTO outbox(recipient,subject,html,text,kind,status,created) VALUES(?,?,?,?,?,?,?)', to, subject.replace(/[\r\n]+/g, ' '), design(body), plain(body), kind, 'queued', now());
 /** Put a designed email in the queue. It waits there until an email server is set up. */
+// Conversation emails (a ticket reply or its receipt) carry [WDC-n] and belong in the app. The rest are notifications.
+const CONVO = new Set(['reply', 'received']);
 export function sendTemplate(key, to, vars) {
   const t = one('SELECT * FROM templates WHERE key=?', key);
   const body = fill(t.body, vars);
-  queue(to, fill(t.subject, vars), body);
+  queue(to, fill(t.subject, vars), body, CONVO.has(key) ? 'reply' : 'note');
 }
 const transport = () => nodemailer.createTransport({
   host: setting('smtp_host'), port: Number(setting('smtp_port')), secure: setting('smtp_port') === '465', requireTLS: setting('smtp_port') !== '465',
   auth: setting('smtp_user') ? { user: setting('smtp_user'), pass: setting('smtp_pass') } : undefined, connectionTimeout: 15000,
 });
-/** The address our email comes from. A connected Microsoft mailbox goes before the email server. */
-export const sender = () => (msOn() ? { name: setting('company_name'), address: msAddress() } : setting('smtp_from'));
-export const canSend = () => msOn() || !!(setting('smtp_host') && setting('smtp_from'));
+const smtpReady = () => !!(setting('smtp_host') && setting('smtp_from'));
+// Two routes at once: conversations go through the Microsoft mailbox so replies come back into the app; notifications and marketing go through the email server (SMTP). Each falls back to the other so nothing is lost while one is missing.
+export const canSend = () => msOn() || smtpReady();
 export const canRead = () => msOn() || !!setting('imap_host');
 export const testSmtp = () => transport().verify();
 
@@ -43,21 +45,30 @@ let sending = false;
 export async function flushOutbox(t = null) {
   if (sending || !canSend()) return;
   sending = true;
+  // Build the transports we have. A transport passed in (tests) stands in for the email server.
+  const smtp = t || (smtpReady() ? transport() : null), ms = msOn() ? msTransport : null, dead = new Set();
+  const company = setting('company_name'), box = msAddress();
   try {
-    t ??= msOn() ? msTransport : transport();
-    // Newsletters wait behind password resets and replies.
+    // Notifications and replies go before marketing.
     for (const m of all("SELECT * FROM outbox WHERE status='queued' AND coalesce(next_at,0)<=? ORDER BY newsletter_id IS NOT NULL, id LIMIT 20", Date.now())) {
       const news = m.newsletter_id && one('SELECT * FROM newsletters WHERE id=?', m.newsletter_id);
       // Someone may have left after the newsletter was queued.
       if (m.newsletter_id && (!news || one('SELECT unsubscribed FROM contacts WHERE email=?', m.recipient)?.unsubscribed !== 0)) { run("UPDATE outbox SET status='skipped' WHERE id=?", m.id); continue; }
+      // A conversation prefers the mailbox; a notification or newsletter prefers the email server. Each falls back to the other.
+      const convo = m.kind === 'reply' && !m.newsletter_id;
+      const route = convo ? (ms ? 'ms' : (smtp ? 'smtp' : null)) : (smtp ? 'smtp' : (ms ? 'ms' : null));
+      if (!route || dead.has(route)) continue; // Nothing to send it with right now; it waits for the next round.
+      const tr = route === 'ms' ? ms : smtp;
       const mail = news ? compose(news, m.recipient) : { subject: m.subject, html: m.html, text: m.text, headers: m.headers ? JSON.parse(m.headers) : {} };
+      // Through the mailbox it comes from the mailbox. Through SMTP it comes from the email server, and non-marketing replies go back to the mailbox so they land in the app.
+      const env = route === 'ms' ? { from: { name: company, address: box } } : { from: setting('smtp_from'), ...(ms && !m.newsletter_id ? { replyTo: box } : {}) };
       try {
-        await t.sendMail({ from: sender(), to: m.recipient, ...mail });
+        await tr.sendMail({ ...env, to: m.recipient, ...mail });
         run("UPDATE outbox SET status='sent',sent=?,error=NULL WHERE id=?", now(), m.id); report('mail');
       } catch (e) {
         // Wait longer after each try, so a short outage does not lose an email.
         run('UPDATE outbox SET tries=tries+1,error=?,status=?,next_at=? WHERE id=?', String(e.message).slice(0, 300), m.tries >= WAIT.length ? 'failed' : 'queued', Date.now() + (WAIT[m.tries] || 0) * 60e3, m.id); report('mail', e);
-        if (!e.responseCode) break; // The server itself did not answer. The rest would fail the same way.
+        if (!e.responseCode) dead.add(route); // That transport did not answer; skip its other emails this round.
       }
     }
   } finally { sending = false; }

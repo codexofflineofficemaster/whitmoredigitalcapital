@@ -149,6 +149,8 @@ CREATE TRIGGER IF NOT EXISTS ticket_gone AFTER DELETE ON tickets BEGIN UPDATE go
   },
   // 23 December 2026: emails already read from a Microsoft mailbox. A step of its own, because servers do not repeat the ones above.
   () => db.exec('CREATE TABLE IF NOT EXISTS mail_seen(id TEXT PRIMARY KEY, at TEXT NOT NULL)'),
+  // 25 December 2026: which lane an email uses. 'note' (notifications and marketing) goes by SMTP; 'reply' (conversations) goes by the Microsoft mailbox. Older rows are notifications.
+  () => { const add = (t, c, type) => all(`PRAGMA table_info(${t})`).some((x) => x.name === c) || db.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${type}`); add('outbox', 'kind', "TEXT NOT NULL DEFAULT 'note'"); },
 ];
 db.exec('BEGIN IMMEDIATE');
 try {
