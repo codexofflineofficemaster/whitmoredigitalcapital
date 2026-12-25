@@ -158,6 +158,22 @@ test('regular-site admin routes expose official provider tests without opening c
       assert.equal((await req(path+'/connectivity',boss,{})).status,303);
       assert.equal(probes,2);
       assert.match(await (await req(path,boss)).text(),/Production: <strong>API reachable/);
+      const liveSecret='fake-one-time-credential-not-real';
+      let checked=0;
+      globalThis.fetch=async(url,options)=>{
+        assert.equal(url,'https://api.nowpayments.io/v1/currencies');
+        assert.equal(options.method,'GET');
+        assert.equal(options.headers['x-api-key'],liveSecret);
+        assert.equal(options.redirect,'error');checked++;
+        return new Response(JSON.stringify({currencies:['btc','eth'],unexpected:liveSecret}));
+      };
+      assert.equal((await req(path+'/verify-production',finance,{verification_key:liveSecret})).status,403);
+      assert.equal((await req(path+'/verify-production',boss,{verification_key:liveSecret})).status,303);
+      assert.equal(checked,1);
+      const html=await (await req(path,boss)).text();
+      assert.match(html,/2 currency codes returned/);assert.doesNotMatch(html,/fake-one-time-credential-not-real/);
+      assert.equal(one("SELECT count(*) n FROM settings WHERE value LIKE '%fake-one-time-credential-not-real%'").n,0);
+      assert.equal(one("SELECT count(*) n FROM audit WHERE detail LIKE '%fake-one-time-credential-not-real%'").n,0);
       globalThis.fetch=real;
       assert.match(await (await req('/admin/platform-status',boss)).text(),/Not open on this site/);
       assert.equal((await req('/admin/sandbox',boss)).status,404);

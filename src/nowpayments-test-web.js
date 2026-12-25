@@ -21,11 +21,16 @@ export function adminProviderTest(admin,show) {
     const config=provider.configuration(req.admin.id);
     const manager=req.admin.role==='super';
     const availability=provider.lastAvailability(req.admin.id);
+    const credential=manager?provider.lastProductionCredentialCheck(req.admin.id):null;
+    const credentialLabels={accepted:'Authenticated currency query returned successfully',rejected:'Credential rejected by provider',http_error:'Provider returned an HTTP error',unexpected_response:'Unexpected provider response',unreachable:'Connection unavailable'};
     const label={reachable:'API reachable',http_error:'HTTP error',unexpected_response:'Unexpected response',unreachable:'Connection unavailable'};
     return show(req,'NOWPayments payment gateway',h`
     ${card('Provider connectivity',h`<p>Verify the public production and sandbox API endpoints without a key, wallet or transaction. This check does not verify account eligibility, payments, settlement or readiness to collect customer funds.</p>
       ${availability?h`<p>Production: <strong>${label[availability.production]}</strong></p><p>Sandbox: <strong>${label[availability.sandbox]}</strong></p><small>Last checked: ${availability.checked}</small>`:h`<p>No connectivity check recorded.</p>`}
       <form method="post" action="${target}/connectivity"><button class="btn">Check provider connectivity</button></form>`)}
+    ${manager&&card('Production account verification — read only',h`<p>Check your existing NOWPayments production credential once using the provider's authenticated currency-list request. No live key is saved, no payment is created, and no wallet or balance is accessed. A successful response does not establish eligibility or payment settlement readiness.</p>
+      ${credential?h`<p><strong>${credentialLabels[credential.status]}</strong>${credential.status==='accepted'&&h` · ${credential.count} currency codes returned`}</p><small>Last checked: ${credential.checked}</small>`:h`<p>No credential check recorded.</p>`}
+      <form class="form" method="post" action="${target}/verify-production"><label>Production API key (one-time verification only)<input required type="password" name="verification_key" maxlength="512" autocomplete="new-password" spellcheck="false"></label><button class="btn">Verify production credential</button></form>`)}
     ${card('Payment gateway configuration',h`<p><strong>NOWPayments</strong> · Official provider sandbox</p><p>Mode: <strong>${config.mode==='test'?'Test enabled':'Disabled'}</strong> · Live payments unavailable</p>
       ${manager?h`<form class="form" method="post" action="${target}/settings"><label>Payment mode <select name="mode"><option value="off" ${config.mode==='off'?h`selected`:''}>Disabled</option><option value="test" ${config.mode==='test'?h`selected`:''}>Official test mode</option><option disabled>Live mode — unavailable</option></select></label><label>Sandbox API key <input name="sandbox_key" type="password" maxlength="512" autocomplete="new-password" spellcheck="false" placeholder="${config.stored?'Saved — leave blank to keep':'Enter sandbox key'}"></label><p>${config.stored?'Encrypted credential saved in the test database.':config.environmentKey?'A test-server environment credential is available.':'No sandbox credential configured.'} Never enter a live key or wallet secret.</p>${config.stored&&h`<label class="check"><input type="checkbox" name="clear" value="1"> Remove saved credential (select Disabled)</label>`}<button class="btn">Save payment gateway settings</button></form>`:h`<p>Only a super administrator can change credentials and mode.</p>`}`)}
 
@@ -40,6 +45,10 @@ export function adminProviderTest(admin,show) {
   };
   admin.get(url,guard,permitted,(req,res)=>res.send(screen(req)));
   admin.post(url+'/connectivity',guard,permitted,limit('provider-status-check',6,60,r=>r.admin.id),act(r=>provider.checkAvailability(r.admin.id)));
+  admin.post(url+'/verify-production',guard,need('super'),limit('production-credential-check',5,60,r=>r.admin.id),act(r=>{
+    const value=r.body.verification_key;delete r.body.verification_key;
+    return provider.checkProductionCredential(r.admin.id,value);
+  }));
   admin.post(url+'/settings',guard,need('super'),limit('provider-test-settings',10,60,r=>r.admin.id),act(r=>provider.configure(r.admin.id,r.body.mode,r.body.sandbox_key??'',r.body.clear==='1')));
   admin.post(url,guard,permitted,limit('provider-test-start',8,60,r=>r.admin.id),act(r=>provider.createTest(r.admin.id,r.body.id,r.body.currency,r.body.scenario)));
   admin.post(url+'/:id/refresh',guard,permitted,limit('provider-test-refresh',30,60,r=>r.admin.id),act(r=>provider.refreshTest(r.admin.id,r.params.id)));

@@ -1,10 +1,10 @@
 /**
  * Real NOWPayments sandbox API integration, isolated from all customer and payment ledgers.
- * Only the provider's public production health endpoint is accessible read-only.
+ * Only public production health and one-time read-only currency capability checks are accessible.
  * There is deliberately no production payment, destination wallet, payout, or real-money path.
  */
 import { db, all, one, run, now, setting, setSetting, audit } from './db.js';
-import { PROD, APP_SECRET } from './env.js';
+import { PROD, APP_SECRET, SITE_URL } from './env.js';
 
 const ROOT = 'https://api-sandbox.nowpayments.io/v1';
 const PRICE = 100; // Fixed nominal USD test case. No real payment is expected or accepted.
@@ -91,6 +91,52 @@ export function lastAvailability(operator) {
     if(!HEALTH.has(data.production)||!HEALTH.has(data.sandbox))return null;
     return {production:data.production,sandbox:data.sandbox,checked:row.created};
   } catch {return null;}
+}
+// A one-time credential check only. No live key is stored or used in the
+// sandbox, no customer or transaction data is fetched, and no payment operation
+// is reachable from this diagnostic.
+const CREDENTIAL_ACTION='Checked NOWPayments production credential (read-only)';
+const CREDENTIAL_RESULTS=new Set(['accepted','rejected','http_error','unexpected_response','unreachable']);
+function credentialAccess(operator) {
+  access(operator);
+  if(one('SELECT role FROM admins WHERE id=?',operator)?.role!=='super')fail('Only a super administrator may check production credentials.',403);
+  if(PROD&&!SITE_URL.startsWith('https://'))fail('HTTPS is required for the credential check.',503);
+}
+export async function checkProductionCredential(operator, supplied) {
+  credentialAccess(operator);
+  if(typeof supplied!=='string'||supplied.length<8||supplied.length>512||!(/^[!-~]+$/).test(supplied))fail('Enter a valid API key without whitespace.');
+  let status='unreachable',count=null;
+  try {
+    const response=await fetch('https://api.nowpayments.io/v1/currencies',{
+      method:'GET',headers:{accept:'application/json','x-api-key':supplied},credentials:'omit',
+      redirect:'error',signal:AbortSignal.timeout(10000)
+    });
+    if(response.status===401||response.status===403)status='rejected';
+    else if(!response.ok)status='http_error';
+    else {
+      status='unexpected_response';
+      const raw=await response.text();
+      if(raw.length<=65536){
+        let data;try{data=JSON.parse(raw);}catch{}
+        if(Array.isArray(data?.currencies)&&data.currencies.length<=2000&&data.currencies.every(c=>typeof c==='string'&&/^[a-zA-Z0-9_-]{1,40}$/.test(c))){
+          status='accepted';count=new Set(data.currencies.map(c=>c.toLowerCase())).size;
+        }
+      }
+    }
+  }catch{status='unreachable';}
+  credentialAccess(operator);
+  audit(one('SELECT id,name,email FROM admins WHERE id=?',operator),CREDENTIAL_ACTION,JSON.stringify({status,count}));
+  return lastProductionCredentialCheck(operator);
+}
+export function lastProductionCredentialCheck(operator){
+  credentialAccess(operator);
+  const row=one('SELECT created,detail FROM audit WHERE admin_id=? AND action=? ORDER BY id DESC LIMIT 1',operator,CREDENTIAL_ACTION);
+  if(!row)return null;
+  try{
+    const data=JSON.parse(row.detail);
+    if(!CREDENTIAL_RESULTS.has(data.status)||(data.status==='accepted'?(!Number.isInteger(data.count)||data.count<0||data.count>2000):data.count!==null))return null;
+    return {status:data.status,count:data.count,checked:row.created};
+  }catch{return null;}
 }
 function ensureConfigured() {
   if (!testConfigured()) fail('Enable test mode and configure a sandbox API key first.', 503);

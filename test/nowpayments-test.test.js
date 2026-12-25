@@ -194,3 +194,32 @@ test('public provider connectivity checks both environments without credentials 
   const bad=await p.checkAvailability(superId);
   assert.equal(bad.production,'unexpected_response');assert.equal(bad.sandbox,'unreachable');
 });
+test('one-time production credential verification only makes a read-only currency query and never stores the key',async()=>{
+  const secret='test-only-production-key-abcdef';
+  let calls=0;
+  globalThis.fetch=async(url,o)=>{
+    calls++;
+    assert.equal(url,'https://api.nowpayments.io/v1/currencies');
+    assert.equal(o.method,'GET');assert.equal(o.redirect,'error');assert.equal(o.credentials,'omit');
+    assert.equal(o.headers['x-api-key'],secret);assert.equal(o.body,undefined);
+    return new Response(JSON.stringify({currencies:['btc','eth','btc'],other:secret}));
+  };
+  await assert.rejects(p.checkProductionCredential(finance,secret),/super administrator/);
+  await assert.rejects(p.checkProductionCredential(superId,'bad key'),/valid API key/);
+  assert.equal(calls,0);
+  const verified=await p.checkProductionCredential(superId,secret);
+  assert.equal(verified.status,'accepted');assert.equal(verified.count,2);assert.equal(calls,1);
+  assert.ok(!JSON.stringify(verified).includes(secret));
+  const {all}=await import('../src/db.js');
+  assert.ok(!JSON.stringify(all('SELECT * FROM settings')).includes(secret));
+  assert.ok(!JSON.stringify(all('SELECT * FROM audit')).includes(secret));
+  assert.equal(p.testConfigured(),false);
+  assert.equal(one('SELECT count(*) n FROM sandbox_journal').n,0);
+  globalThis.fetch=async()=>new Response(secret,{status:403});
+  const rejected=await p.checkProductionCredential(superId,secret);
+  assert.equal(rejected.status,'rejected');assert.equal(rejected.count,null);
+  assert.ok(!JSON.stringify(rejected).includes(secret));
+  globalThis.fetch=async()=>new Response(JSON.stringify({currencies:[secret+'!']}));
+  assert.equal((await p.checkProductionCredential(superId,secret)).status,'unexpected_response');
+  assert.ok(!JSON.stringify(all('SELECT * FROM audit')).includes(secret));
+});
