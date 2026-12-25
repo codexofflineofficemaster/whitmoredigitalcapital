@@ -92,7 +92,11 @@ test('NOWPayments provider test page requires staff and keeps test addresses and
   const boss=session('admin',admin('provider-boss',[],'super'));
   assert.equal((await request(route)).status,302);
   assert.equal((await request('/admin/platform-status',staff)).status,403);
-  assert.match(await (await request('/admin/platform-status',boss)).text(),/Customer deposits, withdrawals and investment services remain closed/);
+  const statusPage=await (await request('/admin/platform-status',boss)).text();
+  assert.match(statusPage,/Customer deposits, withdrawals and investment services remain closed/);
+  assert.match(statusPage,/Unexpired administrator setup links: \d+/);
+  assert.match(statusPage,/Release checklist/);
+  assert.match(statusPage,/Launch and support/);
   assert.equal((await request(route,other)).status,403);
   let r=await request(route,staff);
   assert.equal(r.status,200);assert.match(r.headers.get('cache-control'),/no-store/);

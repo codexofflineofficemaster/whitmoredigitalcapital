@@ -1,4 +1,4 @@
-import { one, run } from './db.js';
+import { db, one, run } from './db.js';
 import { sha, token } from './security.js';
 import { PROD, SITE_URL } from './env.js';
 import { PERMS } from './defaults.js';
@@ -43,16 +43,50 @@ export const needAdmin = (req, res, next) => (req.admin ? next() : res.redirect(
 export const need = (perm) => (req, res, next) => (req.admin?.can(perm) ? next() : res.status(403).send(`Your role does not include "${PERMS[perm] || 'team management'}". Ask a super admin.`));
 
 export function makeToken(purpose, userId, ms) {
-  run('DELETE FROM tokens WHERE purpose=? AND user_id=?', purpose, userId);
   const t = token();
-  run('INSERT INTO tokens VALUES(?,?,?,?)', sha(t), purpose, userId, Date.now() + ms);
+  db.exec('SAVEPOINT issue_token');
+  try {
+    run('DELETE FROM tokens WHERE purpose=? AND user_id=?', purpose, userId);
+    run('INSERT INTO tokens VALUES(?,?,?,?)', sha(t), purpose, userId, Date.now() + ms);
+    db.exec('RELEASE issue_token');
+  } catch (error) {
+    db.exec('ROLLBACK TO issue_token; RELEASE issue_token');
+    throw error;
+  }
   return t;
 }
-export const peekToken = (purpose, t) => one('SELECT * FROM tokens WHERE id=? AND purpose=? AND expires>?', sha(t || ''), purpose, Date.now());
+const validToken = `WHERE id=? AND purpose=? AND expires>?
+  AND (purpose!='invite' OR EXISTS (SELECT 1 FROM admins WHERE admins.id=tokens.user_id AND disabled=0))`;
+export const peekToken = (purpose, t) => one('SELECT * FROM tokens '+validToken, sha(t || ''), purpose, Date.now());
 export function useToken(purpose, t) {
-  const row = peekToken(purpose, t);
-  if (row) run('DELETE FROM tokens WHERE id=?', row.id);
-  return row;
+  return one('DELETE FROM tokens '+validToken+' RETURNING *', sha(t || ''), purpose, Date.now());
+}
+export function completeSetup(t, passwordHash) {
+  db.exec('SAVEPOINT complete_setup');
+  try {
+    const row = useToken('invite', t);
+    if (row) {
+      run('UPDATE admins SET password=?,totp=NULL WHERE id=?', passwordHash, row.user_id);
+      endAll('admin', row.user_id);
+    }
+    db.exec('RELEASE complete_setup');
+    return row;
+  } catch (error) {
+    db.exec('ROLLBACK TO complete_setup; RELEASE complete_setup');
+    throw error;
+  }
+}
+export function setAdminDisabled(id, disabled) {
+  db.exec('SAVEPOINT admin_access');
+  try {
+    run('UPDATE admins SET disabled=? WHERE id=?', disabled ? 1 : 0, id);
+    run("DELETE FROM tokens WHERE purpose='invite' AND user_id=?", id);
+    endAll('admin', id);
+    db.exec('RELEASE admin_access');
+  } catch (error) {
+    db.exec('ROLLBACK TO admin_access; RELEASE admin_access');
+    throw error;
+  }
 }
 /** Changes are accepted only from our own pages. */
 export function sameOrigin(req, res, next) {
