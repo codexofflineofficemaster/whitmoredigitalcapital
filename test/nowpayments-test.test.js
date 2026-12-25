@@ -1,0 +1,92 @@
+import test, { after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+
+process.env.DATA_DIR=fs.mkdtempSync(path.join(os.tmpdir(),'wdc-np-test-'));
+process.env.NODE_ENV='test';
+process.env.WHITMORE_SANDBOX='1';
+process.env.NOWPAYMENTS_SANDBOX_API_KEY='test-credential-not-real';
+const {db,run,one,now}=await import('../src/db.js');
+const p=await import('../src/nowpayments-test.js');
+const insert=(email,perms,totp='synthetic')=>Number(run('INSERT INTO admins(email,name,role,perms,totp,created) VALUES(?,?,?,?,?,?)',email,email,'admin',JSON.stringify(perms),totp,now()).lastInsertRowid);
+const finance=insert('finance@example.test',['sandbox_money']), other=insert('other@example.test',['sandbox_money']), support=insert('support@example.test',['customers']), no2fa=insert('no2fa@example.test',['sandbox_money'],null);
+const original=globalThis.fetch;
+after(()=>{globalThis.fetch=original;db.close();fs.rmSync(process.env.DATA_DIR,{recursive:true,force:true});});
+const response=(id,status='waiting',overrides={})=>new Response(JSON.stringify({payment_id:'1234',order_id:id,price_amount:100,price_currency:'usd',pay_currency:'btc',payment_status:status,pay_address:'never-store-provider-address',...overrides}),{status:200});
+test('official sandbox HTTP request has fixed origin and test-only fields; repeated requests are idempotent',async()=>{
+  const id=randomUUID(), calls=[];
+  globalThis.fetch=async(url,options)=>{
+    calls.push([url,options]);
+    return response(id);
+  };
+  const row=await p.createTest(finance,id,'btc','success');
+  assert.equal(row.provider_id,'1234');
+  assert.equal(row.status,'waiting');
+  assert.equal(calls.length,1);
+  const [url,o]=calls[0];
+  assert.equal(url,'https://api-sandbox.nowpayments.io/v1/payment');
+  assert.equal(o.redirect,'error');
+  assert.equal(o.headers['x-api-key'],'test-credential-not-real');
+  const data=JSON.parse(o.body);
+  assert.deepEqual(Object.keys(data).sort(),['case','order_description','order_id','pay_currency','price_amount','price_currency'].sort());
+  assert.equal(data.case,'success');assert.equal(data.order_id,id);
+  assert.equal((await p.createTest(finance,id,'btc','success')).provider_id,'1234');
+  assert.equal(calls.length,1);
+  await assert.rejects(p.createTest(finance,id,'eth','success'),/Conflicting/);
+  await assert.rejects(p.refreshTest(other,id),/not found/);
+  assert.equal(calls.length,1);
+  globalThis.fetch=async(url,o)=>{
+    assert.equal(url,'https://api-sandbox.nowpayments.io/v1/payment/1234');
+    assert.equal(o.method,'GET');
+    return response(id,'finished');
+  };
+  assert.equal((await p.refreshTest(finance,id)).status,'finished');
+  await p.refreshTest(finance,id);
+  const [entry]=p.listTests(finance);
+  assert.equal(p.testResult(entry),'Expected test result observed');
+  assert.deepEqual(entry.events.map(e=>e.status),['waiting','finished']);
+  assert.ok(!JSON.stringify(entry).includes('never-store-provider-address'));
+  assert.equal(one('SELECT count(*) n FROM sandbox_journal').n,0);
+  assert.equal(p.listTests(other).length,0);
+});
+test('unverified response is not treated as payment evidence and cannot be retried by duplicate submit',async()=>{
+  const id=randomUUID();let calls=0;
+  globalThis.fetch=async()=>{calls++;return response(id,'finished',{order_id:randomUUID(),payment_id:'2345'});};
+  await assert.rejects(p.createTest(finance,id,'btc','success'),/did not match/);
+  assert.equal((await p.createTest(finance,id,'btc','success')).status,'unverified');
+  await assert.rejects(p.refreshTest(finance,id),/no verified provider ID/);
+  assert.equal(calls,1);
+});
+test('wrong amount, currency or ID in a status response cannot replace previous verified state',async()=>{
+  const id=randomUUID();
+  globalThis.fetch=async()=>response(id,'waiting',{payment_id:'3456'});
+  await p.createTest(finance,id,'btc','partially_paid');
+  for(const overrides of [{price_amount:99},{pay_currency:'eth'},{payment_id:'9999'},{payment_status:'unknown'}]){
+    globalThis.fetch=async()=>response(id,'finished',{payment_id:'3456',...overrides});
+    await assert.rejects(p.refreshTest(finance,id),/did not match/);
+  }
+  assert.equal(p.listTests(finance).find(r=>r.id===id).status,'waiting');
+  globalThis.fetch=async()=>response(id,'partially_paid',{payment_id:'3456'});
+  assert.equal(p.testResult(await p.refreshTest(finance,id)),'Expected test result observed');
+  assert.equal(one('SELECT count(*) n FROM sandbox_journal').n,0);
+});
+test('production, non-sandbox mode, missing key, unsupported cases, unprivileged or no-2FA staff never make provider requests',async()=>{
+  let calls=0;globalThis.fetch=async()=>{calls++;throw Error('unexpected');};
+  const create=(who=finance,asset='btc',scenario='success')=>p.createTest(who,randomUUID(),asset,scenario);
+  await assert.rejects(create(support),/staff/);
+  await assert.rejects(create(no2fa),/staff/);
+  await assert.rejects(create(finance,'../../live'),/Invalid/);
+  await assert.rejects(create(finance,'btc','live'),/Invalid/);
+  process.env.NODE_ENV='production';
+  await assert.rejects(create(),/disabled/);
+  process.env.NODE_ENV='test';
+  process.env.WHITMORE_SANDBOX='0';
+  await assert.rejects(create(),/disabled/);
+  process.env.WHITMORE_SANDBOX='1';
+  delete process.env.NOWPAYMENTS_SANDBOX_API_KEY;
+  await assert.rejects(create(),/test server first/);
+  assert.equal(calls,0);
+});

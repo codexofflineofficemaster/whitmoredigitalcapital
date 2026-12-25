@@ -13,6 +13,7 @@ import { companySchema } from './sandbox-company-schema.js';
 import { termSchema } from './sandbox-product-terms-schema.js';
 import { crmSchema } from './sandbox-crm-schema.js';
 import { reversalSchema } from './sandbox-reversal-schema.js';
+import { nowpaymentsTestSchema } from './nowpayments-test-schema.js';
 
 export const db = new DatabaseSync(process.env.DB_FILE || path.join(DATA_DIR, 'whitmore.db'));
 db.exec(`
@@ -169,6 +170,7 @@ CREATE TRIGGER IF NOT EXISTS ticket_gone AFTER DELETE ON tickets BEGIN UPDATE go
   () => termSchema(db),
   () => crmSchema(db),
   () => reversalSchema(db),
+  () => nowpaymentsTestSchema(db),
 ];
 db.exec('BEGIN IMMEDIATE');
 try {

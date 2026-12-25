@@ -83,3 +83,36 @@ test('sandbox wallet fixtures are admin-enabled, customer-selectable and disable
   delete process.env.WHITMORE_SANDBOX;
   assert.equal((await request('/account/sandbox',a)).status,404);
 });
+test('NOWPayments provider test page requires staff and keeps test addresses and credentials private',async()=>{
+  process.env.WHITMORE_SANDBOX='1';
+  delete process.env.NOWPAYMENTS_SANDBOX_API_KEY;
+  const route='/admin/sandbox/nowpayments', staff=session('admin',admin('provider-finance',['sandbox_money']));
+  const other=session('admin',admin('provider-support',['customers']));
+  assert.equal((await request(route)).status,302);
+  assert.equal((await request(route,other)).status,403);
+  let r=await request(route,staff);
+  assert.equal(r.status,200);assert.match(r.headers.get('cache-control'),/no-store/);
+  assert.match(await r.text(),/Not configured/);
+  process.env.NOWPAYMENTS_SANDBOX_API_KEY='fake-http-test-key';
+  const id=randomUUID(), original=globalThis.fetch;
+  let calls=0;
+  globalThis.fetch=async(url,options)=>{
+    if(url==='https://api-sandbox.nowpayments.io/v1/payment'){
+      calls++;assert.equal(options.headers['x-api-key'],'fake-http-test-key');
+      return new Response(JSON.stringify({payment_id:'1234',order_id:id,price_amount:100,price_currency:'usd',pay_currency:'btc',payment_status:'waiting',pay_address:'DO-NOT-DISPLAY'}));
+    }
+    return original(url,options);
+  };
+  try{
+    assert.equal((await request(route,staff,{id,currency:'btc',scenario:'success'})).status,303);
+    assert.equal(calls,1);
+    r=await request(route,staff);const html=await r.text();
+    assert.match(html,/1234/);assert.doesNotMatch(html,/DO-NOT-DISPLAY|fake-http-test-key/);
+    delete process.env.WHITMORE_SANDBOX;
+    assert.equal((await request(route,staff)).status,404);
+    assert.equal((await request(route,staff,{id:randomUUID(),currency:'btc',scenario:'success'})).status,404);
+    assert.equal(calls,1);
+  }finally{
+    globalThis.fetch=original;delete process.env.NOWPAYMENTS_SANDBOX_API_KEY;delete process.env.WHITMORE_SANDBOX;
+  }
+});

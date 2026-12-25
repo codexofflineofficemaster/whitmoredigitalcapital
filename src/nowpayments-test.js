@@ -1,0 +1,113 @@
+/**
+ * Real NOWPayments sandbox API integration, isolated from all customer and payment ledgers.
+ * There is deliberately no production URL, destination wallet, payout, or real-money path.
+ */
+import { db, all, one, run, now, setting } from './db.js';
+import { PROD } from './env.js';
+
+const ROOT = 'https://api-sandbox.nowpayments.io/v1';
+const PRICE = 100; // Fixed nominal USD test case. No real payment is expected or accepted.
+export const TEST_CURRENCIES = Object.freeze(['btc', 'eth', 'ltc', 'doge', 'usdttrc20', 'usdterc20', 'sol']);
+export const TEST_CASES = Object.freeze(['success', 'failed', 'partially_paid']);
+const STATES = new Set(['waiting', 'confirming', 'confirmed', 'sending', 'partially_paid', 'finished', 'failed', 'refunded', 'expired']);
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const ID = /^[1-9][0-9]{0,29}$/;
+const fail = (message, status=400) => { throw Object.assign(new Error(message), { status }); };
+export const testEnvironment = () => !PROD && process.env.NODE_ENV !== 'production' && process.env.WHITMORE_SANDBOX === '1';
+export const testConfigured = () => testEnvironment() && Boolean(process.env.NOWPAYMENTS_SANDBOX_API_KEY?.trim());
+function access(operator) {
+  if (!testEnvironment()) fail('Provider testing is disabled', 404);
+  const staff = one('SELECT role,perms,totp,disabled FROM admins WHERE id=?', operator);
+  if (!staff || staff.disabled || !staff.totp || setting('admin_2fa') === '0' ||
+      !(staff.role === 'super' || JSON.parse(staff.perms).includes('sandbox_money'))) fail('Sandbox finance staff with two-step login required.', 403);
+}
+function ensureConfigured() {
+  if (!testConfigured()) fail('Set a sandbox API key on the test server first.', 503);
+}
+function idOf(v) {
+  if (typeof v === 'number' && !Number.isSafeInteger(v)) fail('Invalid provider response.', 502);
+  if ((typeof v !== 'string' && typeof v !== 'number') || !ID.test(String(v))) fail('Invalid provider response.', 502);
+  return String(v);
+}
+async function request(path, body) {
+  ensureConfigured();
+  if (path !== '/payment' && !/^\/payment\/[1-9][0-9]{0,29}$/.test(path)) fail('Unsupported sandbox operation.');
+  let response;
+  try {
+    response = await fetch(ROOT + path, {
+      method: body ? 'POST' : 'GET', redirect: 'error', signal: AbortSignal.timeout(12000),
+      headers: {'x-api-key': process.env.NOWPAYMENTS_SANDBOX_API_KEY.trim(), 'content-type': 'application/json', accept: 'application/json'},
+      ...(body ? { body: JSON.stringify(body) } : {})
+    });
+  } catch { fail('Could not reach the official sandbox API. Check the test server network.', 502); }
+  if (!response.ok) {
+    // Do not relay response bodies, credentials, addresses or external diagnostic payloads.
+    fail(response.status === 401 || response.status === 403 ? 'Sandbox credentials rejected.' : 'Sandbox API rejected the request.', 502);
+  }
+  try { return await response.json(); } catch { fail('Sandbox API returned an invalid response.', 502); }
+}
+function validated(data, entry) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) fail('Invalid provider response.', 502);
+  const provider = idOf(data.payment_id);
+  if ((entry.provider_id && entry.provider_id !== provider) || data.order_id !== entry.id ||
+      String(data.price_currency).toLowerCase() !== 'usd' ||
+      !(data.price_amount === PRICE || data.price_amount === String(PRICE) || /^100\.0+$/.test(String(data.price_amount))) ||
+      data.pay_currency !== entry.currency || !STATES.has(data.payment_status)) fail('Sandbox response did not match this test request.', 502);
+  return { provider, status: data.payment_status };
+}
+const get = id => one('SELECT * FROM nowpayments_test_runs WHERE id=?',id);
+function save(id, prior, provider, status) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const current = get(id);
+    if (!current || current.status !== prior.status || current.updated !== prior.updated) fail('Test was updated elsewhere; refresh again.',409);
+    run('UPDATE nowpayments_test_runs SET provider_id=?,status=?,updated=? WHERE id=?',provider,status,now(),id);
+    if(prior.status !== status) run('INSERT INTO nowpayments_test_events(run_id,status,created) VALUES(?,?,?)',id,status,now());
+    db.exec('COMMIT');
+  } catch(e) { db.exec('ROLLBACK'); throw e; }
+  return get(id);
+}
+export async function createTest(operator, id, currency, scenario) {
+  access(operator); ensureConfigured();
+  if (typeof id !== 'string' || !UUID.test(id) || !TEST_CURRENCIES.includes(currency) || !TEST_CASES.includes(scenario)) fail('Invalid provider test selection.');
+  const old = get(id);
+  if (old) {
+    if (old.operator !== operator || old.currency !== currency || old.scenario !== scenario) fail('Conflicting test reference.',409);
+    return old; // a repeated form submission never makes another payment request
+  }
+  run('INSERT INTO nowpayments_test_runs VALUES(?,?,?,?,NULL,?,?,?)',id,operator,scenario,currency,'creating',now(),now());
+  const pending = get(id);
+  try {
+    const data = await request('/payment', {
+      price_amount: PRICE, price_currency: 'usd', pay_currency: currency, order_id: id,
+      order_description: 'Whitmore provider sandbox test - no real funds', case: scenario
+    });
+    const result = validated(data,pending);
+    access(operator);
+    return save(id,pending,result.provider,result.status);
+  } catch (e) {
+    // An interrupted POST may have succeeded upstream; do not auto-retry it.
+    save(id,pending,null,'unverified');
+    throw e;
+  }
+}
+export async function refreshTest(operator,id) {
+  access(operator); ensureConfigured();
+  if (typeof id !== 'string' || !UUID.test(id)) fail('Invalid test reference.');
+  const entry = get(id);
+  if (!entry || entry.operator !== operator) fail('Test not found.',404);
+  if (!entry.provider_id) fail('Test has no verified provider ID; start a new test.');
+  const data = await request('/payment/'+idOf(entry.provider_id));
+  const result = validated(data,entry);
+  access(operator);
+  return save(id,entry,result.provider,result.status);
+}
+export function listTests(operator) {
+  access(operator);
+  return all('SELECT * FROM nowpayments_test_runs WHERE operator=? ORDER BY created DESC,id DESC LIMIT 50',operator)
+    .map(entry=>({...entry,events:all('SELECT status,created FROM nowpayments_test_events WHERE run_id=? ORDER BY id LIMIT 100',entry.id)}));
+}
+export function testResult(entry) {
+  const expected = {success:'finished',failed:'failed',partially_paid:'partially_paid'}[entry.scenario];
+  return entry.status===expected ? 'Expected test result observed' : 'Not yet matched';
+}

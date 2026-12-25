@@ -13,6 +13,7 @@ import { customerWallet, adminWallet } from './sandbox-wallet-web.js';
 import { customerReports, adminReports } from './sandbox-reports-web.js';
 import { customerCompany, adminCompany } from './sandbox-company-web.js';
 import { adminCRM } from './sandbox-crm-web.js';
+import { adminProviderTest } from './nowpayments-test-web.js';
 
 const error = (res,e) => {
   if(e.status>=400 && e.status<500 || e.status===503) return res.status(e.status).json({error:e.message});
@@ -68,6 +69,7 @@ export function platformAdmin(admin,show) {
   adminReports(admin,show);
   adminCompany(admin,show);
   adminCRM(admin,show);
+  adminProviderTest(admin,show);
   const url='/verification';
   const screen=(req,msg='')=>show(req,'Legal identity review',card('Cases',v.verificationEnabled()?h`<p><a href="/admin/sandbox/company">Fictional company review</a></p><ul class="list">${v.queue(req.admin.id).map(c=>h`<li><a href="/admin/verification/${c.id}">${c.name} — ${c.status}</a><span>${c.updated}</span></li>`)}</ul>`:h`<p>Verification is disabled. The identity rehearsal requires sandbox mode and its dedicated test encryption key.</p>`),msg);
   admin.get(url,legal,(req,res)=>res.send(screen(req)));
