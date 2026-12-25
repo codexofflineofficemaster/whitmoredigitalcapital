@@ -128,6 +128,7 @@ export function reviewRequest(admin, id, action, requireFixture=false) {
         const c=one('SELECT status,valid_until FROM sandbox_company_cases WHERE company_id=?',r.customer_id);
         if(c?.status!=='approved'||c.valid_until<=now())fail('Company case must be current before test review');
       }else requireIndividualFixture(r.customer_id);
+      if(r.kind==='deposit' && i.expires_at<=now()) fail('Expired test deposit. Reject it and create a new request.');
       if(r.kind==='deposit' && i.state!=='confirmed') fail('Exact test deposit must be confirmed before approval or settlement');
       if(r.kind==='withdrawal' && action==='approve' && i.state!=='payout_ready') fail('Test payout is not ready');
       if(r.kind==='withdrawal' && action==='settle' && i.state!=='payout_complete') fail('A separate simulated payout outcome is required');
