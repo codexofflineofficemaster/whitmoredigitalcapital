@@ -7,6 +7,7 @@ import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 process.env.DATA_DIR=fs.mkdtempSync(path.join(os.tmpdir(),'wdc-platform-web-'));
 process.env.NODE_ENV='test';
+process.env.APP_SECRET='test-only-secret-not-for-use-outside-http-tests-123456';
 process.env.WHITMORE_SANDBOX='1';
 process.env.WHITMORE_KYC_ENABLED='1';
 process.env.WHITMORE_KYC_KEY='b'.repeat(64);
@@ -88,12 +89,19 @@ test('NOWPayments provider test page requires staff and keeps test addresses and
   delete process.env.NOWPAYMENTS_SANDBOX_API_KEY;
   const route='/admin/sandbox/nowpayments', staff=session('admin',admin('provider-finance',['sandbox_money']));
   const other=session('admin',admin('provider-support',['customers']));
+  const boss=session('admin',admin('provider-boss',[],'super'));
   assert.equal((await request(route)).status,302);
   assert.equal((await request(route,other)).status,403);
   let r=await request(route,staff);
   assert.equal(r.status,200);assert.match(r.headers.get('cache-control'),/no-store/);
   assert.match(await r.text(),/Not configured/);
-  process.env.NOWPAYMENTS_SANDBOX_API_KEY='fake-http-test-key';
+  assert.equal((await request(route+'/settings',staff,{mode:'test',sandbox_key:'fake-http-test-key'})).status,403);
+  assert.equal((await request(route+'/settings',boss,{mode:'live',sandbox_key:'fake-http-test-key'})).status,400);
+  assert.equal((await request(route+'/settings',boss,{mode:'test',sandbox_key:'fake-http-test-key'})).status,303);
+  assert.notEqual(one("SELECT value FROM settings WHERE key='nowpayments_sandbox_key'").value,'fake-http-test-key');
+  const settingsHtml=await (await request(route,boss)).text();
+  assert.match(settingsHtml,/Encrypted credential saved/);
+  assert.doesNotMatch(settingsHtml,/fake-http-test-key/);
   const id=randomUUID(), original=globalThis.fetch;
   let calls=0;
   globalThis.fetch=async(url,options)=>{
@@ -108,6 +116,9 @@ test('NOWPayments provider test page requires staff and keeps test addresses and
     assert.equal(calls,1);
     r=await request(route,staff);const html=await r.text();
     assert.match(html,/1234/);assert.doesNotMatch(html,/DO-NOT-DISPLAY|fake-http-test-key/);
+    assert.equal((await request(route+'/settings',boss,{mode:'off',clear:'1'})).status,303);
+    assert.equal((await request(route,staff,{id:randomUUID(),currency:'btc',scenario:'success'})).status,503);
+    assert.equal(calls,1);
     delete process.env.WHITMORE_SANDBOX;
     assert.equal((await request(route,staff)).status,404);
     assert.equal((await request(route,staff,{id:randomUUID(),currency:'btc',scenario:'success'})).status,404);

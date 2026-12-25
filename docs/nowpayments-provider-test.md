@@ -6,15 +6,12 @@ This integration connects to NOWPayments' official provider-operated sandbox, no
 
 1. Pull the review branch into a separate, private development/test instance of Whitmore with its own database.
 2. Use the official [NOWPayments sandbox account](https://account-sandbox.nowpayments.io/). Do not use production credentials or real funds. If the provider requires account setup, use only its designated test facility.
-3. In the test server's protected environment settings (or local non-versioned .env), set:
-   ```
-   NODE_ENV=development
-   WHITMORE_SANDBOX=1
-   NOWPAYMENTS_SANDBOX_API_KEY=<your sandbox API key>
-   ```
-   Do not paste the key into chat, a repository, or a browser field in Whitmore. Restart the test server after configuring it.
-4. Sign in as an authorized sandbox finance administrator with two-step login enabled. Navigate to **Sandbox finance → NOWPayments provider test** (or /admin/sandbox/nowpayments).
-5. Select a test asset and a case; start the test. Refresh provider status to observe its response. Try a successful, failed, and partially paid case separately. Unsupported sandbox currencies may be rejected. If a creation request cannot be verified, start a new test rather than retrying the same ambiguous request.
+3. Run a separate private test instance with `NODE_ENV=development`, `WHITMORE_SANDBOX=1`, a separate database, a strong random `APP_SECRET` (32+ characters), and a loopback-only or protected HTTPS listener. The encryption key must stay stable across test restarts.
+4. Sign in as a super administrator with two-step login enabled. Navigate to **Payment gateway (test)** (or /admin/sandbox/nowpayments).
+5. Select Official test mode, enter the sandbox API key in the password field, then save. The stored test key is encrypted and never redisplayed. No restart is necessary. Disable the gateway or remove/replace its key from the same page. The environment variable NOWPAYMENTS_SANDBOX_API_KEY remains an optional fallback; mode must still be explicitly enabled in admin.
+6. Select a test asset and a case; start the test. Refresh provider status to observe its response. Try a successful, failed, and partially paid case separately. Unsupported sandbox currencies may be rejected. If a creation request cannot be verified, start a new test rather than retrying the same ambiguous request.
+
+Live mode is deliberately unavailable, including through direct requests, and no live credentials are requested or stored. Export or copy the test database only as sensitive encrypted material. Do not enter credentials into a public or non-encrypted remote connection.
 
 ## What is and is not implemented
 

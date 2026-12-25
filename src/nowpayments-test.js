@@ -2,8 +2,8 @@
  * Real NOWPayments sandbox API integration, isolated from all customer and payment ledgers.
  * There is deliberately no production URL, destination wallet, payout, or real-money path.
  */
-import { db, all, one, run, now, setting } from './db.js';
-import { PROD } from './env.js';
+import { db, all, one, run, now, setting, setSetting, audit } from './db.js';
+import { PROD, APP_SECRET } from './env.js';
 
 const ROOT = 'https://api-sandbox.nowpayments.io/v1';
 const PRICE = 100; // Fixed nominal USD test case. No real payment is expected or accepted.
@@ -14,7 +14,33 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{1
 const ID = /^[1-9][0-9]{0,29}$/;
 const fail = (message, status=400) => { throw Object.assign(new Error(message), { status }); };
 export const testEnvironment = () => !PROD && process.env.NODE_ENV !== 'production' && process.env.WHITMORE_SANDBOX === '1';
-export const testConfigured = () => testEnvironment() && Boolean(process.env.NOWPAYMENTS_SANDBOX_API_KEY?.trim());
+const isTestOn = () => testEnvironment() && setting('nowpayments_test_mode') === 'test';
+const key = () => testEnvironment() ? (setting('nowpayments_sandbox_key') || process.env.NOWPAYMENTS_SANDBOX_API_KEY?.trim() || '') : '';
+export const testConfigured = () => isTestOn() && Boolean(key());
+export function configuration(operator) {
+  access(operator);
+  return { mode: isTestOn() ? 'test' : 'off', stored: Boolean(setting('nowpayments_sandbox_key')), environmentKey: Boolean(process.env.NOWPAYMENTS_SANDBOX_API_KEY?.trim()), liveAvailable: false };
+}
+export function configure(operator, mode, supplied='', clear=false) {
+  access(operator);
+  if (one('SELECT role FROM admins WHERE id=?',operator)?.role !== 'super') fail('Only a super admin can change provider settings.',403);
+  if (!['off','test'].includes(mode)) fail('Only off or official sandbox mode is available.');
+  if (typeof supplied !== 'string' || supplied.length > 512 || (supplied && !/^[!-~]+$/.test(supplied))) fail('Enter a valid sandbox API key, without whitespace.');
+  if (clear && supplied) fail('Choose either replace or remove the saved key.');
+  if (clear && mode !== 'off') fail('Disable testing when removing a key.');
+  if (supplied && (APP_SECRET.length < 32 || APP_SECRET === 'development-only-secret-do-not-use-live')) fail('Set a strong test-server APP_SECRET before saving credentials.',503);
+  const existing = setting('nowpayments_sandbox_key');
+  const next = clear ? '' : supplied || existing;
+  if (mode === 'test' && !next && !process.env.NOWPAYMENTS_SANDBOX_API_KEY?.trim()) fail('Add a sandbox API key before enabling testing.');
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    if (supplied || clear) setSetting('nowpayments_sandbox_key',next);
+    setSetting('nowpayments_test_mode',mode);
+    audit(one('SELECT id,name,email FROM admins WHERE id=?',operator),'NOWPayments sandbox settings changed',mode+(clear ? '; saved key removed' : supplied ? '; saved key updated' : ''));
+    db.exec('COMMIT');
+  } catch(e) { db.exec('ROLLBACK'); throw e; }
+  return configuration(operator);
+}
 function access(operator) {
   if (!testEnvironment()) fail('Provider testing is disabled', 404);
   const staff = one('SELECT role,perms,totp,disabled FROM admins WHERE id=?', operator);
@@ -22,7 +48,7 @@ function access(operator) {
       !(staff.role === 'super' || JSON.parse(staff.perms).includes('sandbox_money'))) fail('Sandbox finance staff with two-step login required.', 403);
 }
 function ensureConfigured() {
-  if (!testConfigured()) fail('Set a sandbox API key on the test server first.', 503);
+  if (!testConfigured()) fail('Enable test mode and configure a sandbox API key first.', 503);
 }
 function idOf(v) {
   if (typeof v === 'number' && !Number.isSafeInteger(v)) fail('Invalid provider response.', 502);
@@ -36,7 +62,7 @@ async function request(path, body) {
   try {
     response = await fetch(ROOT + path, {
       method: body ? 'POST' : 'GET', redirect: 'error', signal: AbortSignal.timeout(12000),
-      headers: {'x-api-key': process.env.NOWPAYMENTS_SANDBOX_API_KEY.trim(), 'content-type': 'application/json', accept: 'application/json'},
+      headers: {'x-api-key': key(), 'content-type': 'application/json', accept: 'application/json'},
       ...(body ? { body: JSON.stringify(body) } : {})
     });
   } catch { fail('Could not reach the official sandbox API. Check the test server network.', 502); }
