@@ -91,6 +91,8 @@ test('NOWPayments provider test page requires staff and keeps test addresses and
   const other=session('admin',admin('provider-support',['customers']));
   const boss=session('admin',admin('provider-boss',[],'super'));
   assert.equal((await request(route)).status,302);
+  assert.equal((await request('/admin/platform-status',staff)).status,403);
+  assert.match(await (await request('/admin/platform-status',boss)).text(),/Customer deposits, withdrawals and investment services remain closed/);
   assert.equal((await request(route,other)).status,403);
   let r=await request(route,staff);
   assert.equal(r.status,200);assert.match(r.headers.get('cache-control'),/no-store/);
@@ -126,4 +128,43 @@ test('NOWPayments provider test page requires staff and keeps test addresses and
   }finally{
     globalThis.fetch=original;delete process.env.NOWPAYMENTS_SANDBOX_API_KEY;delete process.env.WHITMORE_SANDBOX;
   }
+});
+test('regular-site admin routes expose official provider tests without opening customer services',async()=>{
+  const {execFileSync}=await import('node:child_process');
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'wdc-regular-site-http-'));
+  const code=`
+    import assert from 'node:assert/strict';
+    import {randomUUID} from 'node:crypto';
+    import {app} from './src/app.js';
+    import {db,run,now,one} from './src/db.js';
+    import {sha} from './src/security.js';
+    const add=(name,role,perms)=>Number(run('INSERT INTO admins(email,name,role,perms,totp,created) VALUES(?,?,?,?,?,?)',name+'@example.test',name,role,JSON.stringify(perms),'synthetic-totp',now()).lastInsertRowid);
+    const cookie=(id)=>{const t=randomUUID();run('INSERT INTO sessions VALUES(?,?,?,?,?)',sha(t),'admin',id,'full',Date.now()+600000);return '__Host-wdc_admin='+t;};
+    const boss=cookie(add('boss','super',[])),finance=cookie(add('staff','admin',['sandbox_money']));
+    const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));
+    const base='http://127.0.0.1:'+server.address().port, real=globalThis.fetch, path='/admin/sandbox/nowpayments';
+    const req=(u,c,body)=>real(base+u,{method:body?'POST':'GET',headers:{cookie:c,origin:'https://regular.example.test'},redirect:'manual',...(body?{body:new URLSearchParams(body)}:{})});
+    try{
+      assert.equal((await req(path,finance)).status,403);
+      assert.equal((await req(path,boss)).status,200);
+      assert.match(await (await req('/admin/platform-status',boss)).text(),/Not open on this site/);
+      assert.equal((await req('/admin/sandbox',boss)).status,404);
+      assert.equal((await req(path+'/settings',boss,{mode:'live',sandbox_key:'not-a-real-key'})).status,400);
+      assert.equal((await req(path+'/settings',boss,{mode:'test',sandbox_key:'not-a-real-key'})).status,303);
+      const id=randomUUID();let calls=0;
+      globalThis.fetch=async(url,o)=>{
+        assert.equal(url,'https://api-sandbox.nowpayments.io/v1/payment');
+        calls++;
+        return new Response(JSON.stringify({payment_id:'1234',order_id:id,price_amount:100,price_currency:'usd',pay_currency:'btc',payment_status:'finished'}));
+      };
+      assert.equal((await req(path,boss,{id,currency:'btc',scenario:'success'})).status,303);
+      assert.equal(calls,1);
+      assert.equal(one('SELECT count(*) n FROM sandbox_journal').n,0);
+      assert.equal((await req(path+'/settings',boss,{mode:'off',clear:'1'})).status,303);
+      assert.equal((await req(path,boss,{id:randomUUID(),currency:'btc',scenario:'success'})).status,503);
+      assert.equal(calls,1);
+    }finally{globalThis.fetch=real;await new Promise(r=>server.close(r));db.close();}
+  `;
+  try {execFileSync(process.execPath,['--input-type=module','-e',code],{cwd:process.cwd(),env:{...process.env,NODE_ENV:'production',SITE_URL:'https://regular.example.test',WHITMORE_SANDBOX:'0',DATA_DIR:dir,DB_FILE:path.join(dir,'test.db'),APP_SECRET:'production-http-test-only-secret-0123456789'},encoding:'utf8',timeout:30000});}
+  finally {fs.rmSync(dir,{recursive:true,force:true});}
 });

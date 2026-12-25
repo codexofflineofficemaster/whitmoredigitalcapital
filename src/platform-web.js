@@ -5,7 +5,9 @@ import { card } from './panel.js';
 import { note, asset } from './views.js';
 import { audit, setting } from './db.js';
 import { SITE_URL } from './env.js';
-import { limit } from './auth.js';
+import { limit, need } from './auth.js';
+import { sandboxEnabled } from './platform-ledger.js';
+import { testEnvironment } from './nowpayments-test.js';
 import * as v from './verification.js';
 import { customerProducts, adminProducts } from './sandbox-products-web.js';
 import { customerDocuments, adminDocuments } from './sandbox-documents-web.js';
@@ -70,6 +72,25 @@ export function platformAdmin(admin,show) {
   adminCompany(admin,show);
   adminCRM(admin,show);
   adminProviderTest(admin,show);
+  // Show the actual availability of the modules without opening any services.
+  admin.get('/platform-status',need('super'),(req,res)=>{
+    if(!req.admin?.totp||setting('admin_2fa')==='0')return res.status(403).send('Two-step login required.');
+    const sandbox=sandboxEnabled();
+    const modules=[
+      ['Crypto wallet and reconciliation','/admin/sandbox'],
+      ['Investment and loan review','/admin/sandbox/products'],
+      ['Documents and agreements','/admin/sandbox/documents'],
+      ['Statements and reconciliation','/admin/sandbox/reconciliation'],
+      ['Company verification','/admin/sandbox/company'],
+      ['Outreach rehearsal','/admin/sandbox/crm']
+    ];
+    res.send(show(req,'Platform availability',h`
+      ${card('Payment gateway',h`<p>Official NOWPayments test API: ${testEnvironment()?h`<a href="/admin/sandbox/nowpayments">Configure or run provider tests</a>`:'Unavailable on this instance'}. Live payment collection is disabled.</p>`)}
+      ${card('Identity verification',h`<p>${v.verificationEnabled()?h`Fictional evidence only. <a href="/admin/verification">Designated legal reviewers</a>.`:'Not open. Real identity evidence must not be uploaded.'}</p>`)}
+      ${card('Development modules',h`<ul class="list">${modules.map(([name,url])=>h`<li><strong>${name}</strong><p>${sandbox?h`<a href="${url}">Open internal rehearsal</a> (fictional records only)`:'Not open on this site. Internal development workflow only.'}</p></li>`)}</ul>`)}
+      ${card('Customer access',h`<p>Customer deposits, withdrawals and investment services remain closed. Provider tests do not update any customer balances.</p>`) }
+    `));
+  });
   const url='/verification';
   const screen=(req,msg='')=>show(req,'Legal identity review',card('Cases',v.verificationEnabled()?h`<p><a href="/admin/sandbox/company">Fictional company review</a></p><ul class="list">${v.queue(req.admin.id).map(c=>h`<li><a href="/admin/verification/${c.id}">${c.name} — ${c.status}</a><span>${c.updated}</span></li>`)}</ul>`:h`<p>Verification is disabled. The identity rehearsal requires sandbox mode and its dedicated test encryption key.</p>`),msg);
   admin.get(url,legal,(req,res)=>res.send(screen(req)));

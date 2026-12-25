@@ -117,3 +117,50 @@ test('admin can securely manage sandbox credentials and disable the provider, bu
   assert.equal(one("SELECT value FROM settings WHERE key='nowpayments_sandbox_key'").value,'');
   assert.equal(p.testConfigured(),false);
 });
+test('regular production admin can run only isolated provider sandbox tests; customer financial functions stay closed',async()=>{
+  const {execFileSync}=await import('node:child_process');
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'wdc-np-real-site-'));
+  const code=`
+    import assert from 'node:assert/strict';
+    import {randomUUID} from 'node:crypto';
+    import {run,one,now,setSetting,db} from './src/db.js';
+    import * as provider from './src/nowpayments-test.js';
+    import {sandboxEnabled} from './src/platform-ledger.js';
+    import {verificationEnabled} from './src/verification.js';
+    const add=(email,role,perms)=>Number(run('INSERT INTO admins(email,name,role,perms,totp,created) VALUES(?,?,?,?,?,?)',email,email,role,JSON.stringify(perms),'test-totp',now()).lastInsertRowid);
+    const boss=add('boss@example.test','super',[]), finance=add('finance@example.test','admin',['sandbox_money']);
+    assert.equal(sandboxEnabled(),false);
+    assert.equal(verificationEnabled(),false);
+    assert.equal(provider.testConfigured(),false);
+    assert.throws(()=>provider.configure(boss,'live','test-key'),/Only off or official sandbox/);
+    assert.throws(()=>provider.configuration(finance),/staff/);
+    setSetting('admin_2fa','0');
+    assert.throws(()=>provider.configure(boss,'test','test-key'),/two-step/);
+    setSetting('admin_2fa','1');
+    provider.configure(boss,'test','test-key');
+    const id=randomUUID();let count=0;
+    globalThis.fetch=async(url,o)=>{
+      count++;
+      assert.equal(url,'https://api-sandbox.nowpayments.io/v1/payment');
+      assert.equal(o.headers['x-api-key'],'test-key');
+      const data=JSON.parse(o.body);
+      assert.equal(data.case,'success');
+      assert.equal(data.order_id,id);
+      assert.ok(!Object.hasOwn(data,'payout_address'));
+      return new Response(JSON.stringify({payment_id:'12345',order_id:id,price_amount:100,price_currency:'usd',pay_currency:'btc',payment_status:'finished'}));
+    };
+    await assert.rejects(provider.createTest(finance,id,'btc','success'),/staff/);
+    assert.equal(count,0);
+    assert.equal((await provider.createTest(boss,id,'btc','success')).status,'finished');
+    assert.equal(count,1);
+    assert.equal(one('SELECT count(*) n FROM sandbox_journal').n,0);
+    assert.equal(sandboxEnabled(),false);
+    assert.equal(verificationEnabled(),false);
+    provider.configure(boss,'off');
+    await assert.rejects(provider.createTest(boss,randomUUID(),'btc','success'),/Enable test mode/);
+    assert.equal(count,1);
+    db.close();
+  `;
+  try {execFileSync(process.execPath,['--input-type=module','-e',code],{cwd:process.cwd(),env:{...process.env,NODE_ENV:'production',WHITMORE_SANDBOX:'0',DATA_DIR:dir,DB_FILE:path.join(dir,'production-test.db'),APP_SECRET:'new-production-test-only-secret-0123456789',NOWPAYMENTS_SANDBOX_API_KEY:''},encoding:'utf8'});}
+  finally {fs.rmSync(dir,{recursive:true,force:true});}
+});

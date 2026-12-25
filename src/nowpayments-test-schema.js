@@ -1,4 +1,4 @@
-// Provider test evidence only: never joined to customer balances or financial ledgers.
+// Provider test evidence only, including on the regular admin site: never joined to customer balances or financial ledgers.
 export function nowpaymentsTestSchema(db) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS nowpayments_test_runs (

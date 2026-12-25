@@ -13,7 +13,7 @@ import { askJson } from './ai.js';
 import { humanOn, humanBox, askCloudflare } from './human.js';
 import { submit } from './seo.js';
 import { CALLBACK, msOn, msAddress, msSave, msStart, msFinish, msDisconnect, isFree } from './microsoft.js';
-import { SITE_URL } from './env.js';
+import { SITE_URL, PROD } from './env.js';
 import { TOPICS, writeGuide, guideTopics } from './guides.js';
 import { panel, gate, card, bars } from './panel.js';
 import { icon } from './art.js';
@@ -37,7 +37,7 @@ const bare = (_req, title, body, msg) => gate(title, body, msg);
 // Heading, then: address, name, permission, icon.
 const MENU = [['', [['/admin', 'Overview', null, 'home']]],
   ['Support', [['/admin/chat', 'Live chat', 'tickets', 'chat'], ['/admin/tickets', 'Tickets', 'tickets', 'ticket'], ['/admin/replies', 'Saved replies', 'tickets', 'reply'], ['/admin/apps', 'Messaging apps', 'settings', 'send'], ['/admin/customers', 'Customers', 'customers', 'people']]],
-  ['Compliance and finance', [['/admin/verification', 'Identity review', 'kyc_review', 'shield'], ...(sandboxEnabled() ? [['/admin/sandbox', 'Sandbox finance', 'sandbox_money', 'wallet'], ['/admin/sandbox/nowpayments', 'Payment gateway (test)', 'sandbox_money', 'wallet'], ['/admin/sandbox/company', 'Company rehearsal', 'kyc_review', 'shield']] : [])]],
+  ['Compliance and finance', [['/admin/platform-status', 'Platform availability', 'super', 'list'], ['/admin/verification', 'Identity review', 'kyc_review', 'shield'], ...(PROD || sandboxEnabled() ? [['/admin/sandbox/nowpayments', 'Payment gateway (test)', PROD ? 'super' : 'sandbox_money', 'wallet']] : []), ...(sandboxEnabled() ? [['/admin/sandbox', 'Sandbox finance', 'sandbox_money', 'wallet'], ['/admin/sandbox/company', 'Company rehearsal', 'kyc_review', 'shield']] : [])]],
   ['Products', [['/admin/plans', 'Plans and loans', 'plans', 'plans'], ['/admin/rates', 'Competitors', 'plans', 'scale']]],
   ['Website', [['/admin/pages', 'Pages', 'content', 'page'], ['/admin/articles', 'Articles', 'content', 'book'], ['/admin/market', 'Prices and news', 'content', 'chart']]],
   ['Marketing', [...(sandboxEnabled() ? [['/admin/sandbox/crm', 'Test outreach', 'contacts', 'contacts']] : []), ['/admin/newsletters', 'Newsletters', 'contacts', 'news'], ['/admin/contacts', 'Contacts', 'contacts', 'contacts'], ['/admin/email', 'Email', 'email', 'mail']]],

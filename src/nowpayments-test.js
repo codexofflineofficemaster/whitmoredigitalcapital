@@ -13,7 +13,10 @@ const STATES = new Set(['waiting', 'confirming', 'confirmed', 'sending', 'partia
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const ID = /^[1-9][0-9]{0,29}$/;
 const fail = (message, status=400) => { throw Object.assign(new Error(message), { status }); };
-export const testEnvironment = () => !PROD && process.env.NODE_ENV !== 'production' && process.env.WHITMORE_SANDBOX === '1';
+// The official provider's sandbox can also be reached from the production admin
+// site. This is NOT the Whitmore financial sandbox switch. Nothing here can
+// enable public money, KYC, custody, wallet or ledger functions.
+export const testEnvironment = () => PROD || (process.env.NODE_ENV !== 'production' && process.env.WHITMORE_SANDBOX === '1');
 const isTestOn = () => testEnvironment() && setting('nowpayments_test_mode') === 'test';
 const key = () => testEnvironment() ? (setting('nowpayments_sandbox_key') || process.env.NOWPAYMENTS_SANDBOX_API_KEY?.trim() || '') : '';
 export const testConfigured = () => isTestOn() && Boolean(key());
@@ -45,7 +48,7 @@ function access(operator) {
   if (!testEnvironment()) fail('Provider testing is disabled', 404);
   const staff = one('SELECT role,perms,totp,disabled FROM admins WHERE id=?', operator);
   if (!staff || staff.disabled || !staff.totp || setting('admin_2fa') === '0' ||
-      !(staff.role === 'super' || JSON.parse(staff.perms).includes('sandbox_money'))) fail('Sandbox finance staff with two-step login required.', 403);
+      !(staff.role === 'super' || (!PROD && JSON.parse(staff.perms).includes('sandbox_money')))) fail('Authorized provider-test staff with two-step login required.', 403);
 }
 function ensureConfigured() {
   if (!testConfigured()) fail('Enable test mode and configure a sandbox API key first.', 503);
