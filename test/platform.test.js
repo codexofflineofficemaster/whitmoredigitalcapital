@@ -347,7 +347,43 @@ test('test statements isolate customer records, reconciliation identifies except
  assert.throws(()=>run("UPDATE sandbox_jobs SET result='other' WHERE id=?",job),/immutable/);
  delete process.env.WHITMORE_SANDBOX;
 });
-test('production cannot enable sandbox or identity rehearsal even if switches are set',async()=>{
+test('sandbox launcher accepts a production shell with independent data and identity settings',async()=>{
+ const {execFileSync}=await import('node:child_process');
+ const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'wdc-host-'));
+ const host=path.join(tmp,'host.db');
+ fs.writeFileSync(host,'untouched');
+ const env={...process.env,HOME:tmp,NODE_ENV:'production',DB_FILE:host,DATA_DIR:tmp,WHITMORE_SANDBOX:'0',WHITMORE_KYC_ENABLED:'0'};
+ const check=`
+   import express from 'express';
+   import assert from 'node:assert/strict';
+   import {join} from 'node:path';
+   let started=false;
+   express.application.listen=function(port,host){
+     assert.equal(host,'127.0.0.1');
+     assert.equal(port,4317);
+     started=true;
+   };
+   process.argv[2]='owner@example.test';
+   await import('./scripts/start-sandbox.js');
+   const {sandboxEnabled}=await import('./src/platform-ledger.js');
+   const {verificationEnabled}=await import('./src/verification.js');
+   const {one,db}=await import('./src/db.js');
+   assert.ok(started&&sandboxEnabled()&&verificationEnabled());
+   assert.equal(one('PRAGMA database_list').file,join(process.env.HOME,'.whitmore-sandbox','sandbox.db'));
+   assert.equal(one('SELECT count(*) n FROM customers').n,0);
+   db.close();
+ `;
+ try{
+   execFileSync(process.execPath,['--input-type=module','-e',check],{env,timeout:15000,stdio:'pipe'});
+   assert.equal(fs.readFileSync(host,'utf8'),'untouched');
+   const file=path.join(tmp,'.whitmore-sandbox','sandbox.db');
+   fs.unlinkSync(file);
+   fs.symlinkSync(host,file);
+   assert.throws(()=>execFileSync(process.execPath,['--input-type=module','-e',check],{env,timeout:15000,stdio:'pipe'}),/Unsafe sandbox file/);
+ }finally{fs.rmSync(tmp,{recursive:true,force:true});}
+});
+
+test('the live website isolates customer accounts from rehearsal settings',async()=>{
  const {execFileSync}=await import('node:child_process');
  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'wdc-prod-block-'));
  try{
