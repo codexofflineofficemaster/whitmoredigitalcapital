@@ -651,3 +651,11 @@ test('admin two-step can be switched off and on from the server', async () => {
     c = far(4); assert.match((await login(c)).text, /Set up two-step login/);
   } finally { setSetting('admin_2fa', '1'); app.set('trust proxy', 0); }
 });
+test('reset-admin links an existing admin and refuses an unknown one', async () => {
+  const { execFileSync } = await import('node:child_process');
+  run("INSERT OR IGNORE INTO admins(email,name,role,created) VALUES('reset-me@example.com','R','super',?)", now());
+  const runIt = (email) => { try { return { out: execFileSync('node', ['--disable-warning=ExperimentalWarning', 'scripts/reset-admin.js', email], { env: process.env, encoding: 'utf8' }), code: 0 }; } catch (e) { return { out: (e.stdout || '') + (e.stderr || ''), code: e.status }; } };
+  const ok = runIt('reset-me@example.com'); assert.equal(ok.code, 0); assert.match(ok.out, /\/admin\/setup\?t=/);
+  const before = one('SELECT count(*) n FROM admins').n, no = runIt('nobody-here@example.com');
+  assert.equal(no.code, 1); assert.match(no.out, /No admin login/); assert.equal(one('SELECT count(*) n FROM admins').n, before, 'does not create an admin');
+});
