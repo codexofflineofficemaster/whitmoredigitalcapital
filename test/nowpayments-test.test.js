@@ -241,6 +241,7 @@ test('existing payment review checks exact quotes and status without creating a 
   const got=await p.reviewExistingPayment(superId,secret,id,'100.0','USD');
   assert.equal(got.result,'observed');assert.equal(got.providerStatus,'finished');
   assert.equal(got.priceMatch,'match');assert.equal(got.quoteMatch,'below');assert.equal(got.referenceSuffix,'7890');
+  assert.equal(got.orderMatch,'unavailable');assert.equal(got.assetMatch,'unavailable');
   assert.equal(calls,1);
   const got2=await p.reviewExistingPayment(superId,secret,id,'100.000000000000000001','USD');
   assert.equal(got2.priceMatch,'mismatch');assert.equal(calls,2);
@@ -253,6 +254,13 @@ test('existing payment review checks exact quotes and status without creating a 
   globalThis.fetch=async()=>new Response(JSON.stringify({payment_id:id,payment_status:'partially_paid',price_amount:'100',price_currency:'usd',pay_amount:'1e-8',actually_paid:'0',pay_currency:'btc'}));
   const partial=await p.reviewExistingPayment(superId,secret,id,'100','usd');
   assert.equal(partial.providerStatus,'partially_paid');assert.equal(partial.quoteMatch,'below');
+  const mismatched=await p.reviewExistingPayment(superId,secret,id,'100','USD','private-order-123','eth');
+  assert.equal(mismatched.orderMatch,'mismatch');assert.equal(mismatched.assetMatch,'mismatch');
+  globalThis.fetch=async()=>observed(',"order_id":"private-order-123"');
+  const matched=await p.reviewExistingPayment(superId,secret,id,'100','USD','private-order-123','BTC');
+  assert.equal(matched.orderMatch,'match');assert.equal(matched.assetMatch,'match');
+  assert.ok(!JSON.stringify(all('SELECT * FROM audit')).includes('private-order-123'));
+  await assert.rejects(p.reviewExistingPayment(superId,secret,id,'100','USD',[],'BTC'),/original order/);
   assert.equal(p.testConfigured(),false);
   globalThis.fetch=async()=>new Response(secret,{status:401});
   assert.equal((await p.reviewExistingPayment(superId,secret,id,'100','usd')).result,'rejected');

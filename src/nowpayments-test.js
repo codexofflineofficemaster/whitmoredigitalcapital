@@ -166,13 +166,15 @@ function safeJson(raw) {
     throw new Error('Numeric precision unavailable.');
   });
 }
-export async function reviewExistingPayment(operator, supplied, reference, expectedPrice, expectedCurrency) {
+export async function reviewExistingPayment(operator, supplied, reference, expectedPrice, expectedCurrency, expectedOrder='', expectedAsset='') {
   credentialAccess(operator);
   if(typeof supplied!=='string'||supplied.length<8||supplied.length>512||!(/^[!-~]+$/).test(supplied))fail('Enter a valid API key without whitespace.');
   if(typeof reference!=='string'||!ID.test(reference))fail('Enter a valid existing provider payment ID.');
   const expected=decimal(expectedPrice), expectedCode=currency(expectedCurrency);
   if(expected===null||expected===0n||!expectedCode)fail('Enter the original positive quoted price and currency.');
-  const result={referenceSuffix:reference.slice(-4),result:'unreachable',providerStatus:null,priceMatch:'unavailable',quoteMatch:'unavailable'};
+  if(typeof expectedOrder!=='string'||expectedOrder.length>160||expectedOrder.trim()!==expectedOrder||
+    typeof expectedAsset!=='string'||(expectedAsset!==''&&!currency(expectedAsset)))fail('Check the original order ID and payment asset.');
+  const result={referenceSuffix:reference.slice(-4),result:'unreachable',providerStatus:null,priceMatch:'unavailable',quoteMatch:'unavailable',orderMatch:'unavailable',assetMatch:'unavailable'};
   try {
     const response=await fetch('https://api.nowpayments.io/v1/payment/'+reference,{
       method:'GET',headers:{accept:'application/json','x-api-key':supplied},credentials:'omit',
@@ -190,6 +192,8 @@ export async function reviewExistingPayment(operator, supplied, reference, expec
           const priceCode=currency(data.price_currency), payCode=currency(data.pay_currency);
           if(price!==null&&price>0n&&priceCode&&quoted!==null&&quoted>0n&&paid!==null&&payCode){
             result.result='observed';result.providerStatus=data.payment_status;
+            if(expectedOrder)result.orderMatch=data.order_id===expectedOrder?'match':'mismatch';
+            if(expectedAsset)result.assetMatch=payCode===currency(expectedAsset)?'match':'mismatch';
             result.priceMatch=price===expected&&priceCode===expectedCode?'match':'mismatch';
             result.quoteMatch=paid===quoted?'equal':paid<quoted?'below':'above';
           }
@@ -212,7 +216,9 @@ export function lastPaymentReview(operator) {
     if(!/^[0-9]{1,4}$/.test(d.referenceSuffix)||!REVIEW_RESULTS.has(d.result)||
        !(d.providerStatus===null||REVIEW_STATES.has(d.providerStatus))||
        !PRICE_MATCH.has(d.priceMatch)||!QUOTE_MATCH.has(d.quoteMatch))return null;
-    return {referenceSuffix:d.referenceSuffix,result:d.result,providerStatus:d.providerStatus,priceMatch:d.priceMatch,quoteMatch:d.quoteMatch,checked:row.created};
+    const orderMatch=d.orderMatch??'unavailable', assetMatch=d.assetMatch??'unavailable';
+    if(!PRICE_MATCH.has(orderMatch)||!PRICE_MATCH.has(assetMatch))return null;
+    return {referenceSuffix:d.referenceSuffix,result:d.result,providerStatus:d.providerStatus,priceMatch:d.priceMatch,quoteMatch:d.quoteMatch,orderMatch,assetMatch,checked:row.created};
   }catch{return null;}
 }
 function ensureConfigured() {

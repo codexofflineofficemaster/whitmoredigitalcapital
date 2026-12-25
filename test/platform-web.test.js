@@ -181,12 +181,14 @@ test('regular-site admin routes expose official provider tests without opening c
         assert.equal(options.redirect,'error');reviews++;
         return new Response(JSON.stringify({payment_id:'1234567',payment_status:'finished',price_amount:'1',price_currency:'usd',pay_amount:'0.00001',actually_paid:'0.00001',pay_currency:'btc',pay_address:'do-not-render-private-address'}));
       };
-      const reviewForm={review_key:liveSecret,payment_reference:'1234567',expected_price:'1.00',expected_currency:'USD'};
+      const reviewForm={review_key:liveSecret,payment_reference:'1234567',expected_price:'1.00',expected_currency:'USD',expected_order:'private-order-456',expected_asset:'BTC'};
       assert.equal((await req(path+'/review-payment',finance,reviewForm)).status,403);
       assert.equal((await req(path+'/review-payment',boss,reviewForm)).status,303);
       assert.equal(reviews,1);
       const reviewHtml=await (await req(path,boss)).text();
       assert.match(reviewHtml,/Reference ending 4567/);assert.match(reviewHtml,/Matches provider quote/);
+      assert.match(reviewHtml,/Order ID Mismatch/);assert.match(reviewHtml,/Payment asset Matches/);
+      assert.doesNotMatch(reviewHtml,/private-order-456/);
       assert.doesNotMatch(reviewHtml,/do-not-render-private-address|fake-one-time-credential-not-real/);
       assert.equal(one('SELECT count(*) n FROM sandbox_journal').n,0);
       globalThis.fetch=real;
