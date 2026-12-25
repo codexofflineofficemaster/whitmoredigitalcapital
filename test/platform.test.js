@@ -26,11 +26,18 @@ const alice=customer('alice'),bob=customer('bob'),company=customer('company','co
 const legal=admin('legal',['kyc_review']), support=admin('support',['customers']),superAdmin=admin('super',[],'super'), no2fa=admin('no2fa',['kyc_review'],'admin',null);
 const finance1=admin('finance1',['sandbox_money']),finance2=admin('finance2',['sandbox_money']);
 const picture=Buffer.concat([Buffer.from([255,216,255,224]),Buffer.from('synthetic test evidence only'),Buffer.from([255,217])]);
+function approveFictionalIdentity(id){
+ const c=kyc.startCase(id,'passport',kyc.CONSENT_VERSION);
+ for(const k of ['id_front','selfie','address'])kyc.storeEvidence(id,c.id,k,picture);
+ kyc.submitCase(id,c.id);kyc.decideCase(legal,c.id,'approved',Object.keys(kyc.CHECKS),'Fictional approval');
+ return c.id;
+}
+
 
 test('append-only schema migration preserves all eleven historic steps',()=>{
-  assert.equal(STEPS.length,17);
+  assert.equal(STEPS.length,20);
   assert.equal(sha(STEPS.slice(0,11).map(String).join()).slice(0,16),'64aee830de57773b');
-  assert.equal(one('PRAGMA user_version').user_version,17);
+  assert.equal(one('PRAGMA user_version').user_version,20);
   assert.equal(one('PRAGMA foreign_keys').foreign_keys,1);
 });
 
@@ -232,6 +239,8 @@ test('wallet availability, immutable synthetic references, exceptions, replay an
  assert.equal(p.enabled,0);
  assert.throws(()=>ledger.createWalletRequest(c,'deposit',p.id,'2',id),/disabled/);
  ledger.setWalletEnabled(finance1,p.id,true);
+ assert.throws(()=>ledger.createWalletRequest(c,'deposit',p.id,'2',id),/fictional identity/);
+ const kycCase=approveFictionalIdentity(c);
  assert.equal(ledger.walletProfiles(true).find(a=>a.id===p.id).asset,asset);
  const r=ledger.createWalletRequest(c,'deposit',p.id,'2',id);
  assert.match(r.reference,/^SIM-FIXTURE-/);
@@ -268,6 +277,8 @@ test('wallet availability, immutable synthetic references, exceptions, replay an
  ledger.createWalletRequest(c,'withdrawal',p.id,'0.5',failed);ledger.reviewRequest(finance1,failed,'approve',true);
  ledger.applyWalletScenario(finance2,failed,'payout_failed',randomUUID());ledger.reviewRequest(finance2,failed,'reject',true);
  assert.equal(ledger.wallet(c).find(a=>a.bucket==='available').amount,'1');
+ kyc.requestRescreen(legal,kycCase);
+ assert.throws(()=>ledger.createWalletRequest(c,'deposit',p.id,'3',randomUUID()),/fictional identity/);
  ledger.setWalletEnabled(finance1,p.id,false);
  assert.equal(ledger.walletProfiles(true).some(x=>x.id===p.id),false);
  assert.throws(()=>ledger.createWalletRequest(c,'deposit',p.id,'3',randomUUID()),/disabled/);
@@ -343,4 +354,76 @@ test('production cannot enable sandbox or identity rehearsal even if switches ar
   const result=execFileSync(process.execPath,['--input-type=module','-e',"import {sandboxEnabled} from './src/platform-ledger.js';import {verificationEnabled} from './src/verification.js';console.log(JSON.stringify([sandboxEnabled(),verificationEnabled()]));"],{cwd:process.cwd(),env:{...process.env,NODE_ENV:'production',DATA_DIR:tmp,DB_FILE:path.join(tmp,'test.db'),APP_SECRET:'x'.repeat(40),WHITMORE_SANDBOX:'1',WHITMORE_KYC_ENABLED:'1',WHITMORE_KYC_KEY:'e'.repeat(64)},encoding:'utf8'});
   assert.deepEqual(JSON.parse(result),[false,false]);
  }finally{fs.rmSync(tmp,{recursive:true,force:true});}
+});
+
+test('new product web requests bind exact signed test terms and loan stress never liquidates',async()=>{
+ process.env.WHITMORE_SANDBOX='1';
+ const docs=await import('../src/sandbox-documents.js'),c=customer('terms-rehearsal'),asset='BTC:bitcoin',fund=randomUUID();
+ approveFictionalIdentity(c);
+ ledger.createRequest(c,'deposit',asset,'100',fund);ledger.reviewRequest(finance1,fund,'approve');ledger.reviewRequest(finance2,fund,'settle');
+ const inv=docs.publish(finance1,'investment-terms','Fictional investment terms','Test investment agreement only.');
+ const ldoc=docs.publish(finance1,'loan-terms','Fictional loan terms','Test loan agreement only.');
+ assert.throws(()=>ledger.openInvestment(c,asset,'5',3,randomUUID(),null,true),/Sign the current/);
+ const sig=docs.signDocument(c,inv.id,inv.digest,'terms-rehearsal','test-only');
+ const id=randomUUID();ledger.openInvestment(c,asset,'5',3,id,sig.id,true);
+ assert.equal(one("SELECT digest FROM sandbox_product_agreements WHERE product_id=?",id).digest,inv.digest);
+ docs.publish(finance1,'investment-terms','Second fictional version','Updated test terms.');
+ assert.throws(()=>ledger.openInvestment(c,asset,'5',3,randomUUID(),sig.id,true),/Sign the current/);
+ assert.equal(ledger.openInvestment(c,asset,'5',3,id,sig.id,true).id,id); // existing request retry retains its exact version
+ const lsig=docs.signDocument(c,ldoc.id,ldoc.digest,'terms-rehearsal','test-only');
+ const lid=randomUUID();ledger.requestLoan(c,asset,'20','40',lid,lsig.id,true);
+ ledger.reviewLoan(finance1,lid,'approve');ledger.reviewLoan(finance2,lid,'disburse');
+ assert.ok(ledger.loanHealth(c).find(x=>x.id===lid).due_at);
+ const before=ledger.wallet(c);
+ const event=randomUUID();
+ const h=ledger.recordLoanHealth(finance1,lid,'severe_shock',event);
+ assert.equal(h.outcome,'manual_review');assert.equal(h.ltv_bps,'12500');
+ assert.equal(ledger.recordLoanHealth(finance1,lid,'severe_shock',event).id,event);
+ assert.throws(()=>ledger.recordLoanHealth(finance1,lid,'baseline',event),/Conflicting/);
+ assert.equal(ledger.recordLoanHealth(finance2,lid,'missed_due_date',randomUUID()).outcome,'overdue_rehearsal');
+ assert.deepEqual(ledger.wallet(c),before);
+ assert.equal(ledger.loans(c)[0].status,'active');
+ assert.throws(()=>run('DELETE FROM sandbox_loan_health WHERE id=?',event),/immutable/);
+ delete process.env.WHITMORE_SANDBOX;
+});
+
+test('dry-run CRM uses synthetic leads only and suppresses queued previews on opt-out',async()=>{
+ process.env.WHITMORE_SANDBOX='1';
+ const crm=await import('../src/sandbox-crm.js'),staff=admin('crm-staff',['contacts']),id=randomUUID();
+ assert.throws(()=>crm.newLead(finance1,'website',id),/permission/);
+ const l=crm.newLead(staff,'website',id);assert.equal(l.consent,'unknown');
+ assert.throws(()=>crm.queuePreview(staff,id,'welcome_preview',randomUUID()),/opt-in/);
+ crm.setConsent(staff,id,'opted_in');
+ const t=randomUUID();crm.queuePreview(staff,id,'welcome_preview',t);
+ assert.equal(crm.queuePreview(staff,id,'welcome_preview',t).status,'queued');
+ crm.setConsent(staff,id,'opted_out');assert.equal(crm.processPreview(staff,t).status,'suppressed');
+ crm.setConsent(staff,id,'opted_in');crm.moveStage(staff,id,'engaged');
+ const u=randomUUID();crm.queuePreview(staff,id,'followup_preview',u);
+ assert.equal(crm.processPreview(staff,u).status,'previewed');
+ assert.equal(crm.processPreview(staff,u).status,'previewed');
+ assert.throws(()=>crm.moveStage(staff,id,'new'),/Invalid lead stage/);
+ crm.moveStage(staff,id,'closed');
+ assert.throws(()=>crm.queuePreview(staff,id,'welcome_preview',randomUUID()),/open stage/);
+ assert.equal(crm.crmOverview(staff).leads[0].stage,'closed');
+ assert.ok(!Object.keys(l).some(k=>['email','phone','name','address'].includes(k)));
+ delete process.env.WHITMORE_SANDBOX;
+});
+
+test('post-settlement test reversal needs two reviewers, preserves journal and resolves only covered exception',async()=>{
+ process.env.WHITMORE_SANDBOX='1';
+ const c=customer('reversal-fixture'),p=ledger.createWalletProfile(finance1,'desktop','LTC:litecoin'),id=randomUUID();
+ approveFictionalIdentity(c);ledger.setWalletEnabled(finance1,p.id,true);
+ ledger.createWalletRequest(c,'deposit',p.id,'2',id);
+ ledger.applyWalletScenario(finance1,id,'observe',randomUUID());ledger.applyWalletScenario(finance1,id,'confirm',randomUUID());
+ ledger.reviewRequest(finance1,id,'approve',true);ledger.reviewRequest(finance2,id,'settle',true);
+ ledger.applyWalletScenario(finance1,id,'reorg',randomUUID());
+ const old=one("SELECT id FROM sandbox_journal WHERE idempotency=?",id+':settle');
+ ledger.proposeWalletReversal(finance1,id);
+ assert.throws(()=>ledger.completeWalletReversal(finance1,id),/distinct reviewer/);
+ const x=ledger.completeWalletReversal(finance2,id);
+ assert.equal(x.status,'completed');assert.equal(ledger.completeWalletReversal(finance2,id).journal_id,x.journal_id);
+ assert.equal(ledger.wallet(c).find(a=>a.bucket==='available').amount,'0');
+ assert.equal(one('SELECT posted FROM sandbox_journal WHERE id=?',old.id).posted,1);
+ const reports=await import('../src/sandbox-reports.js');assert.ok(!reports.reconcile().exceptions.some(e=>e.reference===id));
+ delete process.env.WHITMORE_SANDBOX;
 });

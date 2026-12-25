@@ -40,7 +40,7 @@ const MENU = [['', [['/admin', 'Overview', null, 'home']]],
   ['Compliance and finance', [['/admin/verification', 'Identity review', 'kyc_review', 'shield'], ...(sandboxEnabled() ? [['/admin/sandbox', 'Sandbox finance', 'sandbox_money', 'wallet'], ['/admin/sandbox/company', 'Company rehearsal', 'kyc_review', 'shield']] : [])]],
   ['Products', [['/admin/plans', 'Plans and loans', 'plans', 'plans'], ['/admin/rates', 'Competitors', 'plans', 'scale']]],
   ['Website', [['/admin/pages', 'Pages', 'content', 'page'], ['/admin/articles', 'Articles', 'content', 'book'], ['/admin/market', 'Prices and news', 'content', 'chart']]],
-  ['Marketing', [['/admin/newsletters', 'Newsletters', 'contacts', 'news'], ['/admin/contacts', 'Contacts', 'contacts', 'contacts'], ['/admin/email', 'Email', 'email', 'mail']]],
+  ['Marketing', [...(sandboxEnabled() ? [['/admin/sandbox/crm', 'Test outreach', 'contacts', 'contacts']] : []), ['/admin/newsletters', 'Newsletters', 'contacts', 'news'], ['/admin/contacts', 'Contacts', 'contacts', 'contacts'], ['/admin/email', 'Email', 'email', 'mail']]],
   ['System', [['/admin/ai', 'AI', 'ai', 'spark'], ['/admin/settings', 'Settings', 'settings', 'gear'], ['/admin/team', 'Team', 'super', 'shield'], ['/admin/health', 'System health', 'settings', 'pulse'], ['/admin/activity', 'Activity', 'audit', 'list'], ['/admin/me', 'My account', null, 'me']]]];
 const COUNT = { '/admin/chat': `SELECT count(*) n FROM tickets WHERE channel IN ${LIVE} AND status<>'closed' AND wants=1`, '/admin/tickets': `SELECT count(*) n FROM tickets WHERE status='open' AND channel NOT IN ${LIVE}` };
 const show = (req, title, body, msg, actions) => panel(req, {

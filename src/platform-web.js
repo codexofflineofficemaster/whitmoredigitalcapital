@@ -12,6 +12,7 @@ import { customerDocuments, adminDocuments } from './sandbox-documents-web.js';
 import { customerWallet, adminWallet } from './sandbox-wallet-web.js';
 import { customerReports, adminReports } from './sandbox-reports-web.js';
 import { customerCompany, adminCompany } from './sandbox-company-web.js';
+import { adminCRM } from './sandbox-crm-web.js';
 
 const error = (res,e) => {
   if(e.status>=400 && e.status<500 || e.status===503) return res.status(e.status).json({error:e.message});
@@ -35,7 +36,7 @@ export function platformCustomer(account,tabs) {
   customerCompany(account,tabs);
   const url='/account/verification';
   const render=async(req,msg='')=>{
-    if(!v.verificationEnabled()) return tabs(req,'Identity verification',card('Not open yet',h`<p>Do not send identity documents through email or chat. This secure workflow will open after the legal team's setup and privacy checks.</p>`),msg);
+    if(!v.verificationEnabled()) return tabs(req,'Identity verification',card('Not open yet',h`<p>Do not send identity documents through email or chat. This fictional workflow is unavailable outside sandbox mode.</p>`),msg);
     if(!req.customer.verified||!req.customer.totp) return tabs(req,'Identity verification',card('Secure your account first',h`<p>Confirm your email and turn on two-step login before uploading identity documents.</p><a href="/account/settings">Account settings</a>`),msg);
     if(req.customer.kind!=='person') return tabs(req,'Identity verification',card('Company accounts',h`<p>Company verification is available as a fictional company rehearsal. <a href="/account/sandbox/company">Open company rehearsal</a>.</p>`),msg);
     const c=v.currentCase(req.customer.id);
@@ -66,6 +67,7 @@ export function platformAdmin(admin,show) {
   adminWallet(admin,show);
   adminReports(admin,show);
   adminCompany(admin,show);
+  adminCRM(admin,show);
   const url='/verification';
   const screen=(req,msg='')=>show(req,'Legal identity review',card('Cases',v.verificationEnabled()?h`<p><a href="/admin/sandbox/company">Fictional company review</a></p><ul class="list">${v.queue(req.admin.id).map(c=>h`<li><a href="/admin/verification/${c.id}">${c.name} — ${c.status}</a><span>${c.updated}</span></li>`)}</ul>`:h`<p>Verification is disabled. The identity rehearsal requires sandbox mode and its dedicated test encryption key.</p>`),msg);
   admin.get(url,legal,(req,res)=>res.send(screen(req)));
@@ -79,8 +81,11 @@ export function platformAdmin(admin,show) {
       res.send(show(req,'Identity review',h`${card('Case',h`<p>${c.name} · ${c.email} · ${c.country}</p><p>${c.document_type} · ${c.status}</p><p>Consent: ${c.consent_version} on ${c.consent_at}</p>`)}
       ${card('Evidence',h`<p>Download only to an approved review workstation. Images are untrusted files; do not forward them to AI or other services.</p><ul class="list">${files.map(f=>h`<li><a href="/admin/verification/evidence/${f.id}">${v.KINDS[f.kind]} — revision ${f.revision}</a></li>`)}</ul>`)}
       ${card('Decisions',h`<ul class="list">${reviews.map(r=>h`<li>${r.created}: ${r.decision} — reviewer ${r.reviewer_id} — ${r.customer_message}</li>`)}</ul>`)}
-      ${c.status==='submitted'&&card('Manual legal decision',h`<form class="form" method="post"><fieldset><legend>Complete each check before approving</legend>${Object.entries(v.CHECKS).map(([k,label])=>h`<label class="check"><input type="checkbox" name="checks" value="${k}"> ${label}</label>`)}</fieldset><label>Decision<select name="decision"><option value="changes">Request changes</option><option value="rejected">Reject</option><option value="approved">Approve</option></select></label><label>Customer-facing explanation<textarea name="message" maxlength="1000"></textarea></label><button class="btn">Record decision</button></form>`)}`));
+      ${c.status==='approved'&&card('Fictional rescreen',h`<form method="post" action="/admin/verification/${c.id}/rescreen"><button class="btn">Reopen for test rescreen</button></form>`)}${c.status==='submitted'&&card('Manual legal decision',h`<form class="form" method="post"><fieldset><legend>Complete each check before approving</legend>${Object.entries(v.CHECKS).map(([k,label])=>h`<label class="check"><input type="checkbox" name="checks" value="${k}"> ${label}</label>`)}</fieldset><label>Decision<select name="decision"><option value="changes">Request changes</option><option value="rejected">Reject</option><option value="approved">Approve</option></select></label><label>Customer-facing explanation<textarea name="message" maxlength="1000"></textarea></label><button class="btn">Record decision</button></form>`)}`));
     }catch(e){return error(res,e);}
+  });
+  admin.post(url+'/:id/rescreen',legal,limit('legal-rescreen',20,60,r=>r.admin.id),(req,res)=>{
+    try{const c=v.requestRescreen(req.admin.id,req.params.id);audit(req.admin,'Reopened fictional identity case',c.id);res.redirect('/admin/verification/'+c.id);}catch(e){return error(res,e);}
   });
   admin.post(url+'/:id',legal,limit('legal-review',30,60,r=>r.admin.id),(req,res)=>{
     try{const checks=[req.body.checks||[]].flat();const c=v.decideCase(req.admin.id,req.params.id,req.body.decision,checks,req.body.message||'');audit(req.admin,'Recorded identity decision',c.id+': '+c.status);res.redirect('/admin/verification/'+c.id);}catch(e){return error(res,e);}

@@ -5,7 +5,7 @@ import { PROD } from './env.js';
 
 export const CONSENT_VERSION = 'identity-evidence-v1';
 export const MAX_UPLOAD = 5 * 1024 * 1024;
-export const KINDS = Object.freeze({id_front:'Identity document — front or passport photo page',id_back:'Identity document — back',selfie:'Fictional selfie example',address:'Fictional proof of address'});
+export const KINDS = Object.freeze({id_front:'Fictional identity sample — front or passport photo page',id_back:'Fictional identity sample — back',selfie:'Fictional selfie example',address:'Fictional proof of address'});
 export const CHECKS = Object.freeze({
   document:'Identity document reviewed for legibility, expiry and apparent authenticity',
   identity:'Fictional identity fields and photo reviewed against the test case',
@@ -123,6 +123,17 @@ export function decideCase(admin,id,decision,checks,message) {
     const files=latest(id).map(e=>e.id);
     run('INSERT INTO kyc_reviews VALUES(?,?,?,?,?,?,?,?)',randomUUID(),id,admin,decision,JSON.stringify(checked),JSON.stringify(files),message.trim(),now());
     run('UPDATE kyc_cases SET status=?,updated=? WHERE id=?',decision,now(),id);
+    return one('SELECT * FROM kyc_cases WHERE id=?',id);
+  });
+}
+/** A legal test reviewer can reopen an approved fictional case. No automatic decision. */
+export function requestRescreen(admin,id){
+  assertLegal(admin);
+  return atomic(()=>{
+    const c=one('SELECT * FROM kyc_cases WHERE id=?',id);
+    if(!c||c.status!=='approved')fail('Only an approved test case can be reopened',409);
+    run('INSERT INTO kyc_reviews VALUES(?,?,?,?,?,?,?,?)',randomUUID(),id,admin,'changes',JSON.stringify([]),JSON.stringify(latest(id).map(e=>e.id)),'Fictional rescreen required. Replace a test evidence image and submit for legal review.',now());
+    run("UPDATE kyc_cases SET status='changes',updated=? WHERE id=?",now(),id);
     return one('SELECT * FROM kyc_cases WHERE id=?',id);
   });
 }

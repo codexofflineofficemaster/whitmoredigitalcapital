@@ -1,7 +1,7 @@
 /** Internal test-ledger views. No live funds, tax forms, reserve claim, or external payment data. */
 import {randomUUID} from 'node:crypto';
 import {db,all,one,run,now} from './db.js';
-import {sandboxEnabled,ASSETS,wallet,positions,loans,fromAtomic,walletRequestDetails} from './platform-ledger.js';
+import {sandboxEnabled,ASSETS,wallet,positions,loans,fromAtomic,walletRequestDetails,loanHealth} from './platform-ledger.js';
 const fail=(message,status=400)=>{const e=new Error(message);e.status=status;throw e;};
 const enabled=()=>{if(!sandboxEnabled())fail('Sandbox is disabled',404);};
 const staff=id=>{const a=one('SELECT role,perms,disabled FROM admins WHERE id=?',id);if(!a||a.disabled||(a.role!=='super'&&!JSON.parse(a.perms).includes('sandbox_money')))fail('Sandbox finance permission required',403);};
@@ -10,7 +10,7 @@ const add=(m,k,v)=>m.set(k,(m.get(k)||0n)+v);
 const key=(owner,asset)=>owner+'|'+asset;
 const validId=id=>typeof id==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
 function atomic(fn){db.exec('BEGIN IMMEDIATE');try{const r=fn();db.exec('COMMIT');return r;}catch(e){db.exec('ROLLBACK');throw e;}}
-export function statement(customer){
+function statementInside(customer){
  enabled();
  const c=one('SELECT id,disabled FROM customers WHERE id=?',customer);
  if(!c||c.disabled)fail('Customer account unavailable',403);
@@ -21,11 +21,12 @@ export function statement(customer){
   balances:wallet(customer),entries:lines.map(e=>({...e,amount:fromAtomic(e.asset,e.delta)})),
   requests:walletRequestDetails(customer).map(({first_reviewer,second_reviewer,customer_id,...r})=>r),
   investments:positions(customer).map(({first_reviewer,second_reviewer,customer_id,...p})=>p),
-  loans:loans(customer).map(({first_reviewer,second_reviewer,customer_id,...l})=>l)};
+  loans:loans(customer).map(({first_reviewer,second_reviewer,customer_id,...l})=>l), loan_health:loanHealth(customer).map(({customer_id,...l})=>l), product_agreements:all(`SELECT a.product_kind,a.product_id,d.title,d.version,a.digest,a.created FROM sandbox_product_agreements a JOIN sandbox_signatures s ON s.id=a.signature_id JOIN sandbox_documents d ON d.id=a.document_id WHERE s.customer_id=? ORDER BY a.created`,customer)};
 }
+export function statement(customer){enabled();return atomic(()=>statementInside(customer));}
 /** Reconcile each posted journal per asset and all outstanding holds per owner/asset.
  * This checks only internal data, never reserves, wallets, bank accounts or public chains. */
-export function reconcile(){
+function reconcileInside(){
  enabled();
  const exceptions=[],byJournal=new Map(),byAccount=new Map(),assetSums=new Map(),held=new Map(),expected=new Map();
  for(const row of all(`SELECT j.id AS jid,j.posted,a.id AS aid,a.asset,a.owner_id,a.bucket,e.delta
@@ -52,9 +53,10 @@ export function reconcile(){
   const j=one('SELECT posted FROM sandbox_journal WHERE idempotency=?',r.id+':settle');
   if(j?.posted!==1)exceptions.push({kind:'settlement_missing_journal',reference:r.id});
  }
- for(const i of all("SELECT request_id,state FROM sandbox_wallet_intents WHERE state IN ('exception','expired','payout_failed','post_settlement_exception')"))exceptions.push({kind:'fixture_'+i.state,reference:i.request_id});
+ for(const i of all("SELECT i.request_id,i.state FROM sandbox_wallet_intents i LEFT JOIN sandbox_wallet_reversals v ON v.request_id=i.request_id WHERE i.state IN ('exception','expired','payout_failed','post_settlement_exception') AND (v.status IS NULL OR v.status<>'completed')"))exceptions.push({kind:'fixture_'+i.state,reference:i.request_id});
  return {notice:'SANDBOX INTERNAL RECONCILIATION ONLY — NOT A CUSTODY OR RESERVE AUDIT',generated:now(),assets:[...assetSums].map(([asset,total])=>({asset,atomic_sum:total.toString()})),exceptions,ok:exceptions.length===0};
 }
+export function reconcile(){enabled();return atomic(reconcileInside);}
 export const JOB_KINDS=Object.freeze({reconciliation:'Internal ledger reconciliation',maturity_scan:'Mature test positions scan',exception_scan:'Wallet fixture exception scan'});
 const job=id=>one('SELECT * FROM sandbox_jobs WHERE id=?',id);
 const event=(id,action)=>run('INSERT INTO sandbox_job_events VALUES(?,?,?,?)',randomUUID(),id,action,now());
@@ -69,9 +71,9 @@ export function queueJob(admin,kind,id){
  });
 }
 function compute(kind){
- if(kind==='reconciliation')return reconcile();
- if(kind==='maturity_scan')return {notice:'SIMULATED MATURITY SCAN — NO AUTOMATED SETTLEMENT',generated:now(),positions:all("SELECT id,maturity,status FROM sandbox_positions WHERE status IN ('active','result_proposed') AND maturity<=? ORDER BY maturity",now())};
- if(kind==='exception_scan')return {notice:'SIMULATED EXCEPTIONS — NO AUTOMATED TRANSFERS',generated:now(),requests:all("SELECT request_id,state,updated FROM sandbox_wallet_intents WHERE state IN ('exception','expired','payout_failed','post_settlement_exception') ORDER BY updated")};
+ if(kind==='reconciliation')return reconcileInside();
+ if(kind==='maturity_scan')return {notice:'SIMULATED MATURITY AND DUE DATE SCAN — NO AUTOMATED SETTLEMENT',generated:now(),positions:all("SELECT id,maturity,status FROM sandbox_positions WHERE status IN ('active','result_proposed') AND maturity<=? ORDER BY maturity",now()), loans:all("SELECT l.id,t.due_at,l.status FROM sandbox_loans l JOIN sandbox_loan_terms t ON t.loan_id=l.id WHERE l.status='active' AND t.due_at<=? ORDER BY t.due_at",now())};
+ if(kind==='exception_scan')return {notice:'SIMULATED EXCEPTIONS — NO AUTOMATED TRANSFERS',generated:now(),requests:all("SELECT i.request_id,i.state,i.updated FROM sandbox_wallet_intents i LEFT JOIN sandbox_wallet_reversals v ON v.request_id=i.request_id WHERE i.state IN ('exception','expired','payout_failed','post_settlement_exception') AND (v.status IS NULL OR v.status<>'completed') ORDER BY i.updated")};
  throw Error('Unknown job');
 }
 export function processJob(admin,id){

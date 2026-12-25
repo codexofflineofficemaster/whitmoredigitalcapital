@@ -55,7 +55,13 @@ test('private verification routes, raw mobile upload, staff access and productio
   assert.match(await r.text(),/Not open yet/);
 });
 test('sandbox wallet fixtures are admin-enabled, customer-selectable and disabled in production',async()=>{
-  const a=session('customer',customer('wallet'));
+  process.env.WHITMORE_KYC_ENABLED='1';
+  const idCustomer=customer('wallet'),a=session('customer',idCustomer);
+  const v=await import('../src/verification.js'),legalId=admin('fixture-legal',['kyc_review']);
+  const c=v.startCase(idCustomer,'passport',v.CONSENT_VERSION);
+  const photo=Buffer.concat([Buffer.from([255,216,255,224]),Buffer.from('synthetic test image'),Buffer.from([255,217])]);
+  for(const k of ['id_front','selfie','address'])v.storeEvidence(idCustomer,c.id,k,photo);
+  v.submitCase(idCustomer,c.id);v.decideCase(legalId,c.id,'approved',Object.keys(v.CHECKS),'Fictional test approval');
   let r=await request('/account/sandbox',a);
   assert.equal(r.status,200);assert.match(await r.text(),/No real money/);
   assert.match((await (await request('/account/sandbox',a)).text()),/No wallet fixtures are enabled/);

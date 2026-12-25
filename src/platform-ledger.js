@@ -2,6 +2,7 @@
 import { randomUUID, createHash } from 'node:crypto';
 import { db, one, all, run, now } from './db.js';
 import { PROD } from './env.js';
+import { verificationEnabled } from './verification.js';
 
 export const sandboxEnabled = () => !PROD && process.env.WHITMORE_SANDBOX === '1';
 export const ASSETS = Object.freeze({
@@ -82,6 +83,12 @@ const activeCustomer = (id) => {
   const c = one('SELECT verified,disabled FROM customers WHERE id=?',id);
   if (!c?.verified || c.disabled) fail('Confirm your email and use an active customer account');
 };
+export function individualFixtureReady(id){
+  if(!sandboxEnabled()||!verificationEnabled())return false;
+  const c=one('SELECT kind,verified,totp,disabled FROM customers WHERE id=?',id);
+  return !!(c?.kind==='person'&&c.verified&&c.totp&&!c.disabled&&one('SELECT status FROM kyc_cases WHERE customer_id=? ORDER BY created DESC,rowid DESC LIMIT 1',id)?.status==='approved');
+}
+const requireIndividualFixture=id=>{if(!individualFixtureReady(id))fail('Complete fictional identity review before requesting or approving a test transaction');};
 const reviewer = (id) => {
   const a = one('SELECT role,perms,disabled FROM admins WHERE id=?',id);
   if (!a || a.disabled || !(a.role === 'super' || JSON.parse(a.perms).includes('sandbox_money'))) fail('Sandbox finance permission required');
@@ -120,7 +127,7 @@ export function reviewRequest(admin, id, action, requireFixture=false) {
       if(one('SELECT kind FROM customers WHERE id=?',r.customer_id)?.kind==='company'){
         const c=one('SELECT status,valid_until FROM sandbox_company_cases WHERE company_id=?',r.customer_id);
         if(c?.status!=='approved'||c.valid_until<=now())fail('Company case must be current before test review');
-      }
+      }else requireIndividualFixture(r.customer_id);
       if(r.kind==='deposit' && i.state!=='confirmed') fail('Exact test deposit must be confirmed before approval or settlement');
       if(r.kind==='withdrawal' && action==='approve' && i.state!=='payout_ready') fail('Test payout is not ready');
       if(r.kind==='withdrawal' && action==='settle' && i.state!=='payout_complete') fail('A separate simulated payout outcome is required');
@@ -206,7 +213,7 @@ export function createWalletRequest(customer,kind,profileId,amount,id){
       const voters=one("SELECT count(*) n FROM sandbox_company_votes v JOIN sandbox_company_members m ON m.company_id=? AND m.member_id=v.member_id JOIN customers c ON c.id=m.member_id WHERE v.action_id=? AND v.decision='approve' AND m.status='active' AND c.disabled=0 AND c.verified=1 AND c.totp IS NOT NULL",customer,id).n;
       if(voters<2)fail('Two independent active company test members must approve');
       run("UPDATE sandbox_company_actions SET status='executed',updated=? WHERE id=?",now(),id);
-    }
+    }else requireIndividualFixture(customer);
     const r=requestInside(customer,kind,p.asset,n,id);
     // This identifier is deliberately not a blockchain address, URL, invoice or public key.
     run('INSERT INTO sandbox_wallet_intents VALUES(?,?,?,?,?,?)',id,p.id,'SIM-FIXTURE-'+randomUUID(),kind==='deposit'?'waiting':'payout_ready',new Date(Date.now()+3600000).toISOString(),now());
@@ -252,8 +259,8 @@ export function applyWalletScenario(admin,id,scenario,eventId){
 }
 export function walletRequestDetails(customer=null){
   enabled();
-  return all(`SELECT r.*,i.profile_id,i.reference AS fixture_reference,i.state AS fixture_state,i.expires_at,p.family
-    FROM sandbox_requests r JOIN sandbox_wallet_intents i ON i.request_id=r.id JOIN sandbox_wallet_profiles p ON p.id=i.profile_id
+  return all(`SELECT r.*,i.profile_id,i.reference AS fixture_reference,i.state AS fixture_state,i.expires_at,p.family,v.status AS reversal_status
+    FROM sandbox_requests r JOIN sandbox_wallet_intents i ON i.request_id=r.id JOIN sandbox_wallet_profiles p ON p.id=i.profile_id LEFT JOIN sandbox_wallet_reversals v ON v.request_id=r.id
     WHERE (? IS NULL OR r.customer_id=?) ORDER BY r.created DESC LIMIT 200`,customer,customer);
 }
 export function walletScenarioHistory(id){
@@ -280,14 +287,36 @@ const maturity=(months)=>{
   const last=new Date(Date.UTC(year,month+1,0)).getUTCDate();
   return new Date(Date.UTC(year,month,Math.min(day,last),start.getUTCHours(),start.getUTCMinutes(),start.getUTCSeconds(),start.getUTCMilliseconds())).toISOString();
 };
-export function openInvestment(customer,asset,amount,months,id){
+const productSlugs={investment:'investment-terms',loan:'loan-terms'};
+export function signedProductAgreement(customer,kind){
+  enabled();
+  const slug=productSlugs[kind];if(!slug)fail('Unknown test product agreement');
+  return one(`SELECT s.id AS signature_id,s.document_id,s.digest,d.version,d.title
+    FROM sandbox_signatures s JOIN sandbox_documents d ON d.id=s.document_id
+    WHERE s.customer_id=? AND d.slug=? AND s.digest=d.digest
+    AND d.version=(SELECT max(version) FROM sandbox_documents WHERE slug=d.slug)`,customer,slug);
+}
+function bindAgreement(customer,kind,id,signatureId,required){
+  if(!required&&!signatureId)return;
+  const agreement=signedProductAgreement(customer,kind);
+  if(!agreement||agreement.signature_id!==signatureId)fail('Sign the current fictional product agreement first');
+  run('INSERT INTO sandbox_product_agreements VALUES(?,?,?,?,?,?)',kind,id,agreement.signature_id,agreement.document_id,agreement.digest,now());
+}
+function checkBoundAgreement(kind,id,signatureId,required){
+  if(!required&&!signatureId)return;
+  const existing=one('SELECT signature_id FROM sandbox_product_agreements WHERE product_kind=? AND product_id=?',kind,id);
+  if(!existing||existing.signature_id!==signatureId)fail('Conflicting product agreement');
+}
+export function openInvestment(customer,asset,amount,months,id,signatureId=null,requireAgreement=false){
   enabled();activeCustomer(customer);
   if(one('SELECT kind FROM customers WHERE id=?',customer)?.kind==='company')fail('Company investment approval is outside this wallet rehearsal');
   if(!validId(id)||![3,6,12,24].includes(months))fail('Select a valid simulated fixed term');
   const n=toAtomic(asset,amount);
   return atomic(()=>{
     const old=pos(id);
-    if(old){if(old.customer_id!==customer||old.asset!==asset||old.principal!==n||old.term_months!==months)fail('Conflicting position ID');return old;}
+    if(old){if(old.customer_id!==customer||old.asset!==asset||old.principal!==n||old.term_months!==months)fail('Conflicting position ID');checkBoundAgreement('investment',id,signatureId,requireAgreement);return old;}
+    if(requireAgreement)requireIndividualFixture(customer);
+    bindAgreement(customer,'investment',id,signatureId,requireAgreement);
     const journal=move(customer,asset,'available','held',n,'investment-hold',id,id+':investment-hold');
     run("INSERT INTO sandbox_positions(id,customer_id,asset,principal,maturity,term_months,status,created,updated) VALUES(?,?,?,?,?,?,'active',?,?)",id,customer,asset,n,maturity(months),months,now(),now());
     productEvent('investment',id,'customer:'+customer,'opened',journal);
@@ -328,7 +357,7 @@ export function settleInvestment(admin,id){
     return pos(id);
   });
 }
-export function requestLoan(customer,asset,principal,collateral,id){
+export function requestLoan(customer,asset,principal,collateral,id,signatureId=null,requireAgreement=false){
   enabled();activeCustomer(customer);
   if(one('SELECT kind FROM customers WHERE id=?',customer)?.kind==='company')fail('Company loan approval is outside this wallet rehearsal');
   if(!validId(id))fail('Invalid loan ID');
@@ -337,7 +366,9 @@ export function requestLoan(customer,asset,principal,collateral,id){
   if(integer(p)*2n>integer(c))fail('Simulated principal cannot exceed half the collateral');
   return atomic(()=>{
     const old=loan(id);
-    if(old){if(old.customer_id!==customer||old.asset!==asset||old.principal!==p||old.collateral!==c)fail('Conflicting loan ID');return old;}
+    if(old){if(old.customer_id!==customer||old.asset!==asset||old.principal!==p||old.collateral!==c)fail('Conflicting loan ID');checkBoundAgreement('loan',id,signatureId,requireAgreement);return old;}
+    if(requireAgreement)requireIndividualFixture(customer);
+    bindAgreement(customer,'loan',id,signatureId,requireAgreement);
     const journal=move(customer,asset,'available','held',c,'loan-collateral',id,id+':loan-hold');
     run("INSERT INTO sandbox_loans(id,customer_id,asset,principal,collateral,status,created,updated) VALUES(?,?,?,?,?,'requested',?,?)",id,customer,asset,p,c,now(),now());
     productEvent('loan',id,'customer:'+customer,'requested',journal);
@@ -363,6 +394,7 @@ export function reviewLoan(admin,id,action){
       reviewer(l.first_reviewer);activeCustomer(l.customer_id);
       journal=postInside('loan-disbursement',id,id+':loan-disburse',[[account(null,l.asset,'clearing'),(-integer(l.principal)).toString()],[account(l.customer_id,l.asset,'available'),l.principal]]);
       run("UPDATE sandbox_loans SET status='active',second_reviewer=?,updated=? WHERE id=?",admin,now(),id);
+      run('INSERT INTO sandbox_loan_terms VALUES(?,?,?)',id,new Date(Date.now()+30*86400000).toISOString(),now());
     }else fail('Invalid loan action');
     productEvent('loan',id,'admin:'+admin,action,journal);
     return loan(id);
@@ -395,3 +427,56 @@ export function repayLoan(customer,id,amount,paymentId){
 }
 export const positions=customer=>{enabled();return customer==null?all('SELECT * FROM sandbox_positions ORDER BY created DESC LIMIT 200'):all('SELECT * FROM sandbox_positions WHERE customer_id=? ORDER BY created DESC',customer);};
 export const loans=customer=>{enabled();return customer==null?all('SELECT * FROM sandbox_loans ORDER BY created DESC LIMIT 200'):all('SELECT * FROM sandbox_loans WHERE customer_id=? ORDER BY created DESC',customer);};
+
+export const LOAN_SCENARIOS=Object.freeze({baseline:'Baseline fictional valuation',price_shock:'Fictional 25% price shock',severe_shock:'Fictional 60% price shock',missed_due_date:'Fictional missed due date'});
+export function recordLoanHealth(admin,id,scenario,eventId){
+  enabled();reviewer(admin);
+  if(!Object.hasOwn(LOAN_SCENARIOS,scenario)||!validId(eventId))fail('Invalid loan rehearsal scenario');
+  return atomic(()=>{
+    const l=loan(id);if(!l||l.status!=='active')fail('An active test loan is required');
+    const old=one('SELECT * FROM sandbox_loan_health WHERE id=?',eventId);
+    if(old){if(old.loan_id!==id||old.reviewer!==admin||old.scenario!==scenario)fail('Conflicting health event');return old;}
+    const outstanding=integer(l.principal)-integer(l.repaid),multiplier=scenario==='price_shock'?7500n:scenario==='severe_shock'?4000n:10000n;
+    const mark=integer(l.collateral)*multiplier/10000n;
+    const ratio=mark>0n?(outstanding*10000n+mark-1n)/mark:null;
+    const outcome=scenario==='missed_due_date'?'overdue_rehearsal':ratio===null||ratio>=8000n?'manual_review':'ordinary';
+    run('INSERT INTO sandbox_loan_health VALUES(?,?,?,?,?,?,?,?,?)',eventId,id,admin,scenario,mark.toString(),outstanding.toString(),ratio?.toString()??null,outcome,now());
+    return one('SELECT * FROM sandbox_loan_health WHERE id=?',eventId);
+  });
+}
+export function loanHealth(customer=null){
+  enabled();
+  return all(`SELECT l.id,l.customer_id,l.asset,l.principal,l.repaid,l.collateral,l.status,t.due_at,
+  (SELECT outcome FROM sandbox_loan_health WHERE loan_id=l.id ORDER BY rowid DESC LIMIT 1) AS latest_outcome,
+  (SELECT scenario FROM sandbox_loan_health WHERE loan_id=l.id ORDER BY rowid DESC LIMIT 1) AS latest_scenario
+  FROM sandbox_loans l LEFT JOIN sandbox_loan_terms t ON t.loan_id=l.id WHERE (? IS NULL OR l.customer_id=?) ORDER BY l.created DESC`,customer,customer);
+}
+
+/** Correct a confirmed synthetic deposit reversal with a compensating journal, never an edit.
+ * If the fictional credit was spent, the exception remains open rather than allowing overdrafts. */
+export function proposeWalletReversal(admin,id){
+  enabled();reviewer(admin);
+  return atomic(()=>{
+    const r=request(id),i=fixtureIntent(id);
+    if(r?.kind!=='deposit'||r.status!=='settled'||i?.state!=='post_settlement_exception')fail('A post-settlement fictional deposit exception is required');
+    const old=one('SELECT * FROM sandbox_wallet_reversals WHERE request_id=?',id);
+    if(old)return old;
+    run("INSERT INTO sandbox_wallet_reversals VALUES(?,?,NULL,'proposed',NULL,?,?)",id,admin,now(),now());
+    event(id,'admin:'+admin,'proposed fictional compensating reversal');
+    return one('SELECT * FROM sandbox_wallet_reversals WHERE request_id=?',id);
+  });
+}
+export function completeWalletReversal(admin,id){
+  enabled();reviewer(admin);
+  return atomic(()=>{
+    const x=one('SELECT * FROM sandbox_wallet_reversals WHERE request_id=?',id),r=request(id),i=fixtureIntent(id);
+    if(!x||r?.status!=='settled'||r.kind!=='deposit'||i?.state!=='post_settlement_exception')fail('No proposed fictional reversal');
+    if(x.status==='completed')return x;
+    if(x.first_reviewer===admin)fail('A distinct reviewer must complete a reversal');
+    reviewer(x.first_reviewer);
+    const j=postInside('deposit-reversal',id,id+':deposit-reversal',[[account(r.customer_id,r.asset,'available'),(-integer(r.atomic_amount)).toString()],[account(null,r.asset,'clearing'),r.atomic_amount]]);
+    run("UPDATE sandbox_wallet_reversals SET status='completed',second_reviewer=?,journal_id=?,updated=? WHERE request_id=?",admin,j,now(),id);
+    event(id,'admin:'+admin,'completed fictional compensating reversal');
+    return one('SELECT * FROM sandbox_wallet_reversals WHERE request_id=?',id);
+  });
+}
