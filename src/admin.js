@@ -22,7 +22,9 @@ import { adminMore, download } from './admin-more.js';
 import { staffChat } from './staffchat.js';
 import { messaging } from './messaging.js';
 import { CHANNELS, LIVE, blocked, channelName, outside, aiBarred } from './channels.js';
-import { personalData, closeAccount } from './privacy.js';
+import { personalData, closeAccount, hasRetainedRecords } from './privacy.js';
+import { platformAdmin } from './platform-web.js';
+import { sandboxEnabled } from './platform-ledger.js';
 import { history, sendReply, addMessage, answer, ref, mayDelete, deleteTickets } from './tickets.js';
 import { ofTicket, ofCustomer, addNote, dropNote, notesCard } from './people.js';
 import { checkRates } from './rates.js';
@@ -35,6 +37,7 @@ const bare = (_req, title, body, msg) => gate(title, body, msg);
 // Heading, then: address, name, permission, icon.
 const MENU = [['', [['/admin', 'Overview', null, 'home']]],
   ['Support', [['/admin/chat', 'Live chat', 'tickets', 'chat'], ['/admin/tickets', 'Tickets', 'tickets', 'ticket'], ['/admin/replies', 'Saved replies', 'tickets', 'reply'], ['/admin/apps', 'Messaging apps', 'settings', 'send'], ['/admin/customers', 'Customers', 'customers', 'people']]],
+  ['Compliance and finance', [['/admin/verification', 'Identity review', 'kyc_review', 'shield'], ...(sandboxEnabled() ? [['/admin/sandbox', 'Sandbox finance', 'sandbox_money', 'wallet']] : [])]],
   ['Products', [['/admin/plans', 'Plans and loans', 'plans', 'plans'], ['/admin/rates', 'Competitors', 'plans', 'scale']]],
   ['Website', [['/admin/pages', 'Pages', 'content', 'page'], ['/admin/articles', 'Articles', 'content', 'book'], ['/admin/market', 'Prices and news', 'content', 'chart']]],
   ['Marketing', [['/admin/newsletters', 'Newsletters', 'contacts', 'news'], ['/admin/contacts', 'Contacts', 'contacts', 'contacts'], ['/admin/email', 'Email', 'email', 'mail']]],
@@ -42,7 +45,7 @@ const MENU = [['', [['/admin', 'Overview', null, 'home']]],
 const COUNT = { '/admin/chat': `SELECT count(*) n FROM tickets WHERE channel IN ${LIVE} AND status<>'closed' AND wants=1`, '/admin/tickets': `SELECT count(*) n FROM tickets WHERE status='open' AND channel NOT IN ${LIVE}` };
 const show = (req, title, body, msg, actions) => panel(req, {
   title, body, kind: 'admin', logout: '/admin/logout', msg: msg || (req.query.ok ? note('good', 'Saved.') : req.query.gone ? note('good', 'Deleted.') : ''), exact: ['/admin'],
-  groups: MENU.map(([t, l]) => [t, l.filter(([, , p]) => !p || req.admin.can(p)).map(([u, n, , i]) => [u, n, i, COUNT[u] ? one(COUNT[u]).n : 0])]),
+  groups: MENU.map(([t, l]) => [t, l.filter(([, , p]) => p === 'kyc_review' ? req.admin.perms.includes(p) : !p || req.admin.can(p)).map(([u, n, , i]) => [u, n, i, COUNT[u] ? one(COUNT[u]).n : 0])]),
   user: { name: req.admin.name, note: req.admin.role === 'super' ? 'Super admin' : 'Admin' }, actions: actions ?? h`<a class="btn plain" href="/">View the site</a>`,
 });
 const stopped = (list) => list.length > 0 && h`<div class="note bad" role="alert"><p>Not saved. The site cannot say this:</p><ul>${list.map((x) => h`<li>${x}</li>`)}</ul></div>`;
@@ -97,6 +100,7 @@ admin.use((req, res, next) => { if (!req.admin && req.path === '/chat') setCooki
 staffChat(admin);
 messaging(admin, (...a) => show(...a));
 adminMore(admin, { show, table, stopped });
+platformAdmin(admin, show);
 admin.post('/logout', (req, res) => { endSession(req, res, 'admin'); res.redirect('/admin/login'); });
 
 // ---- Overview
@@ -114,7 +118,7 @@ admin.get('/', (req, res) => {
 ${can('tickets') && card('Waiting longest', table(['Ticket', 'From', 'Last message'], waiting.map((t) => [h`<a href="${t.channel in CHANNELS ? `/admin/chat#${t.id}` : `/admin/tickets/${t.id}`}">${t.subject}</a>`, t.name, when(t.updated)]), 'Nothing is waiting. New questions will appear here.'), { more: h`<a href="/admin/tickets">All tickets</a>` })}</div>
 <div>${can('tickets') && card('Live chat', h`<div id="live-chats">${liveChats()}</div>`, { cls: 'dark', more: h`<a href="/admin/chat">Open the chat app</a>` })}
 ${todo.length > 0 && card('To finish setting up', h`<ul class="todo">${todo.map(([, t, u]) => h`<li><a href="${u}">${t}</a></li>`)}</ul>`)}
-${card('Next phase', h`<p>Deposits, investing, loan applications, payouts and lead emails are not part of this version. Work on them starts after the licences are checked in the public registers.</p>`)}</div></div>`));
+${card('Next phase', h`<p>Manual identity review and test-money workflows are under development. Live deposits, investing, loan applications, payouts and lead emails remain closed.</p>`)}</div></div>`));
 });
 
 // ---- Tickets
@@ -222,6 +226,7 @@ admin.post('/customers/:id', need('customers'), (req, res) => {
   if (act === 'disable' || act === 'enable') { run('UPDATE customers SET disabled=? WHERE id=?', act === 'disable' ? 1 : 0, id); endAll('customer', id); audit(req.admin, act === 'disable' ? 'Blocked customer' : 'Unblocked customer', c.email); }
   if (act === 'close') {
     if (String(req.body.confirm || '').toLowerCase().trim() !== c.email) return res.status(400).send(show(req, 'Not closed', h`<p>The address you typed is not this customer's. <a href="/admin/customers/${id}">Go back</a></p>`));
+    if (hasRetainedRecords(id)) return res.status(409).send(show(req, 'Not closed', h`<p>This customer has verification or test-finance records and needs a formal retention review.</p>`));
     closeAccount(id); audit(req.admin, 'Closed customer account', `Customer ${id}`); return res.redirect('/admin/customers?ok=1');
   }
   if (act === 'no2fa') { run('UPDATE customers SET totp=NULL WHERE id=?', id); endAll('customer', id); audit(req.admin, 'Removed two-step login for customer', c.email); }
@@ -486,7 +491,7 @@ admin.post('/settings', need('settings'), async (req, res) => {
 // ---- Team (super admins only)
 const teamPage = (req, msg) => show(req, 'Team', h`${all('SELECT * FROM admins ORDER BY id').map((a) => h`<details class="edit"><summary><b>${a.name}</b> ${a.email}, ${a.role === 'super' ? 'super admin' : 'admin'}${a.disabled ? ', blocked' : a.totp ? '' : ', not set up yet'}</summary>${a.id === req.admin.id ? h`<p>This is you. Another super admin can change your access.</p>` : h`<form method="post" class="form"><input type="hidden" name="id" value="${a.id}">${roleFields(a)}<div class="row"><button class="btn" name="do" value="save">Save access</button><button class="btn plain" name="do" value="invite">Send a new setup link</button><button class="btn ${a.disabled ? 'plain' : 'danger'}" name="do" value="${a.disabled ? 'enable' : 'disable'}">${a.disabled ? 'Allow log in' : 'Block'}</button></div></form>`}</details>`)}
 <h2>Add an admin</h2><form method="post" class="form">${field('Name', 'name', { attrs: 'maxlength="80"' })}${field('Email', 'email', { type: 'email' })}${roleFields({ role: 'admin', perms: '["tickets"]' })}<button class="btn" name="do" value="add">Send invitation</button></form>`, msg);
-const roleFields = (a) => h`${select('Role', 'role', [['admin', 'Admin, only what is ticked below'], ['super', 'Super admin, everything']], a.role)}<fieldset><legend>Can use</legend><div class="checks">${Object.entries(PERMS).map(([k, t]) => h`<label class="check"><input type="checkbox" name="perms" value="${k}" ${raw(JSON.parse(a.perms).includes(k) ? 'checked' : '')}> <span>${t}</span></label>`)}</div></fieldset>`;
+const roleFields = (a) => h`${select('Role', 'role', [['admin', 'Admin, only what is ticked below'], ['super', 'Super admin (identity evidence still needs explicit legal access)']], a.role)}<fieldset><legend>Can use</legend><div class="checks">${Object.entries(PERMS).map(([k, t]) => h`<label class="check"><input type="checkbox" name="perms" value="${k}" ${raw(JSON.parse(a.perms).includes(k) ? 'checked' : '')}> <span>${t}</span></label>`)}</div></fieldset>`;
 admin.get('/team', need('super'), (req, res) => res.send(teamPage(req)));
 export function invite(id) { const a = one('SELECT * FROM admins WHERE id=?', id); const url = link(`/admin/setup?t=${makeToken('invite', id, 2 * 864e5)}`); sendTemplate('invite', a.email, { name: a.name, link: url }); return url; }
 admin.post('/team', need('super'), (req, res) => {

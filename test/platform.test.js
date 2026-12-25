@@ -1,0 +1,166 @@
+import test, { after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {randomUUID} from 'node:crypto';
+
+process.env.DATA_DIR=fs.mkdtempSync(path.join(os.tmpdir(),'wdc-platform-'));
+process.env.NODE_ENV='test';
+process.env.WHITMORE_SANDBOX='1';
+process.env.WHITMORE_KYC_ENABLED='1';
+process.env.WHITMORE_KYC_KEY='a'.repeat(64);
+const { db, one, all, run, now, STEPS }=await import('../src/db.js');
+const { sha }=await import('../src/security.js');
+const ledger=await import('../src/platform-ledger.js');
+const kyc=await import('../src/verification.js');
+const privacy=await import('../src/retention.js');
+after(()=>{db.close();fs.rmSync(process.env.DATA_DIR,{recursive:true,force:true});});
+function customer(name,kind='person'){
+  return Number(run('INSERT INTO customers(email,password,kind,name,country,currency,verified,totp,created) VALUES(?,?,?,?,?,?,?,?,?)',name+'@example.test','not-a-password',kind,name,'US','USD',1,'test-totp',now()).lastInsertRowid);
+}
+function admin(name,perms,role='admin',totp='test-totp'){
+  return Number(run('INSERT INTO admins(email,name,role,perms,totp,created) VALUES(?,?,?,?,?,?)',name+'@example.test',name,role,JSON.stringify(perms),totp,now()).lastInsertRowid);
+}
+const alice=customer('alice'),bob=customer('bob'),company=customer('company','company');
+const legal=admin('legal',['kyc_review']), support=admin('support',['customers']),superAdmin=admin('super',[],'super'), no2fa=admin('no2fa',['kyc_review'],'admin',null);
+const finance1=admin('finance1',['sandbox_money']),finance2=admin('finance2',['sandbox_money']);
+const picture=Buffer.concat([Buffer.from([255,216,255,224]),Buffer.from('synthetic test evidence only'),Buffer.from([255,217])]);
+
+test('append-only schema migration preserves all eleven historic steps',()=>{
+  assert.equal(STEPS.length,12);
+  assert.equal(sha(STEPS.slice(0,11).map(String).join()).slice(0,16),'64aee830de57773b');
+  assert.equal(one('PRAGMA user_version').user_version,12);
+  assert.equal(one('PRAGMA foreign_keys').foreign_keys,1);
+});
+
+test('identity requires enabled feature, key, individual account and two-step login',()=>{
+  assert.throws(()=>kyc.startCase(company,'passport',kyc.CONSENT_VERSION),/Company/);
+  assert.throws(()=>kyc.startCase(alice,'passport','old'),/acknowledge/);
+  run('UPDATE customers SET verified=0 WHERE id=?',bob);
+  assert.throws(()=>kyc.startCase(bob,'passport',kyc.CONSENT_VERSION),/Confirm/);
+  run('UPDATE customers SET verified=1 WHERE id=?',bob);
+  delete process.env.WHITMORE_KYC_KEY;
+  assert.throws(()=>kyc.startCase(alice,'passport',kyc.CONSENT_VERSION),/not open/);
+  process.env.WHITMORE_KYC_KEY='a'.repeat(64);
+});
+
+test('legal decisions use encrypted, access-controlled, revisioned evidence and a full checklist',()=>{
+  const c=kyc.startCase(alice,'passport',kyc.CONSENT_VERSION);
+  assert.equal(kyc.startCase(alice,'passport',kyc.CONSENT_VERSION).id,c.id);
+  assert.throws(()=>kyc.submitCase(alice,c.id),/required/);
+  assert.throws(()=>kyc.storeEvidence(alice,c.id,'id_front',Buffer.from('<script>')),/JPEG/);
+  assert.throws(()=>kyc.storeEvidence(bob,c.id,'id_front',picture),/not found/);
+  const first=kyc.storeEvidence(alice,c.id,'id_front',picture);
+  kyc.storeEvidence(alice,c.id,'selfie',picture);
+  kyc.storeEvidence(alice,c.id,'address',picture);
+  const encrypted=one('SELECT ciphertext FROM kyc_evidence WHERE id=?',first.id).ciphertext;
+  assert.ok(!Buffer.from(encrypted).includes(picture));
+  assert.deepEqual(kyc.customerEvidence(alice,first.id).body,picture);
+  assert.throws(()=>kyc.customerEvidence(bob,first.id),/not found/);
+  assert.throws(()=>kyc.legalEvidence(legal,first.id),/not found/);
+  assert.equal(kyc.submitCase(alice,c.id).status,'submitted');
+  assert.throws(()=>kyc.storeEvidence(alice,c.id,'id_front',picture),/not open for edits/);
+  assert.throws(()=>kyc.legalEvidence(support,first.id),/Designated/);
+  assert.throws(()=>kyc.legalEvidence(superAdmin,first.id),/Designated/);
+  assert.throws(()=>kyc.legalEvidence(no2fa,first.id),/Designated/);
+  assert.deepEqual(kyc.legalEvidence(legal,first.id).body,picture);
+  assert.throws(()=>kyc.decideCase(legal,c.id,'approved',[],'ok'),/Every review/);
+  assert.throws(()=>kyc.decideCase(support,c.id,'approved',Object.keys(kyc.CHECKS),'ok'),/Designated/);
+  assert.equal(kyc.decideCase(legal,c.id,'changes',[],'Please send a clearer identity photo.').status,'changes');
+  assert.throws(()=>kyc.submitCase(alice,c.id),/replacement/);
+  const replacement=kyc.storeEvidence(alice,c.id,'id_front',picture);
+  assert.equal(replacement.revision,2);
+  assert.equal(kyc.submitCase(alice,c.id).status,'submitted');
+  assert.equal(kyc.decideCase(legal,c.id,'approved',Object.keys(kyc.CHECKS),'Reviewed').status,'approved');
+  assert.throws(()=>kyc.decideCase(legal,c.id,'rejected',[],'no'),/submitted/);
+  assert.equal(kyc.uploaded(c.id).length,4);
+  const details=kyc.reviewDetails(legal,c.id);
+  assert.ok(JSON.parse(details.reviews[0].evidence_ids).includes(replacement.id));
+  assert.ok(JSON.parse(details.reviews[1].evidence_ids).includes(first.id));
+  assert.ok(privacy.hasRetainedRecords(alice));
+  assert.throws(()=>run('DELETE FROM customers WHERE id=?',alice),/FOREIGN KEY/);
+  assert.ok(!JSON.stringify(kyc.verificationExport(alice)).includes('ciphertext'));
+});
+
+test('atomic-unit math is exact and assets include networks',()=>{
+  assert.equal(ledger.toAtomic('ETH:ethereum','0.000000000000000001'),'1');
+  assert.equal(ledger.fromAtomic('ETH:ethereum','1000000000000000001'),'1.000000000000000001');
+  assert.throws(()=>ledger.toAtomic('BTC:bitcoin','0.000000001'),/decimal/);
+  for(const bad of ['0','1e3','-1','NaN','Infinity','1.','01',' 2']) assert.throws(()=>ledger.toAtomic('BTC:bitcoin',bad));
+  assert.throws(()=>ledger.toAtomic('USDT','1'),/asset/);
+});
+
+test('deposit, holds, both approvals, settlement, rejection and immutable ledger',()=>{
+  const asset='USDT:ethereum', id=randomUUID();
+  let r=ledger.createRequest(alice,'deposit',asset,'10.000001',id);
+  assert.equal(r.status,'requested');
+  assert.equal(ledger.createRequest(alice,'deposit',asset,'10.000001',id).id,id);
+  assert.throws(()=>ledger.createRequest(bob,'deposit',asset,'10.000001',id),/Conflicting/);
+  assert.throws(()=>ledger.createRequest(alice,'deposit',asset,'11',id),/Conflicting/);
+  assert.deepEqual(ledger.wallet(alice),[]);
+  assert.throws(()=>ledger.reviewRequest(support,id,'approve'),/permission/);
+  ledger.reviewRequest(finance1,id,'approve');
+  assert.throws(()=>ledger.reviewRequest(finance1,id,'settle'),/different reviewer/);
+  ledger.reviewRequest(finance2,id,'settle');
+  assert.throws(()=>ledger.reviewRequest(finance2,id,'settle'),/different reviewer/);
+  assert.equal(ledger.wallet(alice)[0].amount,'10.000001');
+  const over=randomUUID();
+  assert.throws(()=>ledger.createRequest(alice,'withdrawal',asset,'11',over),/Insufficient/);
+  assert.equal(one('SELECT * FROM sandbox_requests WHERE id=?',over),undefined);
+  assert.throws(()=>ledger.createRequest(alice,'withdrawal','USDT:tron','1',randomUUID()),/Insufficient/);
+  assert.throws(()=>ledger.createRequest(bob,'withdrawal',asset,'1',randomUUID()),/Insufficient/);
+  const w=randomUUID();
+  ledger.createRequest(alice,'withdrawal',asset,'4.000001',w);
+  assert.equal(ledger.wallet(alice).find(a=>a.bucket==='available').amount,'6');
+  assert.equal(ledger.wallet(alice).find(a=>a.bucket==='held').amount,'4.000001');
+  assert.throws(()=>ledger.createRequest(alice,'withdrawal',asset,'7',randomUUID()),/Insufficient/);
+  ledger.reviewRequest(finance1,w,'approve'); ledger.reviewRequest(finance2,w,'settle');
+  const rejected=randomUUID();ledger.createRequest(alice,'withdrawal',asset,'2',rejected);
+  ledger.reviewRequest(finance1,rejected,'reject');
+  assert.equal(ledger.wallet(alice).find(a=>a.bucket==='available').amount,'6');
+  assert.equal(ledger.wallet(alice).find(a=>a.bucket==='held').amount,'0');
+  assert.deepEqual(ledger.wallet(bob),[]);
+  const totals=new Map();
+  for(const e of all('SELECT e.delta,a.asset FROM sandbox_entries e JOIN sandbox_accounts a ON a.id=e.account_id'))totals.set(e.asset,(totals.get(e.asset)||0n)+BigInt(e.delta));
+  assert.ok([...totals.values()].every(n=>n===0n));
+  assert.throws(()=>run("UPDATE sandbox_entries SET delta='0'"),/immutable/);
+  assert.throws(()=>run("DELETE FROM sandbox_journal"),/immutable/);
+  const entry=one('SELECT journal_id,account_id FROM sandbox_entries LIMIT 1');
+  assert.throws(()=>run('INSERT INTO sandbox_entries VALUES(?,?,?)',entry.journal_id,entry.account_id,'1'),/posted journal/);
+  assert.ok(privacy.hasRetainedRecords(alice));
+});
+test('sandbox feature cannot be used without explicit switch',()=>{
+  delete process.env.WHITMORE_SANDBOX;
+  assert.throws(()=>ledger.wallet(alice),/disabled/);
+  assert.throws(()=>ledger.createRequest(alice,'deposit','BTC:bitcoin','1',randomUUID()),/disabled/);
+});
+
+test('local EVM observation rejects public RPC, wrong networks, unconfirmed and reorganized transfers',async()=>{
+  process.env.WHITMORE_SANDBOX='1';
+  const {localEvmRpc,observeLocalEvm}=await import('../src/chain-observer.js');
+  assert.throws(()=>localEvmRpc('https://example.com'),/local development/);
+  const hash='0x'+'a'.repeat(64),blockHash='0x'+'b'.repeat(64),recipient='0x'+'c'.repeat(40);
+  const contract='0x'+'d'.repeat(40);
+  const responses={eth_chainId:'0x7a69',eth_getTransactionReceipt:{transactionHash:hash,blockHash,blockNumber:'0x2',status:'0x1',logs:[]},eth_blockNumber:'0x4',eth_getBlockByNumber:{hash:blockHash},eth_getTransactionByHash:{hash,blockHash,to:recipient,value:'0x1'}};
+  const rpc=async method=>responses[method];
+  const input={txHash:hash,recipient,confirmations:3};
+  assert.deepEqual((await observeLocalEvm(rpc,input)).transfers,[{eventId:hash+':native',atomicAmount:'1'}]);
+  responses.eth_blockNumber='0x3';
+  assert.equal((await observeLocalEvm(rpc,input)).status,'confirming');
+  responses.eth_blockNumber='0x4';
+  responses.eth_getBlockByNumber={hash:'0x'+'e'.repeat(64)};
+  assert.equal((await observeLocalEvm(rpc,input)).status,'reorg');
+  responses.eth_getBlockByNumber={hash:blockHash};
+  responses.eth_chainId='0x1';
+  await assert.rejects(()=>observeLocalEvm(rpc,input),/local development chain/);
+  responses.eth_chainId='0x7a69';
+  responses.eth_getTransactionReceipt.logs=[{address:contract,topics:['0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef','0x'+'0'.repeat(64),'0x'+recipient.slice(2).padStart(64,'0')],data:'0x'+'0'.repeat(63)+'a',logIndex:'0x0',transactionHash:hash,blockHash}];
+  const tokenInput={...input,tokenContract:contract};
+  assert.deepEqual((await observeLocalEvm(rpc,tokenInput)).transfers,[{eventId:hash+':0',atomicAmount:'10'}]);
+  assert.equal((await observeLocalEvm(rpc,{...tokenInput,tokenContract:'0x'+'f'.repeat(40)})).status,'no_match');
+  responses.eth_getTransactionReceipt.logs.push(responses.eth_getTransactionReceipt.logs[0]);
+  await assert.rejects(()=>observeLocalEvm(rpc,tokenInput),/Duplicate/);
+  delete process.env.WHITMORE_SANDBOX;
+  await assert.rejects(()=>observeLocalEvm(rpc,input),/sandbox only/);
+});

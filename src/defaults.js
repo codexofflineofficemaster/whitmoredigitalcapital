@@ -32,6 +32,7 @@ export const JOBS = { chat: 'Live chat, Telegram and WhatsApp', support: 'Email 
 export const MODES = { auto: 'Auto', semi: 'Semi-auto', manual: 'Manual' };
 export const PERMS = {
   tickets: 'Tickets and chat', remove: 'Delete tickets and chats', customers: 'Customers', plans: 'Plans and loans', content: 'Pages and articles', email: 'Email designs and outbox',
+  kyc_review: 'Designated legal identity reviewer (sensitive evidence)', sandbox_money: 'Simulated funds review',
   contacts: 'Newsletters and contacts', ai: 'AI settings', settings: 'Company, email server, messaging apps and countries', audit: 'Activity log',
 };
 
