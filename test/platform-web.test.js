@@ -54,12 +54,26 @@ test('private verification routes, raw mobile upload, staff access and productio
   r=await request('/account/verification',a);
   assert.match(await r.text(),/Not open yet/);
 });
-test('sandbox is explicitly labeled and not enabled by default',async()=>{
+test('sandbox wallet fixtures are admin-enabled, customer-selectable and disabled in production',async()=>{
   const a=session('customer',customer('wallet'));
   let r=await request('/account/sandbox',a);
   assert.equal(r.status,200);assert.match(await r.text(),/No real money/);
-  r=await request('/account/sandbox',a,{kind:'deposit',asset:'BTC:bitcoin',amount:'0.1',id:randomUUID()});
+  assert.match((await (await request('/account/sandbox',a)).text()),/No wallet fixtures are enabled/);
+  const staff=session('admin',admin('finance',['sandbox_money']));
+  assert.equal((await request('/admin/sandbox/wallets',staff,{family:'mobile',asset:'BTC:bitcoin'})).status,302);
+  const p=one("SELECT id FROM sandbox_wallet_profiles WHERE family='mobile' AND asset='BTC:bitcoin'");
+  assert.equal((await request('/account/sandbox',a,{kind:'deposit',profile_id:p.id,amount:'0.1',id:randomUUID()})).status,400);
+  assert.equal((await request('/admin/sandbox/wallets/'+p.id+'/availability',staff,{enabled:'1'})).status,302);
+  const id=randomUUID();
+  r=await request('/account/sandbox',a,{kind:'deposit',profile_id:p.id,amount:'0.1',id});
   assert.equal(r.status,302);
+  assert.match((await (await request('/account/sandbox',a)).text()),/SIM-FIXTURE-/);
+  assert.equal((await request('/admin/sandbox/wallets/requests/'+id+'/review',staff,{action:'approve'})).status,400);
+  assert.equal((await request('/admin/sandbox/wallets/requests/'+id+'/scenario',staff,{scenario:'observe',event_id:randomUUID()})).status,302);
+  assert.equal((await request('/admin/sandbox/wallets/requests/'+id+'/scenario',staff,{scenario:'confirm',event_id:randomUUID()})).status,302);
+  assert.equal((await request('/admin/sandbox/wallets/requests/'+id+'/review',staff,{action:'approve'})).status,302);
+  assert.match(await (await request('/account/sandbox/statement/json',a)).text(),/FICTIONAL SANDBOX STATEMENT/);
+  assert.equal((await request('/admin/sandbox/reconciliation',staff)).status,200);
   delete process.env.WHITMORE_SANDBOX;
   assert.equal((await request('/account/sandbox',a)).status,404);
 });

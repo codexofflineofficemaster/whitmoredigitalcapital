@@ -7,6 +7,9 @@ import { loadArticles } from './articles.js';
 import { platformSchema } from './platform-schema.js';
 import { productSchema } from './sandbox-product-schema.js';
 import { documentSchema } from './sandbox-document-schema.js';
+import { walletSchema } from './sandbox-wallet-schema.js';
+import { operationSchema } from './sandbox-operations-schema.js';
+import { companySchema } from './sandbox-company-schema.js';
 
 export const db = new DatabaseSync(process.env.DB_FILE || path.join(DATA_DIR, 'whitmore.db'));
 db.exec(`
@@ -157,6 +160,9 @@ CREATE TRIGGER IF NOT EXISTS ticket_gone AFTER DELETE ON tickets BEGIN UPDATE go
   () => platformSchema(db),
   () => productSchema(db),
   () => documentSchema(db),
+  () => walletSchema(db),
+  () => operationSchema(db),
+  () => companySchema(db),
 ];
 db.exec('BEGIN IMMEDIATE');
 try {

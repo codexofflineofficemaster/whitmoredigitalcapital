@@ -1,21 +1,21 @@
 /** Internal identity review. No third-party API, no automated approval or biometric matching. */
 import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from 'node:crypto';
 import { db, one, all, run, now } from './db.js';
-import { PROD, SITE_URL } from './env.js';
+import { PROD } from './env.js';
 
 export const CONSENT_VERSION = 'identity-evidence-v1';
 export const MAX_UPLOAD = 5 * 1024 * 1024;
-export const KINDS = Object.freeze({id_front:'Identity document — front or passport photo page',id_back:'Identity document — back',selfie:'Recent photo of yourself',address:'Proof of address'});
+export const KINDS = Object.freeze({id_front:'Identity document — front or passport photo page',id_back:'Identity document — back',selfie:'Fictional selfie example',address:'Fictional proof of address'});
 export const CHECKS = Object.freeze({
   document:'Identity document reviewed for legibility, expiry and apparent authenticity',
-  identity:'Name, date of birth and photo checked against the application and customer',
-  address:'Proof of address and residence checked',
-  screening:'Sanctions, PEP and adverse-information checks completed using approved sources',
+  identity:'Fictional identity fields and photo reviewed against the test case',
+  address:'Fictional proof of address and residence checked',
+  screening:'Simulated screening scenario reviewed (no actual sanctions result)',
   eligibility:'Jurisdiction, eligibility and risk assessed by legal team',
 });
 const fail = (message,status=400) => { const e = new Error(message); e.status=status; throw e; };
 const validKey = () => /^[0-9a-f]{64}$/i.test(process.env.WHITMORE_KYC_KEY || '');
-export const verificationEnabled = () => process.env.WHITMORE_KYC_ENABLED==='1' && validKey() && (!PROD || SITE_URL.startsWith('https://'));
+export const verificationEnabled = () => process.env.WHITMORE_KYC_ENABLED==='1' && validKey() && !PROD && process.env.WHITMORE_SANDBOX==='1';
 const enabled = () => { if (!verificationEnabled()) fail('Identity verification is not open',503); };
 const key = () => Buffer.from(process.env.WHITMORE_KYC_KEY,'hex');
 function atomic(fn) {

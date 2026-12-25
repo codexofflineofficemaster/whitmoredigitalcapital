@@ -28,9 +28,9 @@ const finance1=admin('finance1',['sandbox_money']),finance2=admin('finance2',['s
 const picture=Buffer.concat([Buffer.from([255,216,255,224]),Buffer.from('synthetic test evidence only'),Buffer.from([255,217])]);
 
 test('append-only schema migration preserves all eleven historic steps',()=>{
-  assert.equal(STEPS.length,14);
+  assert.equal(STEPS.length,17);
   assert.equal(sha(STEPS.slice(0,11).map(String).join()).slice(0,16),'64aee830de57773b');
-  assert.equal(one('PRAGMA user_version').user_version,14);
+  assert.equal(one('PRAGMA user_version').user_version,17);
   assert.equal(one('PRAGMA foreign_keys').foreign_keys,1);
 });
 
@@ -220,4 +220,127 @@ test('sandbox document versioning and signatures are immutable, explicit and cus
  assert.throws(()=>run('UPDATE sandbox_documents SET title=? WHERE id=?','modified',v1.id),/immutable/);
  assert.throws(()=>run('DELETE FROM sandbox_signatures WHERE id=?',signed.id),/immutable/);
  delete process.env.WHITMORE_SANDBOX;
+});
+
+test('wallet availability, immutable synthetic references, exceptions, replay and payout outcomes',()=>{
+ process.env.WHITMORE_SANDBOX='1';
+ const c=customer('wallet-fixture-user'),other=customer('other-wallet-user');
+ const asset='ETH:ethereum',id=randomUUID();
+ assert.throws(()=>ledger.createWalletProfile(support,'mobile',asset),/permission/);
+ assert.throws(()=>ledger.createWalletProfile(finance1,'real-wallet-address',asset),/fictional wallet family/);
+ const p=ledger.createWalletProfile(finance1,'mobile',asset);
+ assert.equal(p.enabled,0);
+ assert.throws(()=>ledger.createWalletRequest(c,'deposit',p.id,'2',id),/disabled/);
+ ledger.setWalletEnabled(finance1,p.id,true);
+ assert.equal(ledger.walletProfiles(true).find(a=>a.id===p.id).asset,asset);
+ const r=ledger.createWalletRequest(c,'deposit',p.id,'2',id);
+ assert.match(r.reference,/^SIM-FIXTURE-/);
+ assert.equal(ledger.createWalletRequest(c,'deposit',p.id,'2',id).reference,r.reference);
+ assert.throws(()=>ledger.createWalletRequest(other,'deposit',p.id,'2',id),/Conflicting/);
+ assert.throws(()=>ledger.reviewRequest(finance1,id,'approve',true),/confirmed/);
+ assert.throws(()=>ledger.applyWalletScenario(finance1,id,'confirm',randomUUID()),/not available/);
+ const e=randomUUID();
+ ledger.applyWalletScenario(finance1,id,'observe',e);
+ ledger.applyWalletScenario(finance1,id,'observe',e);
+ assert.equal(ledger.walletScenarioHistory(id).length,1);
+ assert.throws(()=>ledger.applyWalletScenario(finance1,id,'confirm',e),/Conflicting/);
+ ledger.applyWalletScenario(finance1,id,'confirm',randomUUID());
+ ledger.reviewRequest(finance1,id,'approve',true);
+ assert.throws(()=>ledger.reviewRequest(finance1,id,'settle',true),/different reviewer/);
+ ledger.reviewRequest(finance2,id,'settle',true);
+ assert.equal(ledger.wallet(c).find(a=>a.bucket==='available').amount,'2');
+ assert.equal(ledger.walletRequestDetails(other).length,0);
+ assert.equal(ledger.applyWalletScenario(finance1,id,'reorg',randomUUID()).state,'post_settlement_exception');
+ assert.equal(ledger.wallet(c).find(a=>a.bucket==='available').amount,'2'); // exception flagged, no silent balance change
+ const wrong=randomUUID();
+ ledger.createWalletRequest(c,'deposit',p.id,'1',wrong);
+ ledger.applyWalletScenario(finance1,wrong,'wrong_network',randomUUID());
+ assert.throws(()=>ledger.reviewRequest(finance1,wrong,'approve',true),/confirmed/);
+ ledger.reviewRequest(finance1,wrong,'reject',true);
+ const w=randomUUID();ledger.createWalletRequest(c,'withdrawal',p.id,'1',w);ledger.reviewRequest(finance1,w,'approve',true);
+ assert.throws(()=>ledger.reviewRequest(finance2,w,'settle',true),/outcome/);
+ assert.throws(()=>ledger.applyWalletScenario(finance1,w,'payout_ok',randomUUID()),/not available/);
+ ledger.applyWalletScenario(finance2,w,'payout_ok',randomUUID());
+ assert.throws(()=>ledger.reviewRequest(finance2,w,'reject',true),/cannot be rejected/);
+ ledger.reviewRequest(finance2,w,'settle',true);
+ assert.equal(ledger.wallet(c).find(a=>a.bucket==='available').amount,'1');
+ const failed=randomUUID();
+ ledger.createWalletRequest(c,'withdrawal',p.id,'0.5',failed);ledger.reviewRequest(finance1,failed,'approve',true);
+ ledger.applyWalletScenario(finance2,failed,'payout_failed',randomUUID());ledger.reviewRequest(finance2,failed,'reject',true);
+ assert.equal(ledger.wallet(c).find(a=>a.bucket==='available').amount,'1');
+ ledger.setWalletEnabled(finance1,p.id,false);
+ assert.equal(ledger.walletProfiles(true).some(x=>x.id===p.id),false);
+ assert.throws(()=>ledger.createWalletRequest(c,'deposit',p.id,'3',randomUUID()),/disabled/);
+ assert.throws(()=>run("UPDATE sandbox_wallet_events SET scenario='confirm'"),/immutable/);
+ delete process.env.WHITMORE_SANDBOX;
+});
+
+test('company rehearsal requires legal checks, two distinct test members and exact action approval',async()=>{
+ process.env.WHITMORE_SANDBOX='1';
+ const co=await import('../src/sandbox-company.js');
+ const org=customer('fictional-org','company'),m1=customer('fixture-member-one'),m2=customer('fixture-member-two'),outsider=customer('outside-member');
+ const p=ledger.createWalletProfile(finance1,'hardware','BTC:bitcoin');ledger.setWalletEnabled(finance1,p.id,true);
+ assert.throws(()=>ledger.createWalletRequest(org,'deposit',p.id,'1',randomUUID()),/company case/);
+ co.submitCompany(org,'equal_pair','potential_match');
+ assert.throws(()=>co.reviewCompany(support,org,'approved',Object.keys(co.COMPANY_CHECKS)),/legal review/);
+ assert.throws(()=>co.reviewCompany(legal,org,'approved',Object.keys(co.COMPANY_CHECKS)),/clear scenario/);
+ co.reviewCompany(legal,org,'changes');co.submitCompany(org,'equal_pair','clear');
+ assert.throws(()=>co.reviewCompany(legal,org,'approved',[]),/Every synthetic/);
+ co.reviewCompany(legal,org,'approved',Object.keys(co.COMPANY_CHECKS));
+ const code1=co.inviteMember(org),code2=co.inviteMember(org);
+ assert.match(code1,/^SIM-JOIN-/);co.acceptInvite(m1,code1);
+ assert.throws(()=>co.acceptInvite(outsider,code1),/unavailable/);
+ assert.throws(()=>co.proposeCompanyRequest(org,'deposit',p.id,'1',randomUUID()),/Two independent/);
+ co.acceptInvite(m2,code2);
+ const id=randomUUID();co.proposeCompanyRequest(org,'deposit',p.id,'1',id);
+ assert.throws(()=>co.vote(outsider,id,'approve'),/Active company member/);
+ co.vote(m1,id,'approve');
+ assert.equal(co.vote(m1,id,'approve').status,'pending');
+ assert.throws(()=>co.executeCompany(org,id),/exactly approved/);
+ co.vote(m2,id,'approve');
+ assert.throws(()=>ledger.createWalletRequest(org,'deposit',p.id,'2',id),/exactly approved/);
+ const fixture=co.executeCompany(org,id);
+ assert.match(fixture.reference,/SIM-FIXTURE-/);
+ assert.equal(co.executeCompany(org,id).reference,fixture.reference);
+ assert.equal(co.companyOverview(org).actions[0].status,'executed');
+ assert.ok(privacy.hasRetainedRecords(m1));
+ // A revoked member's vote cannot authorize an unexecuted request.
+ const pending=randomUUID();co.proposeCompanyRequest(org,'deposit',p.id,'1',pending);co.vote(m1,pending,'approve');co.vote(m2,pending,'approve');
+ co.revokeMember(org,m2);
+ assert.throws(()=>co.executeCompany(org,pending),/exactly approved/);
+ co.reviewCompany(legal,org,'suspended');
+ ledger.applyWalletScenario(finance1,id,'observe',randomUUID());
+ ledger.applyWalletScenario(finance1,id,'confirm',randomUUID());
+ assert.throws(()=>ledger.reviewRequest(finance1,id,'approve',true),/case must be current/);
+ assert.throws(()=>ledger.openInvestment(org,'BTC:bitcoin','1',3,randomUUID()),/outside/);
+ delete process.env.WHITMORE_SANDBOX;
+});
+
+test('test statements isolate customer records, reconciliation identifies exceptions and jobs are durable/idempotent',async()=>{
+ process.env.WHITMORE_SANDBOX='1';
+ const reports=await import('../src/sandbox-reports.js');
+ const a=reports.statement(alice),b=reports.statement(bob);
+ assert.match(a.notice,/FICTIONAL SANDBOX/);
+ assert.ok(a.entries.length>0);assert.equal(b.entries.length,0);
+ assert.ok(!JSON.stringify(a).includes('ciphertext'));
+ const rec=reports.reconcile();
+ assert.ok(rec.assets.every(x=>x.atomic_sum==='0'));
+ assert.ok(rec.exceptions.some(x=>x.kind==='fixture_post_settlement_exception'));
+ assert.ok(!rec.exceptions.some(x=>x.kind==='hold_mismatch'||x.kind==='unbalanced_journal'));
+ const job=randomUUID();assert.throws(()=>reports.queueJob(support,'reconciliation',job),/permission/);
+ reports.queueJob(finance1,'reconciliation',job);
+ assert.equal(reports.queueJob(finance1,'reconciliation',job).status,'queued');
+ assert.throws(()=>reports.queueJob(finance1,'maturity_scan',job),/Conflicting/);
+ const result=reports.processJob(finance2,job);assert.equal(result.status,'completed');assert.equal(result.attempts,1);
+ assert.equal(reports.processJob(finance2,job).attempts,1);
+ assert.throws(()=>run("UPDATE sandbox_jobs SET result='other' WHERE id=?",job),/immutable/);
+ delete process.env.WHITMORE_SANDBOX;
+});
+test('production cannot enable sandbox or identity rehearsal even if switches are set',async()=>{
+ const {execFileSync}=await import('node:child_process');
+ const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'wdc-prod-block-'));
+ try{
+  const result=execFileSync(process.execPath,['--input-type=module','-e',"import {sandboxEnabled} from './src/platform-ledger.js';import {verificationEnabled} from './src/verification.js';console.log(JSON.stringify([sandboxEnabled(),verificationEnabled()]));"],{cwd:process.cwd(),env:{...process.env,NODE_ENV:'production',DATA_DIR:tmp,DB_FILE:path.join(tmp,'test.db'),APP_SECRET:'x'.repeat(40),WHITMORE_SANDBOX:'1',WHITMORE_KYC_ENABLED:'1',WHITMORE_KYC_KEY:'e'.repeat(64)},encoding:'utf8'});
+  assert.deepEqual(JSON.parse(result),[false,false]);
+ }finally{fs.rmSync(tmp,{recursive:true,force:true});}
 });

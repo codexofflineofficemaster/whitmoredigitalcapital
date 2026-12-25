@@ -86,11 +86,8 @@ const reviewer = (id) => {
   const a = one('SELECT role,perms,disabled FROM admins WHERE id=?',id);
   if (!a || a.disabled || !(a.role === 'super' || JSON.parse(a.perms).includes('sandbox_money'))) fail('Sandbox finance permission required');
 };
-export function createRequest(customer, kind, asset, amount, id) {
-  enabled(); activeCustomer(customer);
-  if (!['deposit','withdrawal'].includes(kind) || typeof id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) fail('Invalid request');
-  const n = toAtomic(asset,amount);
-  return atomic(() => {
+// Fixture creation remains available for isolated core tests. HTTP callers use createWalletRequest.
+function requestInside(customer,kind,asset,n,id) {
     const old = request(id);
     if (old) {
       if (old.customer_id !== customer || old.kind !== kind || old.asset !== asset || old.atomic_amount !== n) fail('Conflicting request ID');
@@ -100,24 +97,45 @@ export function createRequest(customer, kind, asset, amount, id) {
     if (kind === 'withdrawal') postInside('hold',id,id+':hold',[[account(customer,asset,'available'),(-integer(n)).toString()],[account(customer,asset,'held'),n]]);
     event(id,'customer:'+customer,'created');
     return request(id);
-  });
 }
+export function createRequest(customer, kind, asset, amount, id) {
+  enabled(); activeCustomer(customer);
+  if (!['deposit','withdrawal'].includes(kind) || !validId(id)) fail('Invalid request');
+  const n = toAtomic(asset,amount);
+  return atomic(() => requestInside(customer,kind,asset,n,id));
+}
+const fixtureIntent = id => one('SELECT * FROM sandbox_wallet_intents WHERE request_id=?',id);
 /** Staff may simulate deposits and approve withdrawals; second staff member settles them.
  * Settlement NEVER sends a transaction or creates an address. */
-export function reviewRequest(admin, id, action) {
+export function reviewRequest(admin, id, action, requireFixture=false) {
   enabled(); reviewer(admin);
   if (!['approve','settle','reject'].includes(action)) fail('Invalid action');
   return atomic(() => {
     const r = request(id);
     if (!r) fail('Unknown request');
+    const i=fixtureIntent(id);
+    if(requireFixture&&!i)fail('Unknown fixture request');
+    // Legacy fixtures without an intent exist only for core tests; all web flows require an intent.
+    if(i && action!=='reject'){
+      if(one('SELECT kind FROM customers WHERE id=?',r.customer_id)?.kind==='company'){
+        const c=one('SELECT status,valid_until FROM sandbox_company_cases WHERE company_id=?',r.customer_id);
+        if(c?.status!=='approved'||c.valid_until<=now())fail('Company case must be current before test review');
+      }
+      if(r.kind==='deposit' && i.state!=='confirmed') fail('Exact test deposit must be confirmed before approval or settlement');
+      if(r.kind==='withdrawal' && action==='approve' && i.state!=='payout_ready') fail('Test payout is not ready');
+      if(r.kind==='withdrawal' && action==='settle' && i.state!=='payout_complete') fail('A separate simulated payout outcome is required');
+    }
     const n = r.atomic_amount, minus = (-integer(n)).toString();
     const available = () => account(r.customer_id,r.asset,'available');
     const held = () => account(r.customer_id,r.asset,'held');
     const clearing = () => account(null,r.asset,'clearing');
     if (action==='reject') {
       if (!['requested','held','approved'].includes(r.status)) fail('Request cannot be rejected');
+      // A recorded successful synthetic payout must settle, not release its hold.
+      if(i?.state==='payout_complete')fail('A successful fixture payout cannot be rejected');
       if (r.kind==='withdrawal') postInside('release',id,id+':release',[[held(),minus],[available(),n]]);
       run("UPDATE sandbox_requests SET status='rejected',second_reviewer=?,updated=? WHERE id=?",admin,now(),id);
+      if(i)run("UPDATE sandbox_wallet_intents SET state='rejected',updated=? WHERE request_id=?",now(),id);
     } else if (action==='approve') {
       if (!['requested','held'].includes(r.status)) fail('Request cannot be approved');
       activeCustomer(r.customer_id);
@@ -129,10 +147,118 @@ export function reviewRequest(admin, id, action) {
       const lines = r.kind==='deposit' ? [[clearing(),minus],[available(),n]] : [[held(),minus],[clearing(),n]];
       postInside(r.kind,id,id+':settle',lines);
       run("UPDATE sandbox_requests SET status='settled',second_reviewer=?,updated=? WHERE id=?",admin,now(),id);
+      if(i)run("UPDATE sandbox_wallet_intents SET state='settled',updated=? WHERE request_id=?",now(),id);
     }
     event(id,'admin:'+admin,action);
     return request(id);
   });
+}
+export const WALLET_FAMILIES=Object.freeze({
+  mobile:'Mobile wallet fixture',hardware:'Hardware wallet fixture',desktop:'Desktop wallet fixture',
+  hosted:'Hosted wallet fixture',watch_only:'Watch-only wallet fixture',
+});
+const walletProfile=id=>one('SELECT * FROM sandbox_wallet_profiles WHERE id=?',id);
+const profileEvent=(id,admin,action)=>run('INSERT INTO sandbox_wallet_profile_events VALUES(?,?,?,?,?)',randomUUID(),id,admin,action,now());
+export function createWalletProfile(admin,family,asset){
+  enabled();reviewer(admin);assertAsset(asset);
+  if(!Object.hasOwn(WALLET_FAMILIES,family))fail('Select a supported fictional wallet family; real wallet information is not accepted');
+  return atomic(()=>{
+    const old=one('SELECT * FROM sandbox_wallet_profiles WHERE family=? AND asset=?',family,asset);
+    if(old)return old;
+    const id=randomUUID();
+    run('INSERT INTO sandbox_wallet_profiles VALUES(?,?,?,0,?,?,?)',id,family,asset,admin,now(),now());
+    profileEvent(id,admin,'created');
+    return walletProfile(id);
+  });
+}
+export function setWalletEnabled(admin,id,value){
+  enabled();reviewer(admin);
+  if(typeof value!=='boolean')fail('Invalid fixture availability');
+  return atomic(()=>{
+    const p=walletProfile(id);if(!p)fail('Unknown wallet fixture');
+    if(Boolean(p.enabled)===value)return p;
+    run('UPDATE sandbox_wallet_profiles SET enabled=?,updated=? WHERE id=?',value?1:0,now(),id);
+    profileEvent(id,admin,value?'enabled':'disabled');
+    return walletProfile(id);
+  });
+}
+export function walletProfiles(onlyEnabled=false){
+  enabled();
+  return all('SELECT * FROM sandbox_wallet_profiles WHERE (?=0 OR enabled=1) ORDER BY asset,family',onlyEnabled?1:0);
+}
+export function createWalletRequest(customer,kind,profileId,amount,id){
+  enabled();
+  if(!validId(id)||!validId(profileId)||!['deposit','withdrawal'].includes(kind))fail('Choose an enabled test wallet profile and request type');
+  return atomic(()=>{
+    activeCustomer(customer);
+    const p=walletProfile(profileId);if(!p)fail('Unknown wallet fixture');
+    const n=toAtomic(p.asset,amount),old=request(id),existing=fixtureIntent(id);
+    if(old){
+      if(!existing||existing.profile_id!==p.id||old.customer_id!==customer||old.kind!==kind||old.atomic_amount!==n)fail('Conflicting request ID');
+      return {...old,...existing};
+    }
+    if(!p.enabled)fail('Wallet fixture is disabled');
+    const owner=one('SELECT kind FROM customers WHERE id=?',customer);
+    if(owner.kind==='company'){
+      const a=one('SELECT * FROM sandbox_company_actions WHERE id=? AND company_id=?',id,customer);
+      const c=one('SELECT status,valid_until FROM sandbox_company_cases WHERE company_id=?',customer);
+      if(!a||a.status!=='approved'||a.expires<=now()||a.kind!==kind||a.profile_id!==profileId||a.atomic_amount!==n||c?.status!=='approved'||c.valid_until<=now())fail('A current company case and exactly approved test request are required');
+      const voters=one("SELECT count(*) n FROM sandbox_company_votes v JOIN sandbox_company_members m ON m.company_id=? AND m.member_id=v.member_id JOIN customers c ON c.id=m.member_id WHERE v.action_id=? AND v.decision='approve' AND m.status='active' AND c.disabled=0 AND c.verified=1 AND c.totp IS NOT NULL",customer,id).n;
+      if(voters<2)fail('Two independent active company test members must approve');
+      run("UPDATE sandbox_company_actions SET status='executed',updated=? WHERE id=?",now(),id);
+    }
+    const r=requestInside(customer,kind,p.asset,n,id);
+    // This identifier is deliberately not a blockchain address, URL, invoice or public key.
+    run('INSERT INTO sandbox_wallet_intents VALUES(?,?,?,?,?,?)',id,p.id,'SIM-FIXTURE-'+randomUUID(),kind==='deposit'?'waiting':'payout_ready',new Date(Date.now()+3600000).toISOString(),now());
+    return {...r,...fixtureIntent(id)};
+  });
+}
+export const SCENARIOS=Object.freeze({
+ observe:'Observe exact fictional transfer',confirm:'Confirm exact fictional transfer',
+ underpayment:'Simulate underpayment',overpayment:'Simulate overpayment',wrong_network:'Simulate wrong-network event',
+ expired:'Simulate expired fixture',reorg:'Simulate confirmation reversal',
+ payout_ok:'Record successful test payout',payout_failed:'Record failed test payout',
+});
+export function applyWalletScenario(admin,id,scenario,eventId){
+  enabled();reviewer(admin);
+  if(!Object.hasOwn(SCENARIOS,scenario)||!validId(eventId))fail('Invalid synthetic scenario');
+  return atomic(()=>{
+    const r=request(id),i=fixtureIntent(id);if(!r||!i)fail('Unknown fixture request');
+    const prior=one('SELECT * FROM sandbox_wallet_events WHERE id=?',eventId);
+    if(prior){
+      if(prior.actor!==admin||prior.request_id!==id||prior.scenario!==scenario)fail('Conflicting scenario ID');
+      return fixtureIntent(id);
+    }
+    let state;
+    if(r.kind==='deposit'){
+      if(scenario==='reorg'&&r.status==='settled'&&i.state==='settled')state='post_settlement_exception';
+      else if(['requested','approved'].includes(r.status)){
+        if(['waiting','confirming','confirmed'].includes(i.state)&&i.expires_at<=now())state='expired';
+        else if(scenario==='observe'&&i.state==='waiting')state='confirming';
+        else if(scenario==='confirm'&&i.state==='confirming')state='confirmed';
+        else if(['underpayment','overpayment','wrong_network'].includes(scenario)&&['waiting','confirming','confirmed'].includes(i.state))state='exception';
+        else if(scenario==='expired'&&['waiting','confirming','confirmed'].includes(i.state))state='expired';
+        else if(scenario==='reorg'&&['confirming','confirmed'].includes(i.state))state='exception';
+      }
+    }else if(r.status==='approved'&&i.state==='payout_ready'&&r.first_reviewer!==admin){
+      if(scenario==='payout_ok')state='payout_complete';
+      if(scenario==='payout_failed')state='payout_failed';
+    }
+    if(!state)fail('Scenario is not available for this fixture state or reviewer');
+    run('INSERT INTO sandbox_wallet_events VALUES(?,?,?,?,?,?,?)',eventId,id,admin,scenario,i.state,state,now());
+    run('UPDATE sandbox_wallet_intents SET state=?,updated=? WHERE request_id=?',state,now(),id);
+    return fixtureIntent(id);
+  });
+}
+export function walletRequestDetails(customer=null){
+  enabled();
+  return all(`SELECT r.*,i.profile_id,i.reference AS fixture_reference,i.state AS fixture_state,i.expires_at,p.family
+    FROM sandbox_requests r JOIN sandbox_wallet_intents i ON i.request_id=r.id JOIN sandbox_wallet_profiles p ON p.id=i.profile_id
+    WHERE (? IS NULL OR r.customer_id=?) ORDER BY r.created DESC LIMIT 200`,customer,customer);
+}
+export function walletScenarioHistory(id){
+  enabled();
+  return all('SELECT * FROM sandbox_wallet_events WHERE request_id=? ORDER BY rowid',id);
 }
 export function wallet(customer) {
   enabled();
@@ -156,6 +282,7 @@ const maturity=(months)=>{
 };
 export function openInvestment(customer,asset,amount,months,id){
   enabled();activeCustomer(customer);
+  if(one('SELECT kind FROM customers WHERE id=?',customer)?.kind==='company')fail('Company investment approval is outside this wallet rehearsal');
   if(!validId(id)||![3,6,12,24].includes(months))fail('Select a valid simulated fixed term');
   const n=toAtomic(asset,amount);
   return atomic(()=>{
@@ -203,6 +330,7 @@ export function settleInvestment(admin,id){
 }
 export function requestLoan(customer,asset,principal,collateral,id){
   enabled();activeCustomer(customer);
+  if(one('SELECT kind FROM customers WHERE id=?',customer)?.kind==='company')fail('Company loan approval is outside this wallet rehearsal');
   if(!validId(id))fail('Invalid loan ID');
   const p=toAtomic(asset,principal),c=toAtomic(asset,collateral);
   // Test-only same-asset example: at most 50% of collateral, with no interest or fees.
