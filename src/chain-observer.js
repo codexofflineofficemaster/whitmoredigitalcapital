@@ -8,7 +8,7 @@ const requireValue=(ok,message)=>{if(!ok)throw new Error(message);};
 const quantity=v=>{requireValue(typeof v==='string'&&QUANTITY.test(v)&&v.length<=66,'Invalid RPC quantity');return BigInt(v);};
 const eq=(a,b)=>typeof a==='string'&&typeof b==='string'&&a.toLowerCase()===b.toLowerCase();
 export function localEvmRpc(endpoint,{fetchImpl=fetch}={}){
-  requireValue(!PROD&&process.env.WHITMORE_SANDBOX==='1','Local chain observation is sandbox only');
+  requireValue(process.env.WHITMORE_SANDBOX==='1','Local chain observation is sandbox only');
   const url=new URL(endpoint);
   requireValue(url.protocol==='http:'&&['127.0.0.1','[::1]'].includes(url.hostname)&&!url.username&&!url.password&&!url.search&&!url.hash,'Only a local development RPC is supported');
   let id=0;
@@ -23,7 +23,7 @@ export function localEvmRpc(endpoint,{fetchImpl=fetch}={}){
   };
 }
 export async function observeLocalEvm(rpc,{txHash,recipient,tokenContract=null,confirmations=3}){
-  requireValue(!PROD&&process.env.WHITMORE_SANDBOX==='1','Local chain observation is sandbox only');
+  requireValue(process.env.WHITMORE_SANDBOX==='1','Local chain observation is sandbox only');
   requireValue(HEX32.test(txHash)&&ADDRESS.test(recipient)&&(!tokenContract||ADDRESS.test(tokenContract)),'Invalid transaction or address');
   requireValue(Number.isSafeInteger(confirmations)&&confirmations>=1&&confirmations<=100,'Invalid confirmation threshold');
   const chain=quantity(await rpc('eth_chainId'));

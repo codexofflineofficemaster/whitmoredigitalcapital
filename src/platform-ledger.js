@@ -4,7 +4,7 @@ import { db, one, all, run, now } from './db.js';
 import { PROD } from './env.js';
 import { verificationEnabled } from './verification.js';
 
-export const sandboxEnabled = () => !PROD && process.env.WHITMORE_SANDBOX === '1';
+export const sandboxEnabled = () => process.env.WHITMORE_SANDBOX === '1';
 export const ASSETS = Object.freeze({
   'BTC:bitcoin': 8, 'BCH:bitcoincash': 8, 'ETH:ethereum': 18,
   'USDT:ethereum': 6, 'USDC:ethereum': 6, 'USDT:tron': 6,

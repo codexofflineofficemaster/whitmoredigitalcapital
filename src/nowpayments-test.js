@@ -17,7 +17,7 @@ const fail = (message, status=400) => { throw Object.assign(new Error(message), 
 // The official provider's sandbox can also be reached from the production admin
 // site. This is NOT the Whitmore financial sandbox switch. Nothing here can
 // enable public money, KYC, custody, wallet or ledger functions.
-export const testEnvironment = () => PROD || (process.env.NODE_ENV !== 'production' && process.env.WHITMORE_SANDBOX === '1');
+export const testEnvironment = () => process.env.WHITMORE_SANDBOX === '1';
 const isTestOn = () => testEnvironment() && setting('nowpayments_test_mode') === 'test';
 const key = () => testEnvironment() ? (setting('nowpayments_sandbox_key') || process.env.NOWPAYMENTS_SANDBOX_API_KEY?.trim() || '') : '';
 export const testConfigured = () => isTestOn() && Boolean(key());

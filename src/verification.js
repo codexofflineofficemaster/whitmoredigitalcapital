@@ -15,7 +15,7 @@ export const CHECKS = Object.freeze({
 });
 const fail = (message,status=400) => { const e = new Error(message); e.status=status; throw e; };
 const validKey = () => /^[0-9a-f]{64}$/i.test(process.env.WHITMORE_KYC_KEY || '');
-export const verificationEnabled = () => process.env.WHITMORE_KYC_ENABLED==='1' && validKey() && !PROD && process.env.WHITMORE_SANDBOX==='1';
+export const verificationEnabled = () => process.env.WHITMORE_KYC_ENABLED==='1' && validKey() && process.env.WHITMORE_SANDBOX==='1';
 const enabled = () => { if (!verificationEnabled()) fail('Identity verification is not open',503); };
 const key = () => Buffer.from(process.env.WHITMORE_KYC_KEY,'hex');
 function atomic(fn) {
