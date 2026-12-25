@@ -8,7 +8,7 @@ import { startSession, endSession, setCookie, readCookie, clearCookie, endAll, n
 import { aiReady } from './chat.js';
 import { PERMS, PROVIDERS, JOBS, MODES, BLOCKS, REGIONS, countryName, SETTINGS } from './defaults.js';
 import { checkClaims } from './claims.js';
-import { sendTemplate, link, testSmtp, design, queue, canSend } from './mail.js';
+import { sendTemplate, link, testSmtp, sendSmtpTest, design, queue, canSend } from './mail.js';
 import { askJson } from './ai.js';
 import { humanOn, humanBox, askCloudflare } from './human.js';
 import { submit } from './seo.js';
@@ -136,7 +136,7 @@ const ticketPage = (req, t, msg, text) => {
   return show(req, t.subject, h`<p>${ref(t.id)}, from ${t.name}${t.email && ` (${t.email})`}, by ${channelName(t.channel)}. ${c && h`<a href="/admin/customers/${c.id}">Open customer</a>`} ${t.channel in CHANNELS && t.status !== 'closed' && h`<a href="/admin/chat#${t.id}">Open in live chat</a>`}</p>
 <form method="post" action="/admin/tickets/${t.id}/set" class="bar">${select('Type', 'category', Object.entries(CAT), t.category)}${select('Status', 'status', Object.entries(ST), t.status)}${select('Handled by', 'assigned', [['', 'Nobody yet'], ...all('SELECT id,name FROM admins WHERE disabled=0').map((a) => [a.id, a.name])], t.assigned ?? '')}<button class="btn small">Update</button></form>
 ${card(`Notes about ${t.name}`, notesCard(ofTicket(t), `/admin/tickets/${t.id}/notes`, req.admin))}
-${thread(list.filter((m) => m.author !== 'draft'))}
+<div id="thread">${thread(list.filter((m) => m.author !== 'draft'))}</div>
 ${saved.length > 0 && h`<form class="bar" id="use-reply"><label>Saved reply<select name="reply">${saved.map((r) => h`<option value="${r.id}" data-body="${r.body.replaceAll('{{name}}', t.name.split(' ')[0])}">${r.title}</option>`)}</select></label><button class="btn small plain">Use it</button></form>`}<form method="post" class="form reply" data-ticket="${t.id}">${draft && text === undefined && h`<p class="note">AI wrote this draft. Check and edit it before sending.</p>`}${area('Reply', 'message', text ?? draft?.body ?? '', { rows: 9, rich: outside(t.channel) ? t.channel : '' })}<div class="row"><button class="btn" name="do" value="send">Send reply</button><button class="btn plain" name="do" value="note">Save as internal note</button><button class="btn plain" name="do" value="draft" formnovalidate>Ask AI for a draft</button></div></form>${mayDelete(t, req.admin) && h`<form method="post" action="/admin/tickets/delete" class="row"><input type="hidden" name="ids" value="${t.id}"><button class="btn danger">Delete this ticket</button></form>`}<script src="${asset('editor.js')}" type="module"></script>`, msg);
 };
 const getTicket = (req, res, next) => { req.ticket = one('SELECT * FROM tickets WHERE id=?', Number(req.params.id) || 0); return req.ticket ? next() : res.status(404).send(show(req, 'Ticket not found', '')); };
@@ -161,22 +161,33 @@ admin.post('/tickets/:id/draft', need('tickets'), limit('draft', 60, 10), getTic
 admin.get('/tickets/:id', need('tickets'), getTicket, (req, res) => res.send(ticketPage(req, req.ticket)));
 admin.post('/tickets/:id', need('tickets'), getTicket, async (req, res) => {
   const t = req.ticket, text = String(req.body.message || '').trim();
+  // The ticket page sends replies and notes without reloading; it marks the request and takes back JSON.
+  const ajax = req.get('x-ajax') === '1';
+  const fail = (m, keep) => ajax ? res.status(400).json({ error: typeof m === 'string' ? m : 'That message was not allowed. Check the wording.' }) : res.status(400).send(ticketPage(req, t, typeof m === 'string' ? note('bad', m) : m, keep));
   if (req.body.do === 'draft') {
     const [body, why] = await draftNow(t);
     if (!one('SELECT 1 FROM tickets WHERE id=?', t.id)) return res.redirect('/admin/tickets');
     return res.send(ticketPage(req, t, body ? '' : note('bad', why)));
   }
-  if (!text) return res.send(ticketPage(req, t, note('bad', 'Write a message first.')));
+  if (!text) return fail('Write a message first.');
   if (req.body.do === 'note') addMessage(t.id, 'note', text, req.admin.id);
   else {
-    if (t.channel === 'chat' && t.status === 'closed' && !t.email) return res.status(400).send(ticketPage(req, t, note('bad', 'This visitor left no email address and the chat is closed, so a reply cannot reach them.'), text));
-    if (blocked(t)) return res.status(400).send(ticketPage(req, t, note('bad', blocked(t)), text));
+    if (t.channel === 'chat' && t.status === 'closed' && !t.email) return fail('This visitor left no email address and the chat is closed, so a reply cannot reach them.', text);
+    if (blocked(t)) return fail(blocked(t), text);
     const bad = checkClaims(text);
-    if (bad.length) return res.status(400).send(ticketPage(req, t, stopped(bad), text));
+    if (bad.length) return fail(stopped(bad), text);
     sendReply(t, 'agent', text, req.admin.id, `${req.admin.name}\nWhitmore Digital Capital`);
     audit(req.admin, 'Replied to ticket', ref(t.id));
   }
+  if (ajax) return res.json({ ok: req.body.do === 'note' ? 'Saved as an internal note.' : 'Reply sent.', thread: thread(history(t.id, true).filter((m) => m.author !== 'draft')).toString() });
   res.redirect(`/admin/tickets/${t.id}?ok=1`);
+});
+// Sends a test email straight through SMTP (not the mailbox), and shows the result on the page without a reload.
+admin.post('/settings/test-mail', need('settings'), limit('smtptest', 10, 10), async (req, res) => {
+  const to = String(req.body.to || '').trim();
+  if (!isEmail(to)) return res.status(400).json({ error: 'Enter an email address to send the test to.' });
+  try { await sendSmtpTest(to); audit(req.admin, 'Sent a test email through SMTP', to); res.json({ ok: `Test sent to ${to}. Check that inbox; if nothing arrives, the SMTP details are wrong.` }); }
+  catch (e) { res.status(400).json({ error: `Could not send. ${String(e.message).slice(0, 200)}` }); }
 });
 admin.post('/tickets/:id/set', need('tickets'), getTicket, (req, res) => {
   const b = req.body, a = Number(b.assigned) || null;
@@ -431,7 +442,8 @@ const searchEngines = () => {
 const settingsPage = (req, msg, at = {}) => { const off = setting('countries_off').split(','); return show(req, 'Settings', h`<h2>Look</h2><form method="post" class="form"><input type="hidden" name="part" value="look">${select('Shine on the public website', 'shine', [[1, 'Soft, on the brighter green'], [2, 'Strong, on a darker green'], [3, 'Full, on near black']], setting('shine'))}<button class="btn">Save look</button></form>
 <h2>Company</h2><form method="post" class="form"><input type="hidden" name="part" value="company">${['legal_name', 'support_email', 'alert_email', 'legal_date', 'postal_address'].map((k) => field({ legal_name: 'Registered legal name', postal_address: 'Postal address for newsletter emails', support_email: 'Support email', alert_email: 'Email your team about new tickets at', legal_date: 'Date of the current legal pages' }[k], k, { value: setting(k), optional: k !== 'support_email', hint: { alert_email: 'Leave empty for no alerts. The email has a link to the ticket, never the customer\'s words.', postal_address: 'Never shown on the website. United States law requires one in marketing emails, and a PO box is allowed.', legal_date: 'Shown on Terms, Privacy and the other legal pages, and saved with each new account.' }[k] }))}${area('Social accounts', 'socials', setting('socials'), { rows: 3, optional: true, hint: 'One on each line, name then a bar then the address. LinkedIn | https://...' })}<button class="btn">Save company</button></form>
 ${microsoft(req, at.microsoft)}
-<h2>Email server</h2><p>This sends notifications, such as sign-in and password emails, and marketing. Replies to them come back into the app. Conversations use the Microsoft mailbox above when it is connected.</p><form method="post" class="form cols"><input type="hidden" name="part" value="mail">${field('Sending server (SMTP)', 'smtp_host', { value: setting('smtp_host'), optional: true, attrs: 'placeholder="smtp.example.com"' })}${field('Port', 'smtp_port', { type: 'number', value: setting('smtp_port') })}${field('Username', 'smtp_user', { value: setting('smtp_user'), optional: true, attrs: 'autocomplete="off"' })}${secret('Password', 'smtp_pass')}${field('Send from', 'smtp_from', { value: setting('smtp_from'), optional: true, attrs: 'placeholder="Whitmore <support@whitmoredigitalcapital.com>"' })}<span></span>${field('Receiving server (IMAP)', 'imap_host', { value: setting('imap_host'), optional: true, hint: 'New mail in this inbox becomes tickets', attrs: 'placeholder="imap.example.com"' })}${field('Port', 'imap_port', { type: 'number', value: setting('imap_port'), hint: 'Usually 993' })}${field('Username', 'imap_user', { value: setting('imap_user'), optional: true, attrs: 'autocomplete="off"' })}${secret('Password', 'imap_pass')}<div class="row"><button class="btn">Save email server</button><button class="btn plain" name="test" value="1">Save and test sending</button></div></form>
+<h2>Email server</h2><p>This sends notifications, such as sign-in and password emails, and marketing. Replies to them come back into the app. Conversations use the Microsoft mailbox above when it is connected.</p><form method="post" class="form cols"><input type="hidden" name="part" value="mail">${field('Sending server (SMTP)', 'smtp_host', { value: setting('smtp_host'), optional: true, attrs: 'placeholder="smtp.example.com"' })}${field('Port', 'smtp_port', { type: 'number', value: setting('smtp_port') })}${field('Username', 'smtp_user', { value: setting('smtp_user'), optional: true, attrs: 'autocomplete="off"' })}${secret('Password', 'smtp_pass')}${field('Send from', 'smtp_from', { value: setting('smtp_from'), optional: true, attrs: 'placeholder="Whitmore <support@whitmoredigitalcapital.com>"' })}<span></span>${field('Receiving server (IMAP)', 'imap_host', { value: setting('imap_host'), optional: true, hint: 'New mail in this inbox becomes tickets', attrs: 'placeholder="imap.example.com"' })}${field('Port', 'imap_port', { type: 'number', value: setting('imap_port'), hint: 'Usually 993' })}${field('Username', 'imap_user', { value: setting('imap_user'), optional: true, attrs: 'autocomplete="off"' })}${secret('Password', 'imap_pass')}<div class="row"><button class="btn">Save email server</button></div></form>
+<form class="bar" id="smtp-test">${field('Send a test email to', 'to', { type: 'email', value: req.admin.email, attrs: 'autocomplete="off"' })}<button class="btn plain">Send a test</button></form><p class="note" id="smtp-said" role="status" hidden></p>
 ${robots()}${searchEngines()}
 <h2>Countries where people can register</h2><p>African countries and sanctioned countries are not on this list and cannot be added here.</p><form method="post" class="form"><input type="hidden" name="part" value="countries">${Object.entries(REGIONS).map(([r, l]) => h`<details class="edit"><summary><b>${r}</b> ${l.filter((c) => !off.includes(c)).length} of ${l.length} open</summary><div class="checks">${l.map((c) => [countryName(c), c]).sort().map(([n, c]) => h`<label class="check"><input type="checkbox" name="on" value="${c}" ${raw(off.includes(c) ? '' : 'checked')}> <span>${n}</span></label>`)}</div></details>`)}<button class="btn">Save countries</button></form>`, msg); };
 admin.get('/settings', need('settings'), (req, res) => res.send(settingsPage(req)));

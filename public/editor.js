@@ -112,7 +112,22 @@ export async function askDraft(id) {
 // On admin pages, every box marked data-rich gets the buttons.
 for (const area of document.querySelectorAll('.admin textarea[data-rich]')) {
   const box = editor(area), form = area.form, ai = form.querySelector('[value=draft]'), pick = document.querySelector('#use-reply');
-  form.addEventListener('submit', (e) => { const act = e.submitter?.value; if (act !== 'delete' && !e.defaultPrevented && !area.value.trim()) { e.preventDefault(); box.say('Write a message first.'); box.focus(); } });
+  // Send a reply or save a note without reloading: post it, then refresh just the message thread.
+  form.addEventListener('submit', async (e) => {
+    const act = e.submitter?.value;
+    if (act !== 'send' && act !== 'note') return; // The AI draft and delete buttons are handled on their own.
+    e.preventDefault();
+    if (!area.value.trim()) { box.say('Write a message first.'); box.focus(); return; }
+    const btn = e.submitter, was = btn.textContent; btn.disabled = true; btn.textContent = act === 'note' ? 'Saving...' : 'Sending...';
+    try {
+      const r = await fetch(location.pathname, { method: 'POST', headers: { 'x-ajax': '1' }, body: new URLSearchParams({ do: act, message: area.value }) });
+      if (r.redirected) { location.href = '/admin/login'; return; }
+      const d = await r.json().catch(() => ({ error: 'Something went wrong. Please try again.' }));
+      if (!r.ok || d.error) { box.say(d.error || 'Could not send.'); }
+      else { const th = document.querySelector('#thread'); if (th && d.thread != null) { th.innerHTML = d.thread; th.scrollIntoView({ block: 'end' }); } box.set(''); box.say(d.ok || 'Done.'); }
+    } catch { box.say('Could not reach the server. Please try again.'); }
+    btn.disabled = false; btn.textContent = was;
+  });
   ai?.addEventListener('click', async (e) => {
     e.preventDefault(); if (ai.disabled) return; const was = ai.textContent; ai.disabled = true; ai.textContent = 'AI is writing...';
     try { box.swap(await askDraft(form.dataset.ticket), 'The AI draft is in the box. Check it before you send it.'); if (!box.box.parentNode.querySelector('.rich-said:not([hidden])')) box.say('AI wrote this draft. Check it before you send it.'); box.focus(); } catch (x) { box.say(x.message); }

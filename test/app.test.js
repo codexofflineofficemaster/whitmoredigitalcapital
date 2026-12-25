@@ -679,3 +679,21 @@ test('email runs two lanes: conversations via Microsoft, notifications and marke
     await flushOutbox(); assert.equal(graph.length, 1, 'notification sent through Microsoft when SMTP is missing');
   } finally { globalThis.fetch = real; const M = await import('../src/microsoft.js'); M.msDisconnect(); ['smtp_host', 'smtp_from'].forEach((k) => setSetting(k, '')); }
 });
+test('replies and notes send without a page reload, and the SMTP test box sends only through SMTP', async () => {
+  app.set('trust proxy', 1);
+  try {
+    const boss = await newAdmin('noreload@example.com', 'super', [], (() => { const c = client(); return (u, b, h = {}) => c(u, b, { 'x-forwarded-for': '203.0.113.77', ...h }); })());
+    const id = T.openTicket({ subject: 'Hello', category: 'support', channel: 'email', email: 'c@example.com', name: 'C', body: 'Hi there' });
+    // A normal post still redirects; an x-ajax post comes back as JSON with the refreshed thread.
+    const plain = await boss(`/admin/tickets/${id}`, { do: 'send', message: 'Thanks for writing.' });
+    assert.equal(plain.to, `/admin/tickets/${id}?ok=1`);
+    const r = await boss(`/admin/tickets/${id}`, { do: 'send', message: 'A second reply.' }, { 'x-ajax': '1' });
+    const d = JSON.parse(r.text); assert.equal(r.status, 200); assert.match(d.ok, /Reply sent/); assert.match(d.thread, /A second reply/);
+    const note = JSON.parse((await boss(`/admin/tickets/${id}`, { do: 'note', message: 'Private note.' }, { 'x-ajax': '1' })).text); assert.match(note.ok, /internal note/); assert.match(note.thread, /Private note/);
+    const empty = await boss(`/admin/tickets/${id}`, { do: 'send', message: '  ' }, { 'x-ajax': '1' }); assert.equal(empty.status, 400); assert.match(JSON.parse(empty.text).error, /Write a message/);
+    // SMTP test: a bad address is refused, and with no SMTP set it says to fill it in (never silently uses Microsoft).
+    setSetting('smtp_host', ''); setSetting('smtp_from', '');
+    assert.match(JSON.parse((await boss('/admin/settings/test-mail', { to: 'not-an-email' })).text).error, /email address/);
+    assert.match(JSON.parse((await boss('/admin/settings/test-mail', { to: 'me@example.com' })).text).error, /Fill in the sending server/);
+  } finally { app.set('trust proxy', 0); }
+});

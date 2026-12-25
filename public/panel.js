@@ -34,3 +34,21 @@ if (box) {
 const liveBox = $('#live-chats');
 if (liveBox) setInterval(async () => { if (document.hidden) return; try { const r = await fetch('/admin?live=1'); if (r.ok && !r.redirected) liveBox.innerHTML = await r.text(); } catch { /* the next try will do */ } }, 8000);
 const every = document.querySelector('#pick-all'); if (every) every.addEventListener('change', () => { for (const b of document.querySelectorAll('[form=pick]')) b.checked = every.checked; });
+
+// The "Send a test" box in the email-server settings: posts and shows the result with no reload.
+const smtpTest = document.querySelector('#smtp-test');
+if (smtpTest) {
+  const said = document.querySelector('#smtp-said'), btn = smtpTest.querySelector('button'), input = smtpTest.querySelector('input');
+  const tell = (text, bad) => { said.textContent = text; said.className = `note ${bad ? 'bad' : 'good'}`; said.hidden = false; };
+  smtpTest.addEventListener('submit', async (e) => {
+    e.preventDefault(); const to = input.value.trim(); if (!to) { tell('Enter an email address to send the test to.', true); return; }
+    const was = btn.textContent; btn.disabled = true; btn.textContent = 'Sending...'; said.hidden = true;
+    try {
+      const r = await fetch('/admin/settings/test-mail', { method: 'POST', headers: { 'x-ajax': '1' }, body: new URLSearchParams({ to }) });
+      if (r.redirected) { location.href = '/admin/login'; return; }
+      const d = await r.json().catch(() => ({ error: 'Something went wrong. Please try again.' }));
+      tell(d.ok || d.error || 'Could not send.', !r.ok || !!d.error);
+    } catch { tell('Could not reach the server. Please try again.', true); }
+    btn.disabled = false; btn.textContent = was;
+  });
+}
