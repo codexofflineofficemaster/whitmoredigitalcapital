@@ -1,9 +1,8 @@
 import {randomBytes} from 'node:crypto';
 import {homedir} from 'node:os';
-import {join} from 'node:path';
-import {existsSync,mkdirSync,lstatSync,readFileSync,writeFileSync} from 'node:fs';
+import {join,resolve} from 'node:path';
+import {existsSync,mkdirSync,lstatSync,statSync,readFileSync,writeFileSync} from 'node:fs';
 import express from 'express';
-if(process.env.NODE_ENV==='production')throw Error('Start in a separate non-production shell.');
 const email=process.argv[2]?.trim().toLowerCase();
 const port=Number(process.argv[3]||4317);
 if(!Number.isInteger(port)||port<1024||port>65535)throw Error('Choose a local port from 1024 to 65535.');
@@ -14,6 +13,16 @@ mkdirSync(dir,{recursive:true,mode:0o700});
 const info=lstatSync(dir);
 if(!info.isDirectory()||(info.mode&0o077)||info.uid!==process.getuid())throw Error('A private sandbox directory is required.');
 const file=join(dir,'sandbox.db'),keys=join(dir,'keys.json');
+// The shell may belong to a production host. Never follow linked data files.
+for(const candidate of [file,file+'-wal',file+'-shm',file+'-journal',keys]){
+  const entry=lstatSync(candidate,{throwIfNoEntry:false});
+  if(entry&&(!entry.isFile()||entry.nlink!==1||entry.uid!==process.getuid()))throw Error('Unsafe sandbox file.');
+}
+if(process.env.DB_FILE){
+  const active=statSync(process.env.DB_FILE,{throwIfNoEntry:false}),local=statSync(file,{throwIfNoEntry:false});
+  if(resolve(process.env.DB_FILE)===file||(active&&local&&active.dev===local.dev&&active.ino===local.ino))
+    throw Error('The host database must be separate from sandbox.db.');
+}
 if(!existsSync(keys)){
   if(existsSync(file))throw Error('Missing sandbox keys. Restore the original keys.');
   writeFileSync(keys,JSON.stringify([randomBytes(32).toString('hex'),randomBytes(32).toString('hex')]),{flag:'wx',mode:0o600});
