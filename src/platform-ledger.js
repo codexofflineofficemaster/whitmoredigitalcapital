@@ -141,3 +141,129 @@ export function wallet(customer) {
 }
 export const customerRequests = (customer) => { enabled(); return all('SELECT * FROM sandbox_requests WHERE customer_id=? ORDER BY created DESC',customer); };
 export const staffRequests = () => { enabled(); return all('SELECT * FROM sandbox_requests ORDER BY created DESC LIMIT 200'); };
+
+// Product rehearsal. These are deliberately simplified test cases, not published terms,
+// promises of performance or actual credit underwriting.
+const validId = id => typeof id==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+const pos = id => one('SELECT * FROM sandbox_positions WHERE id=?',id);
+const loan = id => one('SELECT * FROM sandbox_loans WHERE id=?',id);
+const productEvent=(kind,id,actor,action,journal=null)=>run('INSERT INTO sandbox_product_events VALUES(?,?,?,?,?,?,?)',randomUUID(),kind,id,actor,action,journal,now());
+const move=(owner,asset,from,to,n,kind,id,key)=>postInside(kind,id,key,[[account(owner,asset,from),(-integer(n)).toString()],[account(owner,asset,to),n]]);
+const maturity=(months)=>{
+  const start=new Date(), year=start.getUTCFullYear(), month=start.getUTCMonth()+months, day=start.getUTCDate();
+  const last=new Date(Date.UTC(year,month+1,0)).getUTCDate();
+  return new Date(Date.UTC(year,month,Math.min(day,last),start.getUTCHours(),start.getUTCMinutes(),start.getUTCSeconds(),start.getUTCMilliseconds())).toISOString();
+};
+export function openInvestment(customer,asset,amount,months,id){
+  enabled();activeCustomer(customer);
+  if(!validId(id)||![3,6,12,24].includes(months))fail('Select a valid simulated fixed term');
+  const n=toAtomic(asset,amount);
+  return atomic(()=>{
+    const old=pos(id);
+    if(old){if(old.customer_id!==customer||old.asset!==asset||old.principal!==n||old.term_months!==months)fail('Conflicting position ID');return old;}
+    const journal=move(customer,asset,'available','held',n,'investment-hold',id,id+':investment-hold');
+    run("INSERT INTO sandbox_positions(id,customer_id,asset,principal,maturity,term_months,status,created,updated) VALUES(?,?,?,?,?,?,'active',?,?)",id,customer,asset,n,maturity(months),months,now(),now());
+    productEvent('investment',id,'customer:'+customer,'opened',journal);
+    return pos(id);
+  });
+}
+function signedResult(asset,amount){
+  if(amount==='0')return '0';
+  if(typeof amount==='string'&&amount.startsWith('-'))return (-BigInt(toAtomic(asset,amount.slice(1)))).toString();
+  return toAtomic(asset,amount);
+}
+export function proposeResult(admin,id,result){
+  enabled();reviewer(admin);
+  return atomic(()=>{
+    const p=pos(id);
+    if(!p||p.status!=='active'||p.maturity>now())fail('Position is not mature and active');
+    const n=signedResult(p.asset,result);
+    if(integer(n)<-integer(p.principal))fail('Loss cannot exceed principal');
+    run("UPDATE sandbox_positions SET status='result_proposed',result=?,first_reviewer=?,updated=? WHERE id=?",n,admin,now(),id);
+    productEvent('investment',id,'admin:'+admin,'proposed simulated result');
+    return pos(id);
+  });
+}
+export function settleInvestment(admin,id){
+  enabled();reviewer(admin);
+  return atomic(()=>{
+    const p=pos(id);
+    if(!p||p.status!=='result_proposed'||p.maturity>now()||p.first_reviewer===admin)fail('A distinct reviewer must settle a mature result');
+    reviewer(p.first_reviewer);activeCustomer(p.customer_id);
+    const principal=integer(p.principal),result=integer(p.result),payout=principal+result;
+    if(payout<0n)fail('Invalid loss');
+    const lines=[[account(p.customer_id,p.asset,'held'),(-principal).toString()]];
+    if(payout)lines.push([account(p.customer_id,p.asset,'available'),payout.toString()]);
+    if(result)lines.push([account(null,p.asset,'clearing'),(-result).toString()]);
+    const journal=postInside('investment-settlement',id,id+':investment-settle',lines);
+    run("UPDATE sandbox_positions SET status='settled',second_reviewer=?,updated=? WHERE id=?",admin,now(),id);
+    productEvent('investment',id,'admin:'+admin,'settled simulated result',journal);
+    return pos(id);
+  });
+}
+export function requestLoan(customer,asset,principal,collateral,id){
+  enabled();activeCustomer(customer);
+  if(!validId(id))fail('Invalid loan ID');
+  const p=toAtomic(asset,principal),c=toAtomic(asset,collateral);
+  // Test-only same-asset example: at most 50% of collateral, with no interest or fees.
+  if(integer(p)*2n>integer(c))fail('Simulated principal cannot exceed half the collateral');
+  return atomic(()=>{
+    const old=loan(id);
+    if(old){if(old.customer_id!==customer||old.asset!==asset||old.principal!==p||old.collateral!==c)fail('Conflicting loan ID');return old;}
+    const journal=move(customer,asset,'available','held',c,'loan-collateral',id,id+':loan-hold');
+    run("INSERT INTO sandbox_loans(id,customer_id,asset,principal,collateral,status,created,updated) VALUES(?,?,?,?,?,'requested',?,?)",id,customer,asset,p,c,now(),now());
+    productEvent('loan',id,'customer:'+customer,'requested',journal);
+    return loan(id);
+  });
+}
+export function reviewLoan(admin,id,action){
+  enabled();reviewer(admin);
+  return atomic(()=>{
+    const l=loan(id);
+    if(!l)fail('Unknown loan');
+    let journal=null;
+    if(action==='reject'){
+      if(!['requested','approved'].includes(l.status))fail('Loan cannot be rejected');
+      journal=move(l.customer_id,l.asset,'held','available',l.collateral,'loan-collateral-release',id,id+':loan-reject');
+      run("UPDATE sandbox_loans SET status='rejected',second_reviewer=?,updated=? WHERE id=?",admin,now(),id);
+    }else if(action==='approve'){
+      if(l.status!=='requested')fail('Only a requested loan can be approved');
+      activeCustomer(l.customer_id);
+      run("UPDATE sandbox_loans SET status='approved',first_reviewer=?,updated=? WHERE id=?",admin,now(),id);
+    }else if(action==='disburse'){
+      if(l.status!=='approved'||l.first_reviewer===admin)fail('A distinct reviewer must disburse an approved loan');
+      reviewer(l.first_reviewer);activeCustomer(l.customer_id);
+      journal=postInside('loan-disbursement',id,id+':loan-disburse',[[account(null,l.asset,'clearing'),(-integer(l.principal)).toString()],[account(l.customer_id,l.asset,'available'),l.principal]]);
+      run("UPDATE sandbox_loans SET status='active',second_reviewer=?,updated=? WHERE id=?",admin,now(),id);
+    }else fail('Invalid loan action');
+    productEvent('loan',id,'admin:'+admin,action,journal);
+    return loan(id);
+  });
+}
+export function repayLoan(customer,id,amount,paymentId){
+  enabled();activeCustomer(customer);
+  if(!validId(paymentId))fail('Invalid payment ID');
+  return atomic(()=>{
+    const l=loan(id);
+    if(!l||l.customer_id!==customer)fail('Loan not found');
+    const n=toAtomic(l.asset,amount),next=integer(l.repaid)+integer(n);
+    const key=paymentId+':loan-payment';
+    const old=one('SELECT * FROM sandbox_journal WHERE idempotency=?',key);
+    if(old){
+      const expected=JSON.stringify(['loan-repayment',id,[{id:account(customer,l.asset,'available'),delta:(-integer(n)).toString()},{id:account(null,l.asset,'clearing'),delta:n}].sort((a,b)=>a.id.localeCompare(b.id))]);
+      if(old.fingerprint!==createHash('sha256').update(expected).digest('hex'))fail('Conflicting payment ID');
+      return l;
+    }
+    if(l.status!=='active'||next>integer(l.principal))fail('Repayment exceeds unpaid principal or loan is not active');
+    const journal=postInside('loan-repayment',id,key,[[account(customer,l.asset,'available'),(-integer(n)).toString()],[account(null,l.asset,'clearing'),n]]);
+    if(next===integer(l.principal)){
+      const release=move(customer,l.asset,'held','available',l.collateral,'loan-collateral-release',id,id+':loan-repaid');
+      productEvent('loan',id,'customer:'+customer,'released collateral',release);
+    }
+    run('UPDATE sandbox_loans SET repaid=?,status=?,updated=? WHERE id=?',next.toString(),next===integer(l.principal)?'repaid':'active',now(),id);
+    productEvent('loan',id,'customer:'+customer,'repaid simulated principal',journal);
+    return loan(id);
+  });
+}
+export const positions=customer=>{enabled();return customer==null?all('SELECT * FROM sandbox_positions ORDER BY created DESC LIMIT 200'):all('SELECT * FROM sandbox_positions WHERE customer_id=? ORDER BY created DESC',customer);};
+export const loans=customer=>{enabled();return customer==null?all('SELECT * FROM sandbox_loans ORDER BY created DESC LIMIT 200'):all('SELECT * FROM sandbox_loans WHERE customer_id=? ORDER BY created DESC',customer);};

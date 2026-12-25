@@ -15,7 +15,7 @@ export function personalData(id, { includeVerification = false } = {}) {
     account: { name: c.name, email: c.email, type: c.kind, company: c.company, country: countryName(c.country), home_currency: c.currency, email_confirmed: !!c.verified, two_step_login: !!c.totp, created: c.created, accepted_terms: c.accepted },
     newsletter: n ? { ...n, unsubscribed: !!n.unsubscribed } : null,
     messages: all('SELECT * FROM tickets WHERE customer_id=? OR (email=? AND ?=1) ORDER BY id', id, c.email, c.verified).map((t) => ({ reference: ref(t.id), subject: t.subject, created: t.created, messages: all("SELECT author,body,created FROM messages WHERE ticket_id=? AND author IN ('customer','agent','ai') ORDER BY id", t.id).map((m) => ({ ...m, body: unmark(m.body) })) })),
-    ...(includeVerification ? { verification: verificationExport(id), sandbox_requests: all('SELECT id,kind,asset,atomic_amount,status,created,updated FROM sandbox_requests WHERE customer_id=? ORDER BY created',id) } : {}),
+    ...(includeVerification ? { verification: verificationExport(id), sandbox_requests: all('SELECT id,kind,asset,atomic_amount,status,created,updated FROM sandbox_requests WHERE customer_id=? ORDER BY created',id), sandbox_investments: all('SELECT id,asset,principal,maturity,term_months,status,result,created,updated FROM sandbox_positions WHERE customer_id=? ORDER BY created',id), sandbox_loans: all('SELECT id,asset,principal,collateral,repaid,status,created,updated FROM sandbox_loans WHERE customer_id=? ORDER BY created',id) } : {}),
     emails_sent: all('SELECT subject,created,sent FROM outbox WHERE recipient=? ORDER BY id', c.email),
   };
 }

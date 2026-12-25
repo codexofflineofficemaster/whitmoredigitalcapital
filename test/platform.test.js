@@ -28,9 +28,9 @@ const finance1=admin('finance1',['sandbox_money']),finance2=admin('finance2',['s
 const picture=Buffer.concat([Buffer.from([255,216,255,224]),Buffer.from('synthetic test evidence only'),Buffer.from([255,217])]);
 
 test('append-only schema migration preserves all eleven historic steps',()=>{
-  assert.equal(STEPS.length,12);
+  assert.equal(STEPS.length,13);
   assert.equal(sha(STEPS.slice(0,11).map(String).join()).slice(0,16),'64aee830de57773b');
-  assert.equal(one('PRAGMA user_version').user_version,12);
+  assert.equal(one('PRAGMA user_version').user_version,13);
   assert.equal(one('PRAGMA foreign_keys').foreign_keys,1);
 });
 
@@ -163,4 +163,41 @@ test('local EVM observation rejects public RPC, wrong networks, unconfirmed and 
   await assert.rejects(()=>observeLocalEvm(rpc,tokenInput),/Duplicate/);
   delete process.env.WHITMORE_SANDBOX;
   await assert.rejects(()=>observeLocalEvm(rpc,input),/sandbox only/);
+});
+
+test('sandbox investment maturity, explicit simulated loss and collateralized loan lifecycle',()=>{
+  process.env.WHITMORE_SANDBOX='1';
+  const c=customer('product-user'),asset='BTC:bitcoin',fund=randomUUID();
+  ledger.createRequest(c,'deposit',asset,'100',fund);ledger.reviewRequest(finance1,fund,'approve');ledger.reviewRequest(finance2,fund,'settle');
+  const p=randomUUID();
+  ledger.openInvestment(c,asset,'20',3,p);
+  assert.throws(()=>ledger.openInvestment(c,asset,'21',3,p),/Conflicting/);
+  assert.throws(()=>ledger.proposeResult(finance1,p,'-2'),/not mature/);
+  // Travel time in the disposable fixture only; app routes cannot set maturity dates.
+  run('UPDATE sandbox_positions SET maturity=? WHERE id=?','2000-01-01T00:00:00.000Z',p);
+  assert.throws(()=>ledger.proposeResult(finance1,p,'-21'),/exceed principal/);
+  ledger.proposeResult(finance1,p,'-2');
+  assert.throws(()=>ledger.settleInvestment(finance1,p),/distinct reviewer/);
+  ledger.settleInvestment(finance2,p);
+  assert.equal(ledger.wallet(c).find(a=>a.bucket==='available').amount,'98');
+  const l=randomUUID();
+  assert.throws(()=>ledger.requestLoan(c,asset,'21','40',l),/half the collateral/);
+  ledger.requestLoan(c,asset,'20','40',l);
+  assert.equal(ledger.wallet(c).find(a=>a.bucket==='available').amount,'58');
+  ledger.reviewLoan(finance1,l,'approve');
+  assert.throws(()=>ledger.reviewLoan(finance1,l,'disburse'),/distinct reviewer/);
+  ledger.reviewLoan(finance2,l,'disburse');
+  const payment=randomUUID();
+  assert.throws(()=>ledger.repayLoan(bob,l,'1',payment),/not found/);
+  assert.throws(()=>ledger.repayLoan(c,l,'21',payment),/exceeds/);
+  assert.equal(ledger.repayLoan(c,l,'10',payment).repaid,'1000000000');
+  assert.equal(ledger.repayLoan(c,l,'10',payment).repaid,'1000000000');
+  assert.throws(()=>ledger.repayLoan(c,l,'9',payment),/Conflicting/);
+  assert.equal(ledger.repayLoan(c,l,'10',randomUUID()).status,'repaid');
+  assert.equal(ledger.wallet(c).find(a=>a.bucket==='available').amount,'98');
+  assert.equal(ledger.wallet(c).find(a=>a.bucket==='held').amount,'0');
+  const rejected=randomUUID();ledger.requestLoan(c,asset,'10','20',rejected);
+  ledger.reviewLoan(finance1,rejected,'reject');
+  assert.equal(ledger.wallet(c).find(a=>a.bucket==='available').amount,'98');
+  delete process.env.WHITMORE_SANDBOX;
 });

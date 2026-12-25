@@ -5,6 +5,7 @@ import { seal, unseal } from './security.js';
 import { SETTINGS, PLANS, FIXED, LOANS, BLOCKS, TEMPLATES } from './defaults.js';
 import { loadArticles } from './articles.js';
 import { platformSchema } from './platform-schema.js';
+import { productSchema } from './sandbox-product-schema.js';
 
 export const db = new DatabaseSync(process.env.DB_FILE || path.join(DATA_DIR, 'whitmore.db'));
 db.exec(`
@@ -153,6 +154,7 @@ CREATE TRIGGER IF NOT EXISTS ticket_gone AFTER DELETE ON tickets BEGIN UPDATE go
   // 25 December 2026: which lane an email uses. 'note' (notifications and marketing) goes by SMTP; 'reply' (conversations) goes by the Microsoft mailbox. Older rows are notifications.
   () => { const add = (t, c, type) => all(`PRAGMA table_info(${t})`).some((x) => x.name === c) || db.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${type}`); add('outbox', 'kind', "TEXT NOT NULL DEFAULT 'note'"); },
   () => platformSchema(db),
+  () => productSchema(db),
 ];
 db.exec('BEGIN IMMEDIATE');
 try {
