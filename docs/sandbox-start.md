@@ -1,6 +1,6 @@
 # Run the Whitmore sandbox
 
-Use the review branch in a separate worktree with Node 22.13+ or Node 24 and the locked dependencies. Run as a normal user on Linux. Leave the production deployment and its environment unchanged.
+Use the review branch in a separate worktree with Node 22.13+ or Node 24 and the locked dependencies. Run as a normal user on Linux. The launcher accepts a shell with NODE_ENV=production. It starts a separate development process on loopback with its own database and keys. The website process keeps its production settings. Do not point either process at the other database.
 
     node scripts/start-sandbox.js YOUR_ADMIN_EMAIL
 
