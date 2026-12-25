@@ -4,7 +4,7 @@ import { h, raw, md, when, date } from './html.js';
 import { asset, field, area, select, note } from './views.js';
 import { all, one, run, now, setting, setSetting, blockRaw, plans, audit, db } from './db.js';
 import { hashPassword, checkPassword, newTotpSecret, checkTotp, seal, unseal } from './security.js';
-import { startSession, endSession, setCookie, readCookie, clearCookie, endAll, needAdmin, need, makeToken, peekToken, useToken, limit } from './auth.js';
+import { startSession, endSession, setCookie, readCookie, clearCookie, endAll, needAdmin, need, makeToken, peekToken, completeSetup, setAdminDisabled, limit } from './auth.js';
 import { aiReady } from './chat.js';
 import { PERMS, PROVIDERS, JOBS, MODES, BLOCKS, REGIONS, countryName, SETTINGS } from './defaults.js';
 import { checkClaims } from './claims.js';
@@ -89,10 +89,11 @@ admin.get('/setup', (req, res) => (peekToken('invite', req.query.t) ? res.send(b
 admin.post('/setup', limit('asetup', 10, 60), async (req, res) => {
   const err = badPw(req.body.password);
   if (err) return res.status(400).send(bare(req, 'Welcome to the team', setup, note('bad', err)));
-  const t = useToken('invite', req.query.t);
+  if (!peekToken('invite', req.query.t)) return res.redirect('/admin/login');
+  const t = completeSetup(req.query.t, await hashPassword(req.body.password));
   if (!t) return res.redirect('/admin/login');
-  run('UPDATE admins SET password=?,totp=NULL WHERE id=?', await hashPassword(req.body.password), t.user_id);
-  endAll('admin', t.user_id); startSession(res, 'admin', t.user_id, 'enrol');
+  // The setup link was checked again after hashing.
+  startSession(res, 'admin', t.user_id, 'enrol');
   res.send(await enrol(req, one('SELECT * FROM admins WHERE id=?', t.user_id)));
 });
 // The chat app opens at its own address, so a login there leads back to it.
@@ -506,7 +507,8 @@ admin.post('/team', need('super'), (req, res) => {
   const a = one('SELECT * FROM admins WHERE id=?', Number(b.id) || 0);
   if (!a || a.id === req.admin.id) return res.redirect('/admin/team');
   if (b.do === 'save') { run('UPDATE admins SET role=?,perms=? WHERE id=?', role, perms, a.id); audit(req.admin, 'Changed admin access', `${a.email}: ${role} ${perms}`); }
-  if (b.do === 'disable' || b.do === 'enable') { run('UPDATE admins SET disabled=? WHERE id=?', b.do === 'disable' ? 1 : 0, a.id); endAll('admin', a.id); audit(req.admin, b.do === 'disable' ? 'Blocked admin' : 'Unblocked admin', a.email); }
+  if (b.do === 'disable' || b.do === 'enable') { setAdminDisabled(a.id, b.do === 'disable'); audit(req.admin, b.do === 'disable' ? 'Blocked admin' : 'Unblocked admin', a.email); }
+  if (b.do === 'invite' && a.disabled) return res.status(409).send('Enable this administrator before sending a setup link.');
   if (b.do === 'invite') { const url = invite(a.id); audit(req.admin, 'Sent new admin link', a.email); return res.send(teamPage(req, h`<div class="note good"><p>New link, works for 48 hours. It resets this person's password and two-step login:</p><p><code>${url}</code></p></div>`)); }
   res.redirect('/admin/team?ok=1');
 });

@@ -3,7 +3,8 @@ import QRCode from 'qrcode';
 import { h } from './html.js';
 import { card } from './panel.js';
 import { note, asset } from './views.js';
-import { audit, setting } from './db.js';
+import { audit, setting, one } from './db.js';
+import { releaseReview } from './release-review.js';
 import { SITE_URL } from './env.js';
 import { limit, need } from './auth.js';
 import { sandboxEnabled } from './platform-ledger.js';
@@ -85,6 +86,8 @@ export function platformAdmin(admin,show) {
       ['Outreach rehearsal','/admin/sandbox/crm']
     ];
     res.send(show(req,'Platform availability',h`
+      ${card('Administrator access',h`<p>Enabled administrators without two-step enrolment: ${one("SELECT count(*) n FROM admins WHERE disabled=0 AND (totp IS NULL OR totp='')").n}</p><p>Unexpired administrator setup links: ${one("SELECT count(*) n FROM tokens WHERE purpose='invite' AND expires>?",Date.now()).n}</p><p>Issuing a replacement link invalidates the previous link for that account.</p>`)}
+      ${card('Release checklist',h`<p>These items require production review. This list does not measure live service health.</p><ol>${releaseReview.map(([title,detail])=>h`<li><strong>${title}</strong><p>${detail}</p></li>`)}</ol>`)}
       ${card('Payment gateway',h`<p>Official NOWPayments test API: ${testEnvironment()?h`<a href="/admin/sandbox/nowpayments">Configure or run provider tests</a>`:'Unavailable on this instance'}. Live payment collection is disabled.</p>`)}
       ${card('Identity verification',h`<p>${v.verificationEnabled()?h`Fictional evidence only. <a href="/admin/verification">Designated legal reviewers</a>.`:'Not open. Real identity evidence must not be uploaded.'}</p>`)}
       ${card('Development modules',h`<ul class="list">${modules.map(([name,url])=>h`<li><strong>${name}</strong><p>${sandbox?h`<a href="${url}">Open internal rehearsal</a> (fictional records only)`:'Not open on this site. Internal development workflow only.'}</p></li>`)}</ul>`)}
