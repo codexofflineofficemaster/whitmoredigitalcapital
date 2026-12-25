@@ -10,6 +10,7 @@ import { need, limit } from './auth.js';
 import * as v from './verification.js';
 import * as s from './platform-ledger.js';
 import { customerProducts, adminProducts } from './sandbox-products-web.js';
+import { customerDocuments, adminDocuments } from './sandbox-documents-web.js';
 
 const error = (res,e) => {
   if(e.status>=400 && e.status<500 || e.status===503) return res.status(e.status).json({error:e.message});
@@ -31,6 +32,7 @@ const catchPage = (res, render, fn) => {
 
 export function platformCustomer(account,tabs) {
   customerProducts(account,tabs);
+  customerDocuments(account,tabs);
   const url='/account/verification';
   const render=async(req,msg='')=>{
     if(!v.verificationEnabled()) return tabs(req,'Identity verification',card('Not open yet',h`<p>Do not send identity documents through email or chat. This secure workflow will open after the legal team's setup and privacy checks.</p>`),msg);
@@ -60,7 +62,7 @@ export function platformCustomer(account,tabs) {
   const sandbox='/account/sandbox';
   const guard=(_req,res,next)=>s.sandboxEnabled()?next():res.sendStatus(404);
   const screen=(req,msg='')=>tabs(req,'Sandbox wallet',h`
-    ${card('Simulation only',h`<p>No real money, blockchain address, payment or transfer is involved. All balances below are fictional test credits. This page cannot run in production.</p><p><a href="/account/sandbox/products">Rehearse investments and loans</a></p>`)}
+    ${card('Simulation only',h`<p>No real money, blockchain address, payment or transfer is involved. All balances below are fictional test credits. This page cannot run in production.</p><p><a href="/account/sandbox/products">Rehearse investments and loans</a> · <a href="/account/sandbox/documents">Test documents</a></p>`)}
     ${card('Test balances',h`<ul class="list">${s.wallet(req.customer.id).map(a=>h`<li>${a.asset} — ${a.bucket}: ${a.amount}</li>`)}</ul>`)}
     ${card('Create a simulated request',h`<form method="post" class="form"><input type="hidden" name="id" value="${randomUUID()}"><label>Action<select name="kind"><option value="deposit">Test deposit</option><option value="withdrawal">Test withdrawal</option></select></label><label>Asset and network<select name="asset">${Object.keys(s.ASSETS).map(a=>h`<option>${a}</option>`)}</select></label><label>Amount<input name="amount" required inputmode="decimal"></label><button class="btn">Create test request</button></form>`)}
     ${card('Test requests',h`<ul class="list">${s.customerRequests(req.customer.id).map(r=>h`<li>${r.kind} · ${s.fromAtomic(r.asset,r.atomic_amount)} ${r.asset} · ${r.status}</li>`)}</ul>`)}`,msg);
@@ -71,6 +73,7 @@ export function platformCustomer(account,tabs) {
 }
 export function platformAdmin(admin,show) {
   adminProducts(admin,show);
+  adminDocuments(admin,show);
   const url='/verification';
   const screen=(req,msg='')=>show(req,'Legal identity review',card('Cases',v.verificationEnabled()?h`<ul class="list">${v.queue(req.admin.id).map(c=>h`<li><a href="/admin/verification/${c.id}">${c.name} — ${c.status}</a><span>${c.updated}</span></li>`)}</ul>`:h`<p>Verification is disabled. Configure the dedicated encryption key and approved privacy and retention process before enabling.</p>`),msg);
   admin.get(url,legal,(req,res)=>res.send(screen(req)));
@@ -92,7 +95,7 @@ export function platformAdmin(admin,show) {
   });
   const guard=(_req,res,next)=>s.sandboxEnabled()?next():res.sendStatus(404);
   const sandbox='/sandbox';
-  const moneyScreen=(req,msg='')=>show(req,'Sandbox finance',h`${card('Simulations only',h`<p>Two distinct reviewers are required to settle a test request. Settlement does not send funds.</p><p><a href="/admin/sandbox/products">Review simulated investments and loans</a></p>`)}
+  const moneyScreen=(req,msg='')=>show(req,'Sandbox finance',h`${card('Simulations only',h`<p>Two distinct reviewers are required to settle a test request. Settlement does not send funds.</p><p><a href="/admin/sandbox/products">Review simulated investments and loans</a> · <a href="/admin/sandbox/documents">Test documents</a></p>`)}
   ${card('Requests',h`<ul class="list">${s.staffRequests().map(r=>h`<li><div><strong>${r.kind} · ${s.fromAtomic(r.asset,r.atomic_amount)} ${r.asset}</strong><p>Customer ${r.customer_id} · ${r.status}</p>${['requested','held','approved'].includes(r.status)&&h`<form class="form" method="post" action="/admin/sandbox/${r.id}"><label>Action<select name="action">${r.status==='approved'?h`<option value="settle">Simulate settlement</option>`:h`<option value="approve">Approve</option>`}<option value="reject">Reject</option></select></label><button class="btn">Apply</button></form>`}</div></li>`)}</ul>`)}`,msg);
   admin.get(sandbox,guard,need('sandbox_money'),(req,res)=>res.send(moneyScreen(req)));
   admin.post(sandbox+'/:id',guard,need('sandbox_money'),limit('sandbox-review',50,60,r=>r.admin.id),(req,res)=>catchPage(res,m=>moneyScreen(req,m),()=>{

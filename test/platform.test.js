@@ -28,9 +28,9 @@ const finance1=admin('finance1',['sandbox_money']),finance2=admin('finance2',['s
 const picture=Buffer.concat([Buffer.from([255,216,255,224]),Buffer.from('synthetic test evidence only'),Buffer.from([255,217])]);
 
 test('append-only schema migration preserves all eleven historic steps',()=>{
-  assert.equal(STEPS.length,13);
+  assert.equal(STEPS.length,14);
   assert.equal(sha(STEPS.slice(0,11).map(String).join()).slice(0,16),'64aee830de57773b');
-  assert.equal(one('PRAGMA user_version').user_version,13);
+  assert.equal(one('PRAGMA user_version').user_version,14);
   assert.equal(one('PRAGMA foreign_keys').foreign_keys,1);
 });
 
@@ -200,4 +200,24 @@ test('sandbox investment maturity, explicit simulated loss and collateralized lo
   ledger.reviewLoan(finance1,rejected,'reject');
   assert.equal(ledger.wallet(c).find(a=>a.bucket==='available').amount,'98');
   delete process.env.WHITMORE_SANDBOX;
+});
+test('sandbox document versioning and signatures are immutable, explicit and customer-bound',async()=>{
+ process.env.WHITMORE_SANDBOX='1';
+ const d=await import('../src/sandbox-documents.js');
+ assert.throws(()=>d.publish(support,'test-terms','Test terms','Fictional test contract'),/permission/);
+ const v1=d.publish(finance1,'test-terms','Test terms','Fictional test document');
+ assert.match(v1.body,/NOT A CONTRACT/);
+ assert.throws(()=>d.signDocument(alice,v1.id,v1.digest,'bob','test-only'),/account name/);
+ assert.throws(()=>d.signDocument(alice,v1.id,'bad-hash','alice','test-only'),/digest/);
+ const signed=d.signDocument(alice,v1.id,v1.digest,'alice','test-only');
+ assert.equal(d.signDocument(alice,v1.id,v1.digest,'alice','test-only').id,signed.id);
+ const v2=d.publish(finance2,'test-terms','Test terms','Second test version');
+ assert.equal(v2.version,2);assert.notEqual(v1.digest,v2.digest);
+ assert.throws(()=>d.signDocument(bob,v1.id,v1.digest,'bob','test-only'),/newer/);
+ assert.equal(d.documentsFor(alice)[0].signed,false);
+ assert.equal(d.signedFor(alice)[0].version,1);
+ assert.deepEqual(d.signedFor(bob),[]);
+ assert.throws(()=>run('UPDATE sandbox_documents SET title=? WHERE id=?','modified',v1.id),/immutable/);
+ assert.throws(()=>run('DELETE FROM sandbox_signatures WHERE id=?',signed.id),/immutable/);
+ delete process.env.WHITMORE_SANDBOX;
 });

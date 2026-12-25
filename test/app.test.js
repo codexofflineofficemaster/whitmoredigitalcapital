@@ -633,7 +633,7 @@ test('Microsoft mailbox: only a super admin connects it, mail becomes tickets on
 test('database steps that servers already ran are never edited', async () => {
   // A running server does each step once, so a change to an old one never reaches it. Add a new step instead, then update both values.
   const { STEPS } = await import('../src/db.js'), n = 11;
-  assert.equal(STEPS.length, n + 2); assert.equal(sec.sha(STEPS.slice(0, n).map(String).join()).slice(0, 16), '64aee830de57773b');
+  assert.equal(STEPS.length, n + 3); assert.equal(sec.sha(STEPS.slice(0, n).map(String).join()).slice(0, 16), '64aee830de57773b');
 });
 test('admin two-step can be switched off and on from the server', async () => {
   app.set('trust proxy', 1); // Own addresses, so the sign-in limits do not clash with other tests.
