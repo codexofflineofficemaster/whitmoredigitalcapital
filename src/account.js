@@ -14,7 +14,9 @@ import { openTicket, addMessage, answer, history, ref } from './tickets.js';
 import { isEmail } from './public.js';
 import { humanBox, isHuman, NOT_HUMAN } from './human.js';
 import { openCountries } from './pages.js';
-import { personalData, closeAccount } from './privacy.js';
+import { personalData, closeAccount, hasRetainedRecords } from './privacy.js';
+import { platformCustomer } from './platform-web.js';
+import { sandboxEnabled } from './platform-ledger.js';
 
 export const account = Router();
 export { openCountries };
@@ -99,11 +101,12 @@ account.post('/reset', limit('reset', 10, 60), async (req, res) => {
 const tabs = (req, title, body, msg, actions = '') => {
   const c = req.customer, m = ['/account/messages', 'Messages', 'chat'];
   return panel(req, { title, body, msg, actions, kind: 'client', logout: '/logout', exact: ['/account'], user: { name: c.company || c.name, note: c.email },
-    groups: [['', [['/account', 'Overview', 'home']]], ['Money', [['/account/invest', 'Investments', 'plans'], ['/account/loans', 'Loans', 'loan'], ['/account/wallet', 'Wallet', 'wallet']]], ['Research', [['/account/markets', 'Markets', 'chart'], ['/learn', 'Guides', 'book']]], ['Account', [m, ['/account/settings', 'Settings', 'gear'], ['/', 'Back to the website', 'page']]]],
+    groups: [['', [['/account', 'Overview', 'home']]], ['Money', [['/account/invest', 'Investments', 'plans'], ['/account/loans', 'Loans', 'loan'], ['/account/wallet', 'Wallet', 'wallet']]], ['Research', [['/account/markets', 'Markets', 'chart'], ['/learn', 'Guides', 'book']]], ['Account', [m, ['/account/verification', 'Identity verification', 'shield'], ...(sandboxEnabled() ? [['/account/sandbox', 'Sandbox wallet', 'wallet']] : []), ['/account/settings', 'Settings', 'gear'], ['/', 'Back to the website', 'page']]]],
     tabs: [['/account', 'Home', 'home'], ['/account/invest', 'Invest', 'plans'], ['/account/loans', 'Loans', 'loan'], ['/account/wallet', 'Wallet', 'wallet'], ['/account/markets', 'Markets', 'chart']] });
 };
 account.use('/account', needCustomer);
 dashboard(account, tabs);
+platformCustomer(account, tabs);
 account.post('/account/verify', limit('verify', 4, 60), (req, res) => { if (!req.customer.verified) sendTemplate('verify', req.customer.email, { name: req.customer.name, link: link(`/verify?t=${makeToken('verify', req.customer.id, 864e5)}`) }); res.redirect('/account'); });
 
 export const thread = (list) => h`<div class="thread">${list.map((m) => h`<article class="${m.author}"><header>${{ customer: 'Customer', agent: 'Whitmore team', ai: 'Whitmore AI assistant', bot: 'Whitmore assistant', event: 'Update', note: 'Internal note', draft: 'AI draft' }[m.author]}<time>${when(m.created)}</time></header>${md(m.body)}</article>`)}</div>`;
@@ -131,7 +134,7 @@ const settings = async (req, res, msg) => {
 <section><h2>Two-step login</h2>${enrol || h`<p>On.</p><form method="post" action="/account/2fa/off" class="form">${field('Password', 'password', { type: 'password', attrs: 'autocomplete="current-password"' })}<button class="btn">Turn off</button></form>`}</section>
 <section><h2>Password</h2><form method="post" action="/account/password" class="form">${field('Current password', 'old', { type: 'password', attrs: 'autocomplete="current-password"' })}${field('New password', 'password', { type: 'password', attrs: PW })}<button class="btn">Change password</button></form></section>
 <section><h2>Your information</h2><p>Download everything we hold about your account, including your messages.</p><p><a class="btn plain" href="/account/data">Download my information</a></p></section>
-<section><h2>Close my account</h2><p>Your account and messages are deleted straight away. This cannot be undone. We keep complaints, and stop any newsletter.</p><form method="post" action="/account/close" class="form">${field('Password', 'password', { type: 'password', attrs: 'autocomplete="current-password"' })}<label class="check"><input type="checkbox" name="sure" required> <span>I understand that this cannot be undone.</span></label><button class="btn danger">Close my account</button></form></section></div>`, msg));
+<section><h2>Close my account</h2><p>If there are no verification or financial records, your account and messages are deleted straight away. This cannot be undone. We keep complaints, and stop any newsletter. Accounts with retained records need a closure review.</p><form method="post" action="/account/close" class="form">${field('Password', 'password', { type: 'password', attrs: 'autocomplete="current-password"' })}<label class="check"><input type="checkbox" name="sure" required> <span>I understand that this cannot be undone.</span></label><button class="btn danger">Close my account</button></form></section></div>`, msg));
 };
 account.get('/account/settings', (req, res) => settings(req, res));
 account.post('/account/settings', (req, res) => { if (req.body.name?.trim() && CURRENCIES.includes(req.body.currency)) run('UPDATE customers SET name=?,currency=? WHERE id=?', req.body.name.trim().slice(0, 80), req.body.currency, req.customer.id); return settings(req, res, note('good', 'Saved.')); });
@@ -150,9 +153,10 @@ account.post('/account/password', limit('pw', 8, 15), async (req, res) => {
   endAll('customer', req.customer.id); startSession(res, 'customer', req.customer.id, 'full');
   return settings(req, res, note('good', 'Password changed. Other devices are logged out.'));
 });
-account.get('/account/data', limit('data', 10, 60), (req, res) => res.set({ 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': 'attachment; filename="whitmore-my-information.json"' }).send(JSON.stringify(personalData(req.customer.id), null, 2)));
+account.get('/account/data', limit('data', 10, 60), (req, res) => res.set({ 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': 'attachment; filename="whitmore-my-information.json"' }).send(JSON.stringify(personalData(req.customer.id, { includeVerification: true }), null, 2)));
 account.post('/account/close', limit('pw', 8, 15), async (req, res) => {
   if (!req.body.sure || !(await checkPassword(req.body.password || '', req.customer.password))) return settings(req, res, note('bad', 'Not closed. Tick the box and enter your current password.'));
+  if (hasRetainedRecords(req.customer.id)) return res.status(409).send(tabs(req, 'Account closure', card('Contact support', h`<p>Your account has verification or test-finance records. Contact support for an account closure and retention review. No records have been deleted.</p>`)));
   closeAccount(req.customer.id); audit(null, 'Customer closed their account', `Customer ${req.customer.id}`); endSession(req, res, 'customer');
   req.customer = null;
   return res.send(box(req, 'Your account is closed', h`<p>Your account and messages have been deleted.</p><p><a href="/">Go to the home page</a></p>`));

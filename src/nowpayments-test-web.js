@@ -1,0 +1,40 @@
+import { randomUUID } from 'node:crypto';
+import { h } from './html.js';
+import { card } from './panel.js';
+import { note } from './views.js';
+import { need, limit } from './auth.js';
+import { setting } from './db.js';
+import { PROD } from './env.js';
+import * as provider from './nowpayments-test.js';
+
+export function adminProviderTest(admin,show) {
+  const url='/sandbox/nowpayments', target='/admin'+url;
+  const guard=(req,res,next)=>{
+    if (!provider.testEnvironment()) return res.sendStatus(404);
+    if (PROD && req.admin?.role!=='super') return res.status(403).send('Only super administrators can run provider tests on this site.');
+    if (!req.admin?.totp || setting('admin_2fa')==='0') return res.status(403).send('Two-step login required.');
+    res.set('Cache-Control','no-store');
+    next();
+  };
+  const permitted=need('sandbox_money');
+  const screen=(req,msg='')=>{
+    const config=provider.configuration(req.admin.id);
+    const manager=req.admin.role==='super';
+    return show(req,'NOWPayments payment gateway',h`
+    ${card('Payment gateway configuration',h`<p><strong>NOWPayments</strong> · Official provider sandbox</p><p>Mode: <strong>${config.mode==='test'?'Test enabled':'Disabled'}</strong> · Live payments unavailable</p>
+      ${manager?h`<form class="form" method="post" action="${target}/settings"><label>Payment mode <select name="mode"><option value="off" ${config.mode==='off'?h`selected`:''}>Disabled</option><option value="test" ${config.mode==='test'?h`selected`:''}>Official test mode</option><option disabled>Live mode — unavailable</option></select></label><label>Sandbox API key <input name="sandbox_key" type="password" maxlength="512" autocomplete="new-password" spellcheck="false" placeholder="${config.stored?'Saved — leave blank to keep':'Enter sandbox key'}"></label><p>${config.stored?'Encrypted credential saved in the test database.':config.environmentKey?'A test-server environment credential is available.':'No sandbox credential configured.'} Never enter a live key or wallet secret.</p>${config.stored&&h`<label class="check"><input type="checkbox" name="clear" value="1"> Remove saved credential (select Disabled)</label>`}<button class="btn">Save payment gateway settings</button></form>`:h`<p>Only a super administrator can change credentials and mode.</p>`}`)}
+
+    ${card('Official provider sandbox',h`<p>These tests contact only the official NOWPayments sandbox, including when this admin page is opened on the regular website. They involve no real crypto, no connected wallets, no customer data, and no customer balances. Do not send payments to any sandbox address.</p>
+      <p>API credential: <strong>${provider.testConfigured()?'Configured for testing':'Not configured'}</strong></p>
+      ${provider.testConfigured()?h`<form class="form" method="post" action="${target}"><input type="hidden" name="id" value="${randomUUID()}"><label>Test asset <select name="currency">${provider.TEST_CURRENCIES.map(c=>h`<option value="${c}">${c.toUpperCase()}</option>`)}</select></label><label>Provider test case<select name="scenario"><option value="success">Successful payment</option><option value="failed">Failed payment</option><option value="partially_paid">Partial payment</option></select></label><p>Fixed nominal test order: USD 100. No real money required.</p><button class="btn">Start provider test</button></form>`:h`<p>A super administrator must configure and enable the test gateway above.</p>`}`)}
+    ${card('Provider test results',h`<ul class="list">${provider.listTests(req.admin.id).map(r=>h`<li><div><strong>${r.currency.toUpperCase()} · ${r.scenario} · ${r.status}</strong><p>Test reference: ${r.id}</p><p>Provider reference: ${r.provider_id||'Unverified'} · ${provider.testResult(r)}</p>${r.provider_id&&provider.testConfigured()&&h`<form method="post" action="${target}/${r.id}/refresh"><button class="btn small">Refresh provider status</button></form>`}<details><summary>Observed status history</summary><ul>${r.events.map(e=>h`<li>${e.created} · ${e.status}</li>`)}</ul></details></div></li>`)}</ul>`)}`,msg);
+  };
+  const act=fn=>async(req,res)=>{
+    try { await fn(req); return res.redirect(303,target); }
+    catch(e) { if(!e.status) throw e; return res.status(e.status).send(screen(req,note('bad',e.message))); }
+  };
+  admin.get(url,guard,permitted,(req,res)=>res.send(screen(req)));
+  admin.post(url+'/settings',guard,need('super'),limit('provider-test-settings',10,60,r=>r.admin.id),act(r=>provider.configure(r.admin.id,r.body.mode,r.body.sandbox_key??'',r.body.clear==='1')));
+  admin.post(url,guard,permitted,limit('provider-test-start',8,60,r=>r.admin.id),act(r=>provider.createTest(r.admin.id,r.body.id,r.body.currency,r.body.scenario)));
+  admin.post(url+'/:id/refresh',guard,permitted,limit('provider-test-refresh',30,60,r=>r.admin.id),act(r=>provider.refreshTest(r.admin.id,r.params.id)));
+}

@@ -24,6 +24,7 @@ export const SETTINGS = {
   guide_weekly: '0', guide_topics: '', guide_next: '0', alert_email: '', push_public: '', push_private: '',
   job_chat_provider: 'anthropic', job_chat_mode: 'auto',
   admin_2fa: '1',
+  nowpayments_test_mode: 'off', nowpayments_sandbox_key: '',
   telegram_token: '', telegram_bot: '', telegram_offset: '', telegram_public: '1', telegram_ask: '1',
   whatsapp_phone: '', whatsapp_account: '', whatsapp_token: '', whatsapp_secret: '', whatsapp_verify: '', whatsapp_number: '', whatsapp_hook: '', whatsapp_public: '1', whatsapp_ask: '0',
 };
@@ -32,6 +33,7 @@ export const JOBS = { chat: 'Live chat, Telegram and WhatsApp', support: 'Email 
 export const MODES = { auto: 'Auto', semi: 'Semi-auto', manual: 'Manual' };
 export const PERMS = {
   tickets: 'Tickets and chat', remove: 'Delete tickets and chats', customers: 'Customers', plans: 'Plans and loans', content: 'Pages and articles', email: 'Email designs and outbox',
+  kyc_review: 'Designated legal identity reviewer (sensitive evidence)', sandbox_money: 'Simulated funds review',
   contacts: 'Newsletters and contacts', ai: 'AI settings', settings: 'Company, email server, messaging apps and countries', audit: 'Activity log',
 };
 
