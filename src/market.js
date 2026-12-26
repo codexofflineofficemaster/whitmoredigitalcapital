@@ -2,14 +2,14 @@
 import { one, run, now, setting } from './db.js';
 import { fetchPage } from './rates.js';
 
-export const COINS = { BTC: 'Bitcoin', ETH: 'Ether', SOL: 'Solana', XRP: 'XRP', ADA: 'Cardano', LINK: 'Chainlink', LTC: 'Litecoin', USDC: 'USD Coin', DOGE: 'Dogecoin', DOT: 'Polkadot', AVAX: 'Avalanche', BCH: 'Bitcoin Cash', XLM: 'Stellar', UNI: 'Uniswap', AAVE: 'Aave', USDT: 'Tether' };
+export const COINS = { BTC: 'Bitcoin', ETH: 'Ether', SOL: 'Solana', XRP: 'XRP', ADA: 'Cardano', LINK: 'Chainlink', LTC: 'Litecoin', USDC: 'USD Coin', DOGE: 'Dogecoin', DOT: 'Polkadot', AVAX: 'Avalanche', BCH: 'Bitcoin Cash', XLM: 'Stellar', UNI: 'Uniswap', AAVE: 'Aave', USDT: 'Tether', TRX: 'TRON', BNB: 'BNB' };
 const KRAKEN = { BTC: 'XBT', DOGE: 'XDG' };
 const pair = (c) => `${KRAKEN[c] || c}USD`;
 export const coins = () => [...new Set(setting('market_coins').toUpperCase().split(/[\s,]+/))].filter((c) => c in COINS).slice(0, 16);
 const pick = (result, c) => { const p = KRAKEN[c] || c; return result[`${p}USD`] || result[`X${p}ZUSD`] || result[`${c}/USD`]; };
 
 /** Coins customers can hold. Their prices are fetched even when they are not on the public list. */
-export const HELD = ['BTC', 'BCH', 'ETH', 'USDT', 'USDC', 'SOL', 'LTC', 'DOGE'];
+export const HELD = ['BTC', 'BCH', 'ETH', 'USDT', 'USDC', 'SOL', 'LTC', 'DOGE', 'TRX', 'BNB'];
 const priced = () => [...new Set([...coins(), ...HELD])];
 const load = (key) => { const r = one('SELECT * FROM feeds WHERE key=?', key); return r ? { ...r, data: r.data && JSON.parse(r.data) } : { data: null, fetched: null, error: null }; };
 export const status = (key) => { const { fetched, error } = load(key); return { fetched, error }; };

@@ -156,7 +156,7 @@ export function decimal(v) {
   if(scale<0||scale>60||m[1].length+frac.length+scale>100)return null;
   return BigInt(m[1]+frac)*10n**BigInt(scale);
 }
-function safeJson(raw) {
+export function safeJson(raw) {
   return JSON.parse(raw,(key,value,context)=>{
     if(typeof value!=='number')return value;
     // If the runtime cannot expose original numeric tokens, reject nonintegers
@@ -229,7 +229,7 @@ function idOf(v) {
   if ((typeof v !== 'string' && typeof v !== 'number') || !ID.test(String(v))) fail('Invalid provider response.', 502);
   return String(v);
 }
-export async function request(path, body) {
+async function request(path, body) {
   ensureConfigured();
   if (path !== '/payment' && !/^\/payment\/[1-9][0-9]{0,29}$/.test(path)) fail('Unsupported sandbox operation.');
   let response;
@@ -244,7 +244,7 @@ export async function request(path, body) {
     // Do not relay response bodies, credentials, addresses or external diagnostic payloads.
     fail(response.status === 401 || response.status === 403 ? 'Sandbox credentials rejected.' : 'Sandbox API rejected the request.', 502);
   }
-  try { return safeJson(await response.text()); } catch { fail('Sandbox API returned an invalid response.', 502); }
+  try { return await response.json(); } catch { fail('Sandbox API returned an invalid response.', 502); }
 }
 function validated(data, entry) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) fail('Invalid provider response.', 502);

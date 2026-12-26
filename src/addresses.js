@@ -38,6 +38,7 @@ const RULES = {
   dogecoin: (a) => base58check(a, [0x1e, 0x16]),
   tron: (a) => base58check(a, [0x41]),
   ethereum: evm,
+  bsc: evm,
   solana: (a) => /^.{32,44}$/.test(a) && base58(a)?.length === 32,
 };
 export const validAddress = (network, address) => typeof address === 'string' && address.length <= 100 && !!RULES[network]?.(address);

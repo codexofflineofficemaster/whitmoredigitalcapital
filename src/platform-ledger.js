@@ -105,8 +105,6 @@ function requestInside(customer,kind,asset,n,id) {
     event(id,'customer:'+customer,'created');
     return request(id);
 }
-/** For money.js, which posts provider deposits and manual payouts to this same ledger. */
-export const core = { atomic, postInside, account, balance, integer, request, requestInside, event, reviewer, activeCustomer };
 export function createRequest(customer, kind, asset, amount, id) {
   enabled(); activeCustomer(customer);
   if (!['deposit','withdrawal'].includes(kind) || !validId(id)) fail('Invalid request');

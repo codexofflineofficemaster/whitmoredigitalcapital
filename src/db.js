@@ -61,7 +61,7 @@ export const run = (sql, ...a) => prep(sql).run(...a);
 export const NEXT_TICKET = '(SELECT max((SELECT coalesce(max(id),0) FROM tickets),(SELECT ticket FROM gone))+1)';
 export const now = () => new Date().toISOString();
 
-const SECRET = new Set(['smtp_pass', 'imap_pass', 'push_private', 'anthropic_key', 'openai_key', 'deepseek_key', 'telegram_token', 'whatsapp_token', 'whatsapp_secret', 'turnstile_secret', 'ms_secret', 'ms_refresh', 'nowpayments_sandbox_key', 'nowpayments_sandbox_ipn']);
+const SECRET = new Set(['smtp_pass', 'imap_pass', 'push_private', 'anthropic_key', 'openai_key', 'deepseek_key', 'telegram_token', 'whatsapp_token', 'whatsapp_secret', 'turnstile_secret', 'ms_secret', 'ms_refresh', 'nowpayments_sandbox_key', 'nowpayments_key', 'nowpayments_ipn']);
 export function setting(key) {
   const row = one('SELECT value FROM settings WHERE key=?', key);
   if (!row) return SETTINGS[key] ?? '';
@@ -172,13 +172,14 @@ CREATE TRIGGER IF NOT EXISTS ticket_gone AFTER DELETE ON tickets BEGIN UPDATE go
   () => crmSchema(db),
   () => reversalSchema(db),
   () => nowpaymentsTestSchema(db),
-  // 26 December 2026: deposits through the payment provider and withdrawals paid by hand, with test money.
-  () => { moneySchema(db); run('INSERT OR IGNORE INTO templates VALUES(?,?,?)', 'money', TEMPLATES.money.subject, TEMPLATES.money.body); },
 ];
 db.exec('BEGIN IMMEDIATE');
 try {
   const done = one('PRAGMA user_version').user_version;
   STEPS.slice(done).forEach((step) => step());
   if (done < STEPS.length) db.exec(`PRAGMA user_version=${STEPS.length}`);
+  // Real deposits, withdrawals and their ledger. Safe to repeat, so it runs at every start and does not depend on the step count.
+  moneySchema(db);
+  run('INSERT OR IGNORE INTO templates VALUES(?,?,?)', 'money', TEMPLATES.money.subject, TEMPLATES.money.body);
   db.exec('COMMIT');
 } catch (e) { db.exec('ROLLBACK'); throw e; }
