@@ -42,11 +42,12 @@ test('only a super admin opens the website, and then no public page says that it
     const text = await get(u), bad = plain(text).match(CLOSED); assert.ok(!bad, `${u}: ${bad && plain(text).slice(Math.max(0, bad.index - 80), bad.index + 80)}`); assert.ok(!/\[\[|\]\]|\{\{status/.test(text), u);
   }
   for (const p of publicPages()) assert.ok(!/\[\[|\{\{/.test(p.title + p.desc + p.text), p.path);
-  await press(boss, '0'); assert.match(await get('/terms'), /The service is not open for money/);
+  assert.match(await get('/opening'), /<h2[^>]*>What you can use today<\/h2>/);
+  await press(boss, '0'); assert.match(await get('/opening'), /<td>Not started<\/td><\/tr><\/tbody>/); assert.match(await get('/terms'), /The service is not open for money/);
   for (const u of PAGES.keys()) assert.ok(!/\[\[|\]\]|\{\{status/.test(await get(u)), u);
 });
 test('every pair of words is complete', () => {
-  for (const k of Object.keys(BLOCKS)) for (const open of [true, false]) assert.ok(!/\[\[|\]\]|\|\|/.test(say(blockRaw(k), open)), k);
+  for (const k of Object.keys(BLOCKS)) for (const open of [true, false]) { const t = say(blockRaw(k), open); assert.ok(!/\[\[|\]\]|\|\||^\|\s*#/m.test(t), k); }
 });
 test('a running website gets the new words in its guides, and keeps the ones its team wrote', () => {
   const old = "[Whitmore's plans](/invest) are in this group, and are not open yet.";

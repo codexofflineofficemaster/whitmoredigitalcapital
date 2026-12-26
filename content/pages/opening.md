@@ -16,7 +16,8 @@ related: /transparency, /who-can-join, /custody, /register
 | 4. Customer checks | Identity and sanctions checks working | Not finished |
 | 5. Terms | Plan and loan terms reviewed by lawyers, country by country | Not finished |
 | 6. Limited opening | A small group, small limits, close watching | Not started |
-| 7. Full opening | Country by country | Not started |||## What you can use today
+| 7. Full opening | Country by country | Not started |
+||## What you can use today
 
 {{status}} The [status page](/status) shows each service and whether it is working.
 
