@@ -42,7 +42,7 @@ const papers = (c, id) => { for (const k of Object.keys(l.papersFor(c.id)).filte
 /** A running loan of $10,000 against 0.4 BTC, worth 200% at the start. */
 function running(c, more = {}, pledged = '0.4') {
   const id = randomUUID(); price(); fund(c, BTC, pledged); l.saveApplication(c.id, form(more), id); papers(c, id); l.submitApplication(c.id, id);
-  l.decide(ann, id, 'approve'); l.pledge(c.id, id, pledged, randomUUID()); 
+  l.decide(ann, id, 'approve'); l.pledge(c.id, id, pledged, randomUUID());
   // A loan this large waits for a compliance reviewer before the payout.
   if (!l.loanClear(l.loan(id))) { assert.throws(() => l.payOut(ben, id), /compliance reviewer/); cc.decideTransaction(legal, id, 'released', 'Income papers seen'); }
   l.payOut(ben, id); return id;
