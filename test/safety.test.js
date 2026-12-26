@@ -18,6 +18,7 @@ const fraud = await import('../src/fraud.js');
 const { move, atomic, toAtomic } = await import('../src/ledger.js');
 const money = await import('../src/money.js');
 const comp = await import('../src/complaints.js');
+const compliance = await import('../src/compliance.js');
 const hours = await import('../src/hours.js');
 const status = await import('../src/status.js');
 const off = await import('../src/offsite.js');
@@ -31,7 +32,7 @@ const admin = (name, perms, role = 'admin') => ({ id: Number(run('INSERT INTO ad
 const session = (kind, id) => { const t = randomUUID(); run('INSERT INTO sessions VALUES(?,?,?,?,?)', sha(t), kind, id, 'full', Date.now() + 6e5); return `wdc_${kind}=${t}`; };
 const ago = (h) => new Date(Date.now() - h * 36e5).toISOString();
 const customer = (name, days = 100) => Number(run('INSERT INTO customers(email,password,kind,name,country,currency,verified,created) VALUES(?,?,?,?,?,?,1,?)', `${name}@example.test`, HASH, 'person', name, 'US', 'USD', ago(days * 24)).lastInsertRowid);
-const boss = admin('boss', [], 'super'), ann = admin('ann', ['money', 'fraud', 'tickets']), ben = admin('ben', ['money']);
+const boss = admin('boss', [], 'super'), ann = admin('ann', ['money', 'fraud', 'tickets']), ben = admin('ben', ['money']), legal = admin('legal', ['kyc_review']);
 const C = Object.fromEntries([boss, ann, ben].map((a) => [a.name, session('admin', a.id)]));
 let server, base, net = 0;
 const go = async (url, cookie = '', body) => { const r = await fetch(base + url, { method: body ? 'POST' : 'GET', redirect: 'manual', headers: { cookie, ...(body ? { origin: base } : {}) }, body: body && new URLSearchParams(body) }); return { status: r.status, to: r.headers.get('location'), text: await r.text() }; };
@@ -52,18 +53,20 @@ function ask(c, amount, address = `L${randomUUID()}`) {
   atomic(() => { run('INSERT INTO money_payouts(id,customer_id,asset,atomic_amount,address,created,updated) VALUES(?,?,?,?,?,?,?)', id, c, LTC, n, address, now(), now()); move('withdrawal-hold', id, `${id}:hold`, LTC, n, [c, 'available'], [c, 'held']); });
   return id;
 }
+/** The compliance checks have their own tests. Here a reviewer lets the payment through, so that only fraud monitoring can hold it. */
+const passed = (id) => { if (!money.payable(money.payout(id))) compliance.decideTransaction(legal.id, id, 'released', 'Looked at for a test'); return id; };
 const twoStep = (c) => { run("UPDATE customers SET totp='x' WHERE id=?", c); return c; };
 const rules = (id) => all('SELECT rule FROM fraud_alerts WHERE ref=? ORDER BY rule', id).map((x) => x.rule);
 
 test('an ordinary withdrawal raises nothing and is paid as usual', () => {
-  const c = customer('olive'); arrive(c, '10'); const id = ask(c, '2');
+  const c = customer('olive'); arrive(c, '10'); const id = passed(ask(c, '2'));
   assert.equal(fraud.withdrawalHold(id), ''); assert.deepEqual(rules(id), []);
   money.reviewWithdrawal(ann.id, id, 'approve'); money.reviewWithdrawal(ben.id, id, 'complete', 'a'.repeat(64));
   assert.equal(money.payout(id).status, 'sent');
 });
 test('a serious alert holds a withdrawal until a person clears it and says why', async () => {
   setSetting('alert_email', 'team@example.test');
-  const c = customer('large'); arrive(c, '500'); const id = ask(c, '150');
+  const c = customer('large'); arrive(c, '500'); const id = passed(ask(c, '150'));
   assert.throws(() => money.reviewWithdrawal(ann.id, id, 'approve'), /Fraud monitoring is holding/);
   assert.equal(money.payout(id).status, 'held'); assert.deepEqual(rules(id), ['large'], 'the alert stays although the approval was refused');
   const mail = one("SELECT * FROM outbox WHERE recipient='team@example.test' AND subject LIKE 'Fraud alert%'");

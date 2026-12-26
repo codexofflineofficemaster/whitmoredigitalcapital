@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { all, one, run, now, plans, setting, setSetting, audit } from './db.js';
 import { ASSETS, isCash, fail, atomic, move, balance, toAtomic, fromAtomic } from './ledger.js';
 import { ready, staff, superAdmin, log, tell, symbol, units, twoPerson, UUID } from './money.js';
+import { identified, cleared, checkTransaction, transactionClear } from './compliance.js';
 import { links } from './links.js';
 import { freshPrice } from './market.js';
 import { micro, once } from './invest.js';
@@ -99,6 +100,7 @@ export function submitApplication(customer, id) {
   if (!editable(l)) fail('This application has already been sent.', 409);
   if (!loansOpen()) fail('Loan applications are closed at the moment.', 503);
   links.cleared(customer);
+  identified(customer);
   if (gaps.length) fail(`Add these documents first: ${gaps.join('; ')}.`);
   atomic(() => {
     run("UPDATE money_loans SET status='submitted',ai=NULL,updated=? WHERE id=?", now(), id); log(id, `customer:${customer}`, 'sent the application');
@@ -181,6 +183,7 @@ export function decide(admin, id, action, { amount, message } = {}) {
       const sum = amount ? amountOf(amount, 'the amount') : BigInt(l.asked), p = plans('loan', true).find((x) => x.slug === l.plan_slug);
       if (sum > BigInt(l.asked) || (p && num(sum) < p.min)) fail(`Approve between $${(p?.min ?? 1).toLocaleString('en-US')} and the ${usd(l.asked)} that was asked for.`);
       run("UPDATE money_loans SET status='approved',amount=?,message=?,decided_by=?,decided=?,updated=? WHERE id=?", String(sum), said || null, admin, now(), now(), id);
+      loanCheck(loan(id));
       const x = loan(id), rows = plan(x, sum, today()), total = rows.reduce((a, r) => a + BigInt(r.principal) + BigInt(r.interest), 0n);
       const sign = links.paper('loan', l.customer_id, {
         loan: l.plan_name, amount: `${usd(sum)} in USDT`, collateral: `${symbol(l.pledge_asset)} worth at least ${l.security}% of the loan on the day it is pledged`, term: months(l.months), interest: `${l.rate}% a year, by the day, on what is still owed`,
@@ -207,6 +210,7 @@ export function pledge(customer, id, amount, key) {
     if (one('SELECT 1 FROM money_journal WHERE key=?', `${id}:pledge:${key}`)) return l;
     if (!['approved', 'pledged', 'active'].includes(l.status)) fail('This loan is not ready for a pledge.', 409);
     if (l.status === 'approved') {
+      identified(customer);
       if (!links.signed('loan', id)) fail('Sign the agreement first. Nothing is pledged before both sides have signed.');
       const least = pledgeNeeded(l);
       if (least === null) fail('There is no fresh price at the moment. Try again in a few minutes.', 503);
@@ -219,12 +223,16 @@ export function pledge(customer, id, amount, key) {
     return loan(id);
   });
 }
+/** The loan is looked at like any other large payment, once, when it is approved. */
+const loanCheck = (l) => checkTransaction({ customer: l.customer_id, kind: 'loan', ref: l.id, asset: l.asset, usd: num(l.amount) });
+export const loanClear = (l) => { loanCheck(l); return transactionClear(l.id) && cleared(l.customer_id); };
 export function payOut(admin, id) {
   const who = staff(admin, 'loans');
   return atomic(() => {
     const l = loan(id);
     if (l?.status !== 'pledged') fail('This loan is not ready to be paid out.', 409);
     if (twoPerson() && l.decided_by === admin) fail('You approved this loan, so another team member must pay it out.');
+    if (!loanClear(l)) fail('A compliance reviewer has to look at this loan first, or the identity check of the customer has run out.', 409);
     const sum = BigInt(l.amount), h = health({ ...l, principal: l.amount, interest: '0', accrued_to: today() });
     if (h.ratio === null) fail('There is no fresh price at the moment. Try again in a few minutes.', 503);
     if (h.ratio <= Number(setting('loan_warn'))) fail(`The security has fallen to ${h.ratio.toFixed(0)}%. The customer must pledge more before the payout.`);

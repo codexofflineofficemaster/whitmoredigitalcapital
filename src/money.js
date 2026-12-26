@@ -13,10 +13,11 @@ import { CODES, call, minimums } from './nowpayments.js';
 import { decimal } from './nowpayments-test.js';
 import { validAddress } from './addresses.js';
 import { usdPrice, fx } from './market.js';
-import { readBank, bankLabel, saveBank, hasReceipt, saveReceipt, receiptOf } from './bank.js';
+import { readBank, bankLabel, saveBank, bankOf, hasReceipt, saveReceipt, receiptOf } from './bank.js';
 import { sendTemplate, link } from './mail.js';
 import { withdrawalHold } from './fraud.js';
 import { report } from './health.js';
+import { identified, checkTransaction, transactionClear } from './compliance.js';
 import { checkTotp, unseal } from './security.js';
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -97,7 +98,7 @@ function read(d, data) {
   return { id, status: data.payment_status, paid: exact(d.asset, data.actually_paid ?? '0') };
 }
 export async function createDeposit(customer, asset, usd, id) {
-  ready(customer, true);
+  ready(customer, true); identified(customer);
   if (!depositsOpen()) fail('Deposits are not switched on yet.', 503);
   if (!UUID.test(String(id)) || !Object.hasOwn(CODES, asset)) fail('Choose a coin from the list.');
   if (typeof usd !== 'string' || !/^(0|[1-9]\d{0,6})(\.\d{1,2})?$/.test(usd) || !Number(usd)) fail('Enter an amount in US dollars, for example 25 or 1.50.');
@@ -128,10 +129,13 @@ export async function createDeposit(customer, asset, usd, id) {
   return deposit(id);
 }
 /** Credit what arrived, once. The ledger key is the provider's payment number, so a repeated report changes nothing. */
+/** What an amount is worth in US dollars now, or null when there is no price. */
 function credit(d, n, actor) {
   const journal = move('deposit', d.id, `nowpayments:${d.provider_id}:credit`, d.asset, n, [null, 'outside'], [d.customer_id, 'available']);
   run("UPDATE money_deposits SET credit='credited',credited_atomic=?,journal_id=?,reason=NULL,updated=? WHERE id=?", n, journal, now(), d.id);
   log(d.id, actor, `credited ${units(d.asset, n)}`);
+  // The crypto is already here, so a check can raise a flag for the team but never stops this entry.
+  try { checkTransaction({ customer: d.customer_id, kind: 'deposit', ref: d.id, asset: d.asset, usd: dollars(d.asset, n) ?? Number(d.price_usd) }); } catch (e) { report('sanctions', e); }
   tell(d.customer_id, 'Your deposit has arrived', `We added **${units(d.asset, n)}** to your account.`);
 }
 /** Takes in one checked answer from the provider. Runs inside a transaction. */
@@ -271,6 +275,7 @@ export function requestWithdrawal(customer, asset, amount, address, id, { bank, 
     run('INSERT INTO money_payouts(id,customer_id,asset,atomic_amount,fee,address,created,updated) VALUES(?,?,?,?,?,?,?,?)', id, customer, asset, String(n), String(fee), to, now(), now());
     if (details) saveBank(id, details);
     log(id, `customer:${customer}`, 'requested');
+    checkPayout(payout(id));
     tell(customer, 'We have your withdrawal request', `You asked us to send **${units(asset, n - fee)}** to ${target(payout(id))}${cashOut ? '. ' : ''}${fee > 0n ? `The fee is ${units(asset, fee)}. ` : ''}The amount is on hold while our team checks the request. If this was not you, cancel it in your wallet and change your password.`);
     return payout(id);
   });
@@ -285,6 +290,10 @@ export function cancelWithdrawal(customer, id) {
     return payout(id);
   });
 }
+/** A bank account is compared by the name of its holder and its bank. The number is kept only as a fingerprint, to notice when two customers use it. */
+const checkPayout = (p) => checkTransaction({ customer: p.customer_id, kind: 'withdrawal', ref: p.id, asset: p.asset, usd: dollars(p.asset, p.atomic_amount), ...(isBank(p) ? { payee: bankOf(p.id) } : { address: p.address }) });
+/** Whether the team may pay this withdrawal: it passed the checks, or a compliance reviewer let it go ahead. */
+export const payable = (p) => { checkPayout(p); return transactionClear(p.id); };
 export const twoPerson = () => setting('money_two_person') !== '0';
 export function reviewWithdrawal(admin, id, action, detail = '') {
   const who = staff(admin), text = String(detail || '').trim().slice(0, 300);
@@ -294,6 +303,7 @@ export function reviewWithdrawal(admin, id, action, detail = '') {
     const p = payout(id);
     if (!p) fail('Withdrawal not found.', 404);
     const amount = units(p.asset, p.atomic_amount);
+    if (['approve', 'complete'].includes(action) && ['held', 'approved'].includes(p.status) && !payable(p)) fail('A compliance reviewer has to look at this withdrawal first. Do not send it yet.', 409);
     if (action === 'approve') {
       if (p.status !== 'held') fail('This withdrawal is not waiting for approval.', 409);
       if (one('SELECT disabled FROM customers WHERE id=?', p.customer_id).disabled) fail('This customer account is blocked.');

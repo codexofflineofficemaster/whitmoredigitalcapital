@@ -181,12 +181,14 @@ test('the information download has the documents, and closing keeps only signed 
 });
 
 test('investments and loans: sign-up documents first, then the agreement, and the money starts on signature', async () => {
+  const helper = await (await import('./identity-helper.js')).identity(); helper.loadLists();
   const { connectPapers } = await import('../src/papers.js'), { links } = await import('../src/links.js'), v = await import('../src/invest.js'), { atomic, move, balance } = await import('../src/ledger.js');
   connectPapers(); for (const [k, x] of [['nowpayments_key', 'k'], ['money_on', '1'], ['invest_on', '1']]) setSetting(k, x);
   run("UPDATE plans SET data=json_set(data,'$.rate','5') WHERE slug='fixed-6'"); run('INSERT OR REPLACE INTO feeds(key,data,fetched) VALUES(?,?,?)', 'prices', JSON.stringify({ USDT: 1, BTC: 50000 }), now());
   const A = 'USDT:tron', id = customer('Nia Real', { totp: sec.newTotpSecret() }); atomic(() => move('deposit', 'test', randomUUID(), A, 2000000000n, [null, 'outside'], [id, 'available']));
   const join = () => v.join(id, { kind: 'fixed', slug: 'fixed-6', asset: A, amount: '600', id: randomUUID() });
   assert.throws(join, /Account agreement, Risk disclosure/); for (const d of D.waitingFor(id)) signNow(id, d);
+  assert.throws(join, /identity check/); helper.approve(staff('admin', ['kyc_review']).id, id);
   const before = mails(id).length, x = join(); assert.equal(x.status, 'signing'); assert.equal(mails(id).length, before + 1, 'one email, not two');
   const [d] = D.waitingFor(id); assert.match(d.body, /600 USDT/); assert.match(d.body, /5% a year/);
   signNow(id, d); assert.equal(v.investment(x.id).status, 'active', 'it starts at once');

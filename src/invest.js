@@ -7,6 +7,7 @@
 import { all, one, run, now, plans, setting, setSetting, audit } from './db.js';
 import { isCash, fail, atomic, move, balance, toAtomic } from './ledger.js';
 import { ready, superAdmin, log, tell, symbol, units, network, UUID, dollars } from './money.js';
+import { identified } from './compliance.js';
 import { links } from './links.js';
 import { today, addDays, addMonths, nextMonth, daysBetween, months } from './dates.js';
 import { date } from './html.js';
@@ -50,6 +51,7 @@ export function join(customer, { kind, slug, asset, amount, id }) {
   ready(customer);
   if (!investOpen()) fail('Investing is not switched on yet.', 503);
   links.cleared(customer);
+  identified(customer);
   if (!UUID.test(String(id))) fail('Please start again.');
   const p = ['invest', 'fixed'].includes(kind) && offers(kind).find((x) => x.slug === slug);
   if (!p) fail('That plan is not open. Choose another one.');

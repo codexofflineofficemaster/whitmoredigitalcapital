@@ -47,7 +47,7 @@ export function closeAccount(id) {
     run('DELETE FROM account_events WHERE customer_id=?', id); run("DELETE FROM fraud_alerts WHERE customer_id=? AND status<>'confirmed'", id);
     // An address that was never confirmed may belong to somebody else, whose enquiry stays.
     forgetSales({ email: c.verified ? c.email : '', customerId: id });
-    forgetPerson(ofCustomer(c)); releaseDocuments(id); run('DELETE FROM customers WHERE id=?', id);
+    forgetPerson(ofCustomer(c)); releaseDocuments(id); run('DELETE FROM screen_hits WHERE customer_id=?', id); run('DELETE FROM screen_runs WHERE customer_id=?', id); run('DELETE FROM customers WHERE id=?', id);
     db.exec('COMMIT');
   } catch (e) { db.exec('ROLLBACK'); throw e; }
 }

@@ -18,6 +18,7 @@ import { documentStore } from './document-schema.js';
 import { salesSchema } from './sales-schema.js';
 import { moneySchema } from './money-schema.js';
 import { safetySchema } from './safety-schema.js';
+import { complianceSchema } from './compliance-schema.js';
 import { productsSchema } from './products-schema.js';
 
 export const db = new DatabaseSync(process.env.DB_FILE || path.join(DATA_DIR, 'whitmore.db'));
@@ -202,3 +203,5 @@ try {
   run('INSERT OR IGNORE INTO templates VALUES(?,?,?)', 'money', TEMPLATES.money.subject, TEMPLATES.money.body);
   db.exec('COMMIT');
 } catch (e) { db.exec('ROLLBACK'); throw e; }
+// Not a numbered step: every part of it checks what is already there.
+complianceSchema(db);

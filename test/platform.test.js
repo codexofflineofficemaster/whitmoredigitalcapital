@@ -8,13 +8,14 @@ import {randomUUID} from 'node:crypto';
 process.env.DATA_DIR=fs.mkdtempSync(path.join(os.tmpdir(),'wdc-platform-'));
 process.env.NODE_ENV='test';
 process.env.WHITMORE_SANDBOX='1';
-process.env.WHITMORE_KYC_ENABLED='1';
 process.env.WHITMORE_KYC_KEY='a'.repeat(64);
 const { db, one, all, run, now, STEPS }=await import('../src/db.js');
 const { sha }=await import('../src/security.js');
 const ledger=await import('../src/platform-ledger.js');
 const kyc=await import('../src/verification.js');
 const privacy=await import('../src/retention.js');
+const {identity,PERSON,PICTURE:picture}=await import('./identity-helper.js');
+const helper=await identity();helper.loadLists();
 after(()=>{db.close();fs.rmSync(process.env.DATA_DIR,{recursive:true,force:true});});
 function customer(name,kind='person'){
   return Number(run('INSERT INTO customers(email,password,kind,name,country,currency,verified,totp,created) VALUES(?,?,?,?,?,?,?,?,?)',name+'@example.test','not-a-password',kind,name,'US','USD',1,'test-totp',now()).lastInsertRowid);
@@ -25,13 +26,7 @@ function admin(name,perms,role='admin',totp='test-totp'){
 const alice=customer('alice'),bob=customer('bob'),company=customer('company','company');
 const legal=admin('legal',['kyc_review']), support=admin('support',['customers']),superAdmin=admin('super',[],'super'), no2fa=admin('no2fa',['kyc_review'],'admin',null);
 const finance1=admin('finance1',['sandbox_money']),finance2=admin('finance2',['sandbox_money']);
-const picture=Buffer.concat([Buffer.from([255,216,255,224]),Buffer.from('synthetic test evidence only'),Buffer.from([255,217])]);
-function approveFictionalIdentity(id){
- const c=kyc.startCase(id,'passport',kyc.CONSENT_VERSION);
- for(const k of ['id_front','selfie','address'])kyc.storeEvidence(id,c.id,k,picture);
- kyc.submitCase(id,c.id);kyc.decideCase(legal,c.id,'approved',Object.keys(kyc.CHECKS),'Fictional approval');
- return c.id;
-}
+const approveFictionalIdentity=id=>helper.approve(legal,id);
 
 
 test('append-only schema migration preserves all eleven historic steps',()=>{
@@ -41,21 +36,23 @@ test('append-only schema migration preserves all eleven historic steps',()=>{
   assert.equal(one('PRAGMA foreign_keys').foreign_keys,1);
 });
 
-test('identity requires enabled feature, key, individual account and two-step login',()=>{
-  assert.throws(()=>kyc.startCase(company,'passport',kyc.CONSENT_VERSION),/Company/);
-  assert.throws(()=>kyc.startCase(alice,'passport','old'),/acknowledge/);
+test('identity requires consent, a confirmed email and two-step login',()=>{
+  assert.throws(()=>kyc.startCase(alice,'passport','old'),/accept how we handle/);
   run('UPDATE customers SET verified=0 WHERE id=?',bob);
   assert.throws(()=>kyc.startCase(bob,'passport',kyc.CONSENT_VERSION),/Confirm/);
-  run('UPDATE customers SET verified=1 WHERE id=?',bob);
-  delete process.env.WHITMORE_KYC_KEY;
-  assert.throws(()=>kyc.startCase(alice,'passport',kyc.CONSENT_VERSION),/not open/);
-  process.env.WHITMORE_KYC_KEY='a'.repeat(64);
+  run('UPDATE customers SET verified=1,totp=NULL WHERE id=?',bob);
+  assert.throws(()=>kyc.startCase(bob,'passport',kyc.CONSENT_VERSION));
+  run("UPDATE customers SET totp='test-totp' WHERE id=?",bob);
 });
 
 test('legal decisions use encrypted, access-controlled, revisioned evidence and a full checklist',()=>{
   const c=kyc.startCase(alice,'passport',kyc.CONSENT_VERSION);
   assert.equal(kyc.startCase(alice,'passport',kyc.CONSENT_VERSION).id,c.id);
-  assert.throws(()=>kyc.submitCase(alice,c.id),/required/);
+  assert.throws(()=>kyc.submitCase(alice,c.id),/details first/);
+  assert.throws(()=>kyc.saveDetails(bob,c.id,PERSON),/not found/);
+  kyc.saveDetails(alice,c.id,PERSON);
+  assert.throws(()=>kyc.submitCase(alice,c.id),/must be uploaded/);
+  assert.ok(!Buffer.from(one('SELECT sealed FROM kyc_details WHERE case_id=?',c.id).sealed).includes('Exampleson'));
   assert.throws(()=>kyc.storeEvidence(alice,c.id,'id_front',Buffer.from('<script>')),/JPEG/);
   assert.throws(()=>kyc.storeEvidence(bob,c.id,'id_front',picture),/not found/);
   const first=kyc.storeEvidence(alice,c.id,'id_front',picture);
@@ -239,7 +236,7 @@ test('wallet availability, immutable synthetic references, exceptions, replay an
  assert.equal(p.enabled,0);
  assert.throws(()=>ledger.createWalletRequest(c,'deposit',p.id,'2',id),/disabled/);
  ledger.setWalletEnabled(finance1,p.id,true);
- assert.throws(()=>ledger.createWalletRequest(c,'deposit',p.id,'2',id),/fictional identity/);
+ assert.throws(()=>ledger.createWalletRequest(c,'deposit',p.id,'2',id),/identity check/);
  const kycCase=approveFictionalIdentity(c);
  assert.equal(ledger.walletProfiles(true).find(a=>a.id===p.id).asset,asset);
  const r=ledger.createWalletRequest(c,'deposit',p.id,'2',id);
@@ -278,7 +275,7 @@ test('wallet availability, immutable synthetic references, exceptions, replay an
  ledger.applyWalletScenario(finance2,failed,'payout_failed',randomUUID());ledger.reviewRequest(finance2,failed,'reject',true);
  assert.equal(ledger.wallet(c).find(a=>a.bucket==='available').amount,'1');
  kyc.requestRescreen(legal,kycCase);
- assert.throws(()=>ledger.createWalletRequest(c,'deposit',p.id,'3',randomUUID()),/fictional identity/);
+ assert.throws(()=>ledger.createWalletRequest(c,'deposit',p.id,'3',randomUUID()),/identity check/);
  ledger.setWalletEnabled(finance1,p.id,false);
  assert.equal(ledger.walletProfiles(true).some(x=>x.id===p.id),false);
  assert.throws(()=>ledger.createWalletRequest(c,'deposit',p.id,'3',randomUUID()),/disabled/);
@@ -351,8 +348,8 @@ test('production runs the sandbox only when its switch is set, and never shows p
  const {execFileSync}=await import('node:child_process');
  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'wdc-prod-block-'));
  try{
-  const result=execFileSync(process.execPath,['--input-type=module','-e',"import {sandboxEnabled} from './src/platform-ledger.js';import {verificationEnabled} from './src/verification.js';import {practice} from './src/money.js';console.log(JSON.stringify([sandboxEnabled(),verificationEnabled(),practice({id:1,email:'visitor@example.test'})]));"],{cwd:process.cwd(),env:{...process.env,NODE_ENV:'production',DATA_DIR:tmp,DB_FILE:path.join(tmp,'test.db'),APP_SECRET:'x'.repeat(40),WHITMORE_SANDBOX:'1',WHITMORE_KYC_ENABLED:'1',WHITMORE_KYC_KEY:'e'.repeat(64)},encoding:'utf8'});
-  assert.deepEqual(JSON.parse(result),[true,true,false]);
+  const result=execFileSync(process.execPath,['--input-type=module','-e',"import {sandboxEnabled} from './src/platform-ledger.js';import {practice} from './src/money.js';console.log(JSON.stringify([sandboxEnabled(),practice({id:1,email:'visitor@example.test'})]));"],{cwd:process.cwd(),env:{...process.env,NODE_ENV:'production',DATA_DIR:tmp,DB_FILE:path.join(tmp,'test.db'),APP_SECRET:'x'.repeat(40),WHITMORE_SANDBOX:'1',WHITMORE_KYC_KEY:'e'.repeat(64)},encoding:'utf8'});
+  assert.deepEqual(JSON.parse(result),[true,false]);
  }finally{fs.rmSync(tmp,{recursive:true,force:true});}
 });
 
