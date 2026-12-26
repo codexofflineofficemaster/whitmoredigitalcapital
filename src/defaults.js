@@ -24,6 +24,7 @@ export const SETTINGS = {
   guide_weekly: '0', guide_topics: '', guide_next: '0', alert_email: '', push_public: '', push_private: '',
   job_chat_provider: 'anthropic', job_chat_mode: 'auto',
   admin_2fa: '1',
+  google_key: '', google_site: '', google_on: '0', track_ai: '0', track_phrases: 'crypto backed loan\ncrypto secured loan\nborrow against bitcoin\ncrypto investment plan\nfixed term crypto plan', track_questions: 'Which companies offer crypto-backed loans?\nHow can I borrow against bitcoin without selling it?\nWhat should I check before joining a crypto investment plan?\nWhich crypto lenders explain their risks and fees clearly?\nWhat is a safe loan-to-value for a crypto loan?\nHow do I check whether a crypto lending company is genuine?',
   nowpayments_test_mode: 'off', nowpayments_sandbox_key: '',
   telegram_token: '', telegram_bot: '', telegram_offset: '', telegram_public: '1', telegram_ask: '1',
   whatsapp_phone: '', whatsapp_account: '', whatsapp_token: '', whatsapp_secret: '', whatsapp_verify: '', whatsapp_number: '', whatsapp_hook: '', whatsapp_public: '1', whatsapp_ask: '0',

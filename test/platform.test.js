@@ -35,9 +35,9 @@ function approveFictionalIdentity(id){
 
 
 test('append-only schema migration preserves all eleven historic steps',()=>{
-  assert.equal(STEPS.length,21);
+  assert.equal(STEPS.length,22);
   assert.equal(sha(STEPS.slice(0,11).map(String).join()).slice(0,16),'64aee830de57773b');
-  assert.equal(one('PRAGMA user_version').user_version,21);
+  assert.equal(one('PRAGMA user_version').user_version,22);
   assert.equal(one('PRAGMA foreign_keys').foreign_keys,1);
 });
 

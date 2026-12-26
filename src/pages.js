@@ -4,8 +4,9 @@ import { h, md, money, raw, anchor, headings } from './html.js';
 import { page, hero } from './views.js';
 import { all, block, one, plans, setting } from './db.js';
 import { SITE_URL } from './env.js';
-import { STATUS, REGIONS, FAQ_KEYS, countryName } from './defaults.js';
+import { STATUS, REGIONS, FAQ_KEYS } from './defaults.js';
 import { longPages } from './articles.js';
+import { plainName, slugOf } from './countries.js';
 
 export const pages = Router();
 export const crumbs = (...p) => ({ '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: p.map(([name, u], i) => ({ '@type': 'ListItem', position: i + 1, name, item: SITE_URL + u })) });
@@ -42,10 +43,17 @@ export const accordion = (key, n = 99) => h`<div class="qa">${questions(key).sli
 const faqBand = (title, key) => h`<section class="wrap band duo top-align"><div><h2>${title}</h2><p>More answers are on the <a href="/help">help page</a>.</p></div>${accordion(key)}</section>`;
 /** Long text with a list of its sections beside it. */
 export const doc = (text, extra = '') => { const t = headings(text); return h`<section class="wrap band doc">${t.length > 3 && h`<details class="toc" open><summary>On this page</summary><ul>${t.map((x) => h`<li><a href="#${anchor(x)}">${x}</a></li>`)}</ul></details>`}<div class="prose">${md(text)}${extra}</div></section>`; };
-export const related = (paths) => { const found = paths.map((p) => [p, PAGES.get(p) || (p.startsWith('/learn/') && one("SELECT title,summary AS desc FROM articles WHERE slug=? AND status='published'", p.slice(7)))]).filter(([, x]) => x).slice(0, 4); return found.length > 0 && h`<section class="tint"><div class="wrap band next"><h2>Read next</h2><div class="nexts">${found.map(([p, x]) => h`<a href="${p}"><b>${x.title}</b><span>${x.desc}</span></a>`)}</div></div></section>`; };
+export const related = (paths) => { const found = paths.map((p) => [p, PAGES.get(p) || (p.startsWith('/learn/') && one("SELECT title,summary AS desc FROM articles WHERE slug=? AND status='published'", p.slice(7))) || (p.startsWith('/answers/') && one("SELECT question AS title,short AS desc FROM answers WHERE slug=? AND status='published'", p.slice(9)))]).filter(([, x]) => x).slice(0, 4); return found.length > 0 && h`<section class="tint"><div class="wrap band next"><h2>Read next</h2><div class="nexts">${found.map(([p, x]) => h`<a href="${p}"><b>${x.title}</b><span>${x.desc}</span></a>`)}</div></div></section>`; };
+/**
+ * Pages kept in other files, such as questions and countries. Each source returns { path, kind, title, desc, text, day, index }.
+ * Pages with index: false can be read and searched here, but are not offered to search engines or AI tools.
+ */
+const sources = [];
+export const addSource = (f) => sources.push(f);
+export const extraPages = () => sources.flatMap((f) => f());
 const LEGAL = new Set(['/terms', '/privacy', '/cookies', '/risk', '/disclosures', '/aml-policy', '/acceptable-use', '/electronic-documents', '/legal', '/complaints']);
 export const legalDate = (path) => LEGAL.has(path) && h`<p class="fine">Current version: ${setting('legal_date')}</p>`;
-const countries = () => h`<section class="tint"><div class="wrap band"><h2>Countries where you can register</h2><div class="lands">${Object.entries(openCountries()).map(([r, l]) => h`<div><h3>${r} <small>${l.length}</small></h3><p>${l.map(countryName).sort().join(', ')}</p></div>`)}</div><p class="fine">Being on this list means that you can open an account. It does not mean that a service is available or permitted in your country.</p></div></section>`;
+const countries = () => h`<section class="tint"><div class="wrap band"><h2>Countries where you can register</h2><div class="lands">${Object.entries(openCountries()).map(([r, l]) => h`<div><h3>${r} <small>${l.length}</small></h3><p>${l.map((c) => [plainName(c), slugOf(c)]).sort((a, b) => a[0].localeCompare(b[0])).map(([n, s], i) => h`${i ? ', ' : ''}<a href="/countries/${s}">${n}</a>`)}</p></div>`)}</div><p class="fine">Being on this list means that you can open an account. It does not mean that a service is available or permitted in your country.</p></div></section>`;
 for (const p of longPages) add(p.route, p.title, p.desc, () => h`${hero(block(`${p.key}_heading`), block(`${p.key}_intro`))}${p.route === '/who-can-join' && countries()}${doc(block(`${p.key}_text`), legalDate(p.route))}${p.route === '/deposits-and-withdrawals' && coinBand('tint')}${related(p.related)}`);
 
 // ---- One page for each investment plan and loan
@@ -133,7 +141,7 @@ let feedState = () => ({});
 export const useFeedState = (f) => { feedState = f; };
 add('/status', 'Service status', 'Which parts of Whitmore are working now, and which are not open yet.', () => { const f = feedState(); return h`${hero('Service status', 'What is working now, and what is not open yet.')}<section class="wrap band"><dl class="states">${[['Website and guides', true, 'Working'], ['Accounts and login', true, 'Working'], ['Messages and chat', true, 'Working'], ['Market prices', f.prices, f.prices ? 'Working' : 'Not available right now'], ['News headlines', f.news, f.news ? 'Working' : 'Not available right now'], ['Investment plans', false, 'Not open yet'], ['Fixed-term plan', false, 'Not open yet'], ['Loans', false, 'Not open yet'], ['Deposits and withdrawals', false, 'Not open yet']].map(([t, ok, x]) => h`<div><dt>${t}</dt><dd>${STATE(ok, x)}</dd></div>`)}</dl><p><a href="/opening">What has to happen before we open</a></p></section>`; });
 const guides = () => all("SELECT slug,title,summary,topic,body FROM articles WHERE status='published' ORDER BY topic,id");
-add('/site-map', 'Site map', 'Every page on the Whitmore Digital Capital website.', () => { const line = ([p, t]) => h`<li><a href="${p}">${t}</a></li>`, done = planPages(); return h`${hero('Site map', 'Every page, in one list.')}<section class="wrap band maps"><div><h2>Pages</h2><ul>${[...PAGES].map(([p, x]) => [p, x.title]).sort((a, b) => a[1].localeCompare(b[1])).map(line)}</ul></div><div><h2>Plans and loans</h2><ul>${done.map(line)}</ul></div><div><h2>Guides</h2><ul>${guides().map((a) => line([`/learn/${a.slug}`, a.title]))}</ul></div></section>`; });
+add('/site-map', 'Site map', 'Every page on the Whitmore Digital Capital website.', () => { const line = ([p, t]) => h`<li><a href="${p}">${t}</a></li>`, done = planPages(); return h`${hero('Site map', 'Every page, in one list.')}<section class="wrap band maps"><div><h2>Pages</h2><ul>${[...PAGES].map(([p, x]) => [p, x.title]).sort((a, b) => a[1].localeCompare(b[1])).map(line)}</ul></div><div><h2>Plans and loans</h2><ul>${done.map(line)}</ul></div><div><h2>Guides</h2><ul>${guides().map((a) => line([`/learn/${a.slug}`, a.title]))}</ul></div>${Object.entries(Object.groupBy(extraPages(), (x) => x.group)).map(([g, l]) => h`<div><h2>${g}</h2><ul>${l.map((x) => line([x.path, x.title]))}</ul></div>`)}</section>`; });
 const strip = (s) => String(s).replace(/<(script|style|svg|select)[\s\S]*?<\/\1>/g, ' ').replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&[a-z]+;/g, ' ').replace(/\s+/g, ' ').trim();
 let index = { at: 0, rows: [] };
 /** Everything a visitor can read, as plain text, rebuilt at most once a minute. */
@@ -143,6 +151,7 @@ const library = () => {
     ...planPages().map(([path, title, desc]) => ({ path, kind: 'Page', title, desc, text: '' })),
     ...helpTopics().flatMap(([t, , qs]) => qs.map(([q, a]) => ({ path: `/help#${anchor(t)}`, kind: 'Question', title: q, desc: strip(md(a)), text: '' }))),
     ...guides().map((a) => ({ path: `/learn/${a.slug}`, kind: 'Guide', title: a.title, desc: a.summary, text: strip(md(a.body)) })),
+    ...extraPages().map((x) => ({ path: x.path, kind: x.kind, title: x.title, desc: x.desc, text: strip(md(x.text)) })),
     ...words().map(([t, d]) => ({ path: `/glossary#${anchor(t)}`, kind: 'Word', title: t, desc: d, text: '' })),
   ] };
   return index.rows;
@@ -150,7 +159,7 @@ const library = () => {
 /** Pages an answer is read from as a whole. The calculators are left out, so that their example figures are not taken for facts. */
 const SKIP = new Set(['/', '/site-map', '/status', '/tools', '/plan-finder', '/glossary', '/learn', '/markets', '/news', '/contact']);
 const readable = (html) => strip(String(html).replace(/<form[\s\S]*?<\/form>|<section class="tint"><div class="wrap band next">[\s\S]*?<\/section>/g, ' ').replace(/<\/(h\d|p|li|tr|dd|summary|div)>/g, '$& | ')).replace(/( \|)+/g, ' |');
-export const publicPages = () => [...[...PAGES].map(([path, x]) => ({ path, title: x.title, desc: x.desc, text: SKIP.has(path) ? '' : readable(x.body({})) })), ...planPages().map(([path, title, desc]) => ({ path, title, desc, text: '' })), ...guides().map((a) => ({ path: `/learn/${a.slug}`, title: a.title, desc: a.summary, text: a.body, guide: true }))];
+export const publicPages = () => [...[...PAGES].map(([path, x]) => ({ path, title: x.title, desc: x.desc, text: SKIP.has(path) ? '' : readable(x.body({})) })), ...planPages().map(([path, title, desc]) => ({ path, title, desc, text: '' })), ...guides().map((a) => ({ path: `/learn/${a.slug}`, title: a.title, desc: a.summary, text: a.body, guide: true })), ...extraPages().filter((x) => x.index !== false).map(({ path, title, desc, text, day, kind }) => ({ path, title, desc, text: `${desc}\n\n${text}`, day, kind, guide: true }))];
 /** Every word has to appear, unless `any` is set: then the closest pages win, for whole sentences typed in chat. */
 export function search(q, any = false) {
   const terms = [...new Set(q.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [])].filter((t) => t.length > 1 && !/^(the|and|for|how|what|can|is|are|do|does|my|to|of|in|it|an|on|or|you|we)$/.test(t)).slice(0, 8).map((t) => (t.length > 4 ? t.replace(/(ing|es|s)$/, '') : t));

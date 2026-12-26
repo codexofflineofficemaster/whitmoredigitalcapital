@@ -44,3 +44,4 @@
 
 /* Sandbox test document text remains readable on narrow screens. */
 .sandbox-document-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.said{white-space:pre-wrap;max-width:80ch}.tile .move{display:inline-block;margin-left:6px}

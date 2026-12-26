@@ -3,7 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { DATA_DIR } from './env.js';
 import { seal, unseal } from './security.js';
 import { SETTINGS, PLANS, FIXED, LOANS, BLOCKS, TEMPLATES } from './defaults.js';
-import { loadArticles } from './articles.js';
+import { loadArticles, loadAnswers } from './articles.js';
 import { platformSchema } from './platform-schema.js';
 import { productSchema } from './sandbox-product-schema.js';
 import { documentSchema } from './sandbox-document-schema.js';
@@ -60,7 +60,7 @@ export const run = (sql, ...a) => prep(sql).run(...a);
 export const NEXT_TICKET = '(SELECT max((SELECT coalesce(max(id),0) FROM tickets),(SELECT ticket FROM gone))+1)';
 export const now = () => new Date().toISOString();
 
-const SECRET = new Set(['smtp_pass', 'imap_pass', 'push_private', 'anthropic_key', 'openai_key', 'deepseek_key', 'telegram_token', 'whatsapp_token', 'whatsapp_secret', 'turnstile_secret', 'ms_secret', 'ms_refresh', 'nowpayments_sandbox_key']);
+const SECRET = new Set(['smtp_pass', 'imap_pass', 'push_private', 'anthropic_key', 'openai_key', 'deepseek_key', 'telegram_token', 'whatsapp_token', 'whatsapp_secret', 'turnstile_secret', 'ms_secret', 'ms_refresh', 'nowpayments_sandbox_key', 'google_key']);
 export function setting(key) {
   const row = one('SELECT value FROM settings WHERE key=?', key);
   if (!row) return SETTINGS[key] ?? '';
@@ -171,6 +171,19 @@ CREATE TRIGGER IF NOT EXISTS ticket_gone AFTER DELETE ON tickets BEGIN UPDATE go
   () => crmSchema(db),
   () => reversalSchema(db),
   () => nowpaymentsTestSchema(db),
+  // 26 December 2026: people who write and check guides, question pages, team notes on countries, directory listings, and the monthly search report.
+  () => {
+    db.exec(`CREATE TABLE IF NOT EXISTS writers(id INTEGER PRIMARY KEY, slug TEXT UNIQUE NOT NULL, name TEXT NOT NULL, title TEXT NOT NULL, qualifications TEXT NOT NULL, about TEXT NOT NULL, links TEXT NOT NULL DEFAULT '', confirmed TEXT NOT NULL, visible INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE IF NOT EXISTS answers(id INTEGER PRIMARY KEY, slug TEXT UNIQUE NOT NULL, question TEXT NOT NULL, short TEXT NOT NULL, topic TEXT NOT NULL, body TEXT NOT NULL, related TEXT NOT NULL DEFAULT '', status TEXT NOT NULL, updated TEXT NOT NULL, published TEXT, author_id INTEGER REFERENCES writers(id), reviewer_id INTEGER REFERENCES writers(id), reviewed TEXT);
+CREATE TABLE IF NOT EXISTS country_notes(code TEXT PRIMARY KEY, stance TEXT NOT NULL, regulator TEXT NOT NULL, rules TEXT NOT NULL, sources TEXT NOT NULL DEFAULT '', checked TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS listings(id INTEGER PRIMARY KEY, name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'todo', url TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', updated TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS search_months(month TEXT NOT NULL, kind TEXT NOT NULL, data TEXT NOT NULL, fetched TEXT NOT NULL, PRIMARY KEY(month,kind));
+CREATE TABLE IF NOT EXISTS ai_mentions(id INTEGER PRIMARY KEY, month TEXT NOT NULL, provider TEXT NOT NULL, question TEXT NOT NULL, named INTEGER, linked INTEGER, answer TEXT, sites TEXT NOT NULL DEFAULT '[]', error TEXT, tries INTEGER NOT NULL DEFAULT 1, asked TEXT NOT NULL, UNIQUE(month,provider,question));`);
+    const add = (t, c, type) => all(`PRAGMA table_info(${t})`).some((x) => x.name === c) || db.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${type}`);
+    add('articles', 'published', 'TEXT'); add('articles', 'author_id', 'INTEGER REFERENCES writers(id)'); add('articles', 'reviewer_id', 'INTEGER REFERENCES writers(id)'); add('articles', 'reviewed', 'TEXT');
+    for (const a of loadAnswers()) run("INSERT OR IGNORE INTO answers(slug,question,short,topic,body,related,status,updated,published) VALUES(?,?,?,?,?,?,'published',?,?)", a.slug, a.question, a.summary, a.topic, a.body, a.related || '', now(), now());
+    if (!one('SELECT 1 FROM listings')) for (const [name, note] of [['Google Business Profile', 'Needs the registered address and a check by post, phone or video.'], ['Bing Places', 'Can copy from Google Business Profile.'], ['LinkedIn company page', 'Use the same name, logo and description as the press page.'], ['Crunchbase', 'Company profile.'], ['Trustpilot', 'Claim the profile. Only genuine customers may review, and reviews are never paid for.'], ['Local chamber of commerce', 'Once the company is registered.']]) run('INSERT INTO listings(name,note,updated) VALUES(?,?,?)', name, note, now());
+  },
 ];
 db.exec('BEGIN IMMEDIATE');
 try {
