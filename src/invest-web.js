@@ -19,7 +19,8 @@ STEPS.invest_leave = (company, d) => v.leaveEarly(company, d.id);
 
 const table = (heads, rows) => h`<div class="scroll"><table class="wide"><thead><tr>${heads.map((x) => h`<th>${x}</th>`)}</tr></thead><tbody>${rows.map((r) => h`<tr>${r.map((c, i) => (i ? h`<td data-name="${heads[i]}">${c}</td>` : h`<td>${c}</td>`))}</tr>`)}</tbody></table></div>`;
 export const investState = (x) => (x.status === 'signing' ? 'Waiting for your signature' : x.status === 'cancelled' ? 'Cancelled' : x.status === 'ended' ? 'Ended' : today() < x.start_day ? `Starts ${date(x.start_day)}` : today() < x.end_day ? 'Running' : 'Waiting for the last result');
-const signed = (asset, n) => `${BigInt(n) > 0n ? '+' : ''}${m.units(asset, n)}`;
+/** Eight decimals are enough to read. The ledger keeps them all. */
+const signed = (asset, n) => `${BigInt(n) > 0n ? '+' : ''}${m.units(asset, n).replace(/(\.\d{8})\d+/, '$1')}`;
 const pct = (t) => `${Number(t) > 0 ? '+' : ''}${Number(t).toFixed(2)}%`;
 /** What an investment is worth now. A fixed term shows what it has earned so far beside it. */
 const nowWorth = (x) => (x.status === 'ended' || x.status === 'cancelled' ? x.paid : x.value);
