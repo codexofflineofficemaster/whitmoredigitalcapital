@@ -18,7 +18,7 @@ ${layer('r2', many(8, (p) => ring(318, 62, 18, 1, p * 6.283)))}
 ${layer('r3', many(8, (p) => ring(205, 48, 12, 1, p * 6.283)))}
 ${layer('r1', many(6, (p) => ring(118, 24, 9, 1, p * 6.283)))}
 <circle class="disc" cx="500" cy="500" r="86"/><g class="seal" transform="translate(446 456) scale(2.25)">${wPaths()}</g></svg>`;
-export const seal = raw('<div class="seal"><img src="/icons/seal-840.webp" alt="" width="840" height="840"></div>');
+export const seal = raw('<div class="seal"><img src="/icons/seal-840.webp" srcset="/icons/seal-560.webp 560w, /icons/seal-840.webp 840w" sizes="(max-width:640px) 190px, 44vw" alt="" width="840" height="840" fetchpriority="low"></div>');
 export const sideSeal = raw('<div class="seal side" aria-hidden="true"></div>');
 function wPaths() {
   return '<path d="M2 4 15 36 24 14"/><path d="M24 14 33 36 46 4"/><path d="M10 4 19.500 27"/><path d="M38 4 28.500 27"/>';
