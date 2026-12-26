@@ -16,7 +16,7 @@ export function design(bodyMd, foot = '') {
 export function compose(x, email) {
   const out = `${SITE_URL}/unsubscribe?e=${encodeURIComponent(email)}&s=${sign(`unsub:${email}`)}`, from = setting('postal_address');
   return {
-    subject: x.subject, html: design(x.body, `<br><br>${from ? `${esc(from)}<br>` : ''}You receive this because you subscribed on our website. <a style="color:#08757a" href="${esc(out)}">Unsubscribe</a>`),
+    subject: x.subject, html: design(x.body, `<br><br>${from ? `${esc(from)}<br>` : ''}${esc(x.why || 'You receive this because you subscribed on our website.')} <a style="color:#08757a" href="${esc(out)}">Unsubscribe</a>`),
     text: `${plain(x.body)}\n\n${setting('legal_name') || setting('company_name')}\n${from ? `${from}\n` : ''}Unsubscribe: ${out}`,
     headers: { 'List-Unsubscribe': `<${out}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' },
   };
@@ -30,6 +30,12 @@ export function sendTemplate(key, to, vars) {
   const body = fill(t.body, vars);
   queue(to, fill(t.subject, vars), body, CONVO.has(key) ? 'reply' : 'note');
 }
+/** Marketing to one person, with the link to leave. `why` says in the email what they did to receive it. */
+export function queueMarketing(email, subject, body, why) {
+  const m = compose({ subject: subject.replace(/[\r\n]+/g, ' '), body, why }, email);
+  run("INSERT INTO outbox(recipient,subject,html,text,headers,kind,status,created) VALUES(?,?,?,?,?,'series','queued',?)", email, m.subject, m.html, m.text, JSON.stringify(m.headers), now());
+}
+export { fill };
 const transport = () => nodemailer.createTransport({
   host: setting('smtp_host'), port: Number(setting('smtp_port')), secure: setting('smtp_port') === '465', requireTLS: setting('smtp_port') !== '465',
   auth: setting('smtp_user') ? { user: setting('smtp_user'), pass: setting('smtp_pass') } : undefined, connectionTimeout: 15000,
@@ -56,10 +62,12 @@ export async function flushOutbox(t = null) {
   const company = setting('company_name'), box = msAddress();
   try {
     // Notifications and replies go before marketing.
-    for (const m of all("SELECT * FROM outbox WHERE status='queued' AND coalesce(next_at,0)<=? ORDER BY newsletter_id IS NOT NULL, id LIMIT 20", Date.now())) {
+    for (const m of all("SELECT * FROM outbox WHERE status='queued' AND coalesce(next_at,0)<=? ORDER BY newsletter_id IS NOT NULL OR kind='series', id LIMIT 20", Date.now())) {
       const news = m.newsletter_id && one('SELECT * FROM newsletters WHERE id=?', m.newsletter_id);
       // Someone may have left after the newsletter was queued.
       if (m.newsletter_id && (!news || one('SELECT unsubscribed FROM contacts WHERE email=?', m.recipient)?.unsubscribed !== 0)) { run("UPDATE outbox SET status='skipped' WHERE id=?", m.id); continue; }
+      // The same holds for email series and review requests, which are already written out.
+      if (m.kind === 'series' && one('SELECT unsubscribed FROM contacts WHERE email=?', m.recipient)?.unsubscribed) { run("UPDATE outbox SET status='skipped' WHERE id=?", m.id); continue; }
       // A conversation prefers the mailbox; a notification or newsletter prefers the email server. Each falls back to the other.
       const convo = m.kind === 'reply' && !m.newsletter_id;
       const route = convo ? (ms ? 'ms' : (smtp ? 'smtp' : null)) : (smtp ? 'smtp' : (ms ? 'ms' : null));

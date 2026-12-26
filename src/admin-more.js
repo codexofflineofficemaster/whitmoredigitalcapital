@@ -106,7 +106,7 @@ ${x.id && h`<fieldset class="panel"><legend>Send it</legend>${field('Send later,
 
   // ---- Write to someone first
   const writeForm = (req, v = {}, msg) => show(req, 'Write to someone', h`<p>This opens a ticket, so the answer comes back here. Use it to answer or follow up with one person, not for marketing.</p><form method="post" action="/admin/write" class="form"><div class="form cols">${field('Name', 'name', { value: v.name, attrs: 'maxlength="80"' })}${field('Email', 'email', { type: 'email', value: v.email })}</div>${field('Subject', 'subject', { value: v.subject, attrs: 'maxlength="120"' })}${area('Message', 'message', v.message || '', { rows: 10, rich: '' })}<button class="btn">Send</button></form><script src="${asset('editor.js')}" type="module"></script>`, msg);
-  admin.get('/write', need('tickets'), (req, res) => { const c = req.admin.can('customers') && one('SELECT name,email FROM customers WHERE id=?', Number(req.query.to) || 0); res.send(writeForm(req, c || {})); });
+  admin.get('/write', need('tickets'), (req, res) => { const c = req.admin.can('customers') && one('SELECT name,email FROM customers WHERE id=?', Number(req.query.to) || 0), l = req.admin.can('sales') && one('SELECT name,email FROM sales_leads WHERE id=?', Number(req.query.lead) || 0); res.send(writeForm(req, c || l || {})); });
   admin.post('/write', need('tickets'), limit('write', 60, 60), (req, res) => {
     const b = req.body, email = String(b.email || '').toLowerCase().trim(), text = String(b.message || '').trim();
     if (!isEmail(email) || !b.name?.trim() || !b.subject?.trim() || !text) return res.status(400).send(writeForm(req, b, note('bad', 'Fill in every box, with a valid email address.')));

@@ -15,6 +15,7 @@ import { crmSchema } from './sandbox-crm-schema.js';
 import { reversalSchema } from './sandbox-reversal-schema.js';
 import { nowpaymentsTestSchema } from './nowpayments-test-schema.js';
 import { documentStore } from './document-schema.js';
+import { salesSchema } from './sales-schema.js';
 import { moneySchema } from './money-schema.js';
 import { safetySchema } from './safety-schema.js';
 import { productsSchema } from './products-schema.js';
@@ -182,6 +183,7 @@ try {
   STEPS.slice(done).forEach((step) => step());
   if (done < STEPS.length) db.exec(`PRAGMA user_version=${STEPS.length}`);
   documentStore(db); run('INSERT OR IGNORE INTO templates VALUES(?,?,?)', 'document', TEMPLATES.document.subject, TEMPLATES.document.body);
+  salesSchema(db); // Safe to repeat, so it has no number of its own.
   // Real deposits, withdrawals and their ledger. Safe to repeat, so it runs at every start and does not depend on the step count.
   moneySchema(db); productsSchema(db); safetySchema(db);
   run('INSERT OR IGNORE INTO templates VALUES(?,?,?)', 'money', TEMPLATES.money.subject, TEMPLATES.money.body);

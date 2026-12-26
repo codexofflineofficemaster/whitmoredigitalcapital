@@ -15,6 +15,9 @@ import { STATUS } from './defaults.js';
 import { changedOn } from './seo.js';
 import { pages, PAGES, add, list, crumbs, terms, doc, related, accordion, legalDate, coinBand, planPages, openCountries, publicPages, useLoanTool, span, shortest } from './pages.js';
 import { link, sendTemplate } from './mail.js';
+import { sourceOf, touch, CHANNELS } from './sources.js';
+import { leadFrom, cleanName } from './sales.js';
+import { startSeries } from './series.js';
 
 export const pub = Router();
 pub.use(pages, marketPages);
@@ -80,7 +83,7 @@ pub.get('/learn/:slug', (req, res, next) => {
     body: h`<article>${hero(a.title, a.summary)}${doc(a.body, h`<p class="fine">${Math.max(1, Math.round(a.body.split(/\s+/).length / 220))} minute read. Updated ${date(a.updated)}. Education only, not financial, legal or tax advice.</p>`)}</article>${related(more.map((m) => `/learn/${m.slug}`))}` }));
 });
 
-const TOPICS = [['support', 'General question'], ['sales', 'Investment plans or loans'], ['security', 'Security or a suspected scam'], ['complaint', 'Complaint']];
+const TOPICS = [['support', 'General question'], ['sales', 'Investment plans or loans'], ['partner', 'Working with us as an adviser or partner'], ['security', 'Security or a suspected scam'], ['complaint', 'Complaint']];
 /** Links to the messaging apps that are connected. */
 const apps = () => {
   const list = appLinks();
@@ -88,8 +91,8 @@ const apps = () => {
 };
 /** Support hours, once the team has set them. */
 const answering = () => week().length > 0 && h`<h3>When we answer</h3><p>${nowText()}</p><dl class="hours">${week().map(([d, t]) => h`<div><dt>${d}</dt><dd>${t}</dd></div>`)}</dl><p class="fine">${zoneName()}.${closedDays().length > 0 && ` Closed on ${closedDays().slice(0, 6).map(date).join(', ')}.`}</p>`;
-const contact = (req, v = {}, msg) => page(req, { title: 'Contact us', desc: 'Send a message to Whitmore Digital Capital.', body: h`${hero('Contact us', 'Fill in the form and we will reply by email.')}<section class="wrap band sides"><div>${msg}<form method="post" class="form"><div class="form cols">${field('Your name', 'name', { value: v.name ?? req.customer?.name, attrs: 'autocomplete="name" maxlength="80"' })}${field('Email', 'email', { type: 'email', value: v.email ?? req.customer?.email, attrs: 'autocomplete="email" maxlength="200"' })}</div>${select('About', 'topic', TOPICS, v.topic)}${area('Message', 'message', v.message || '', { rows: 8, hint: 'Do not include passwords, recovery phrases or identity documents.' })}${consent(h`I accept the <a href="/terms" target="_blank">terms of use</a> and the <a href="/privacy" target="_blank">privacy notice</a>.`)}<label class="hp" aria-hidden="true">Leave empty<input name="website" tabindex="-1" autocomplete="off"></label>${humanBox({ req })}<button class="btn">Send message</button></form>${apps()}</div>
-<aside>${answering()}<h3>What happens next</h3><ol><li>You get a reference number straight away.</li><li>We reply to your email address.</li><li>Answer that email to continue the conversation.</li></ol><h3>It may be answered already</h3><ul><li><a href="/help">Help by topic</a></li><li><a href="/opening">When will Whitmore open?</a></li><li><a href="/avoid-scams">Is this message really from you?</a></li><li><a href="/complaints">How complaints work</a></li></ul></aside></section>` });
+const contact = (req, v = {}, msg) => page(req, { title: 'Contact us', desc: 'Send a message to Whitmore Digital Capital.', body: h`${hero('Contact us', 'Fill in the form and we will reply by email.')}<section class="wrap band sides"><div>${msg}<form method="post" class="form"><div class="form cols">${field('Your name', 'name', { value: v.name ?? req.customer?.name, attrs: 'autocomplete="name" maxlength="80"' })}${field('Email', 'email', { type: 'email', value: v.email ?? req.customer?.email, attrs: 'autocomplete="email" maxlength="200"' })}</div>${select('About', 'topic', TOPICS, v.topic ?? req.query.topic)}${area('Message', 'message', v.message || '', { rows: 8, hint: 'Do not include passwords, recovery phrases or identity documents.' })}${consent(h`I accept the <a href="/terms" target="_blank">terms of use</a> and the <a href="/privacy" target="_blank">privacy notice</a>.`)}<label class="hp" aria-hidden="true">Leave empty<input name="website" tabindex="-1" autocomplete="off"></label>${humanBox({ req })}<button class="btn">Send message</button></form>${apps()}</div>
+<aside>${answering()}<h3>What happens next</h3><ol><li>You get a reference number straight away.</li><li>We reply to your email address.</li><li>Answer that email to continue the conversation.</li></ol><h3>Would you rather talk?</h3><p><a href="/book-a-call">Book a call</a> at a time that suits you.</p><h3>It may be answered already</h3><ul><li><a href="/help">Help by topic</a></li><li><a href="/opening">When will Whitmore open?</a></li><li><a href="/avoid-scams">Is this message really from you?</a></li><li><a href="/complaints">How complaints work</a></li></ul></aside></section>` });
 export const isEmail = (s) => /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;]+$/.test(s || '') && s.length <= 200;
 pub.get('/contact', (req, res) => res.send(contact(req)));
 pub.post('/contact', limit('contact', 6, 60), async (req, res) => {
@@ -99,7 +102,13 @@ pub.post('/contact', limit('contact', 6, 60), async (req, res) => {
   if (!b.agree) return res.status(400).send(contact(req, b, note('bad', 'Please tick the box to accept the terms and the privacy notice.')));
   if (!(await isHuman(req))) return res.status(400).send(contact(req, b, note('bad', NOT_HUMAN)));
   const label = TOPICS.find(([k]) => k === b.topic) || TOPICS[0];
-  const id = openTicket({ subject: label[1], category: label[0], channel: 'web', email: b.email.toLowerCase(), name: b.name.trim().slice(0, 80), body: b.message.slice(0, 8000), customerId: req.customer?.email === b.email.toLowerCase() ? req.customer.id : null });
+  const partner = label[0] === 'partner', sales = partner || label[0] === 'sales', customerId = req.customer?.email === b.email.toLowerCase() ? req.customer.id : null;
+  const id = openTicket({ subject: label[1], category: partner ? 'sales' : label[0], channel: 'web', email: b.email.toLowerCase(), name: b.name.trim().slice(0, 80), body: b.message.slice(0, 8000), customerId });
+  if (sales) {
+    const src = sourceOf(req), name = cleanName(b.name) || 'Not given', lead = leadFrom({ email: b.email, name, kind: partner ? 'adviser' : 'person', interest: label[1], customerId, src, event: 'Asked a question on the contact page.', ticketId: id });
+    if (lead.fresh) touch('enquiry', src, { leadId: lead.id, customerId });
+    if (!partner) startSeries('enquiry', b.email, cleanName(b.name));
+  }
   if (['support', 'sales'].includes(label[0])) answer(id);
   res.send(page(req, { title: 'Message received', index: false, body: h`${hero('We have your message', `Your reference is ${ref(id)}. We will reply to ${b.email}.`)}` }));
 });
@@ -113,15 +122,19 @@ pub.post('/newsletter', limit('newsletter', 6, 60), limit('newsletter-mail', 3, 
   if (!isEmail(e)) return said(req, res, 'Check your email address', 'That address does not look right. Go back and try again.', 400);
   if (!req.body.agree) return said(req, res, 'Please tick the box', 'We need your agreement before we can write to you. Go back and tick the box.', 400);
   if (!(await isHuman(req))) return said(req, res, 'Please try again', 'We could not confirm that you are a person. Go back, wait for the check to finish and press Subscribe again.', 400);
-  const until = Date.now() + 30 * 864e5;
-  sendTemplate('newsletter', e, { link: link(`/newsletter/confirm?e=${encodeURIComponent(e)}&t=${until}&s=${sign(`news:${e}:${until}`)}`) });
+  // The link says which kind of website brought them, because it may be opened days later on another device.
+  const until = Date.now() + 30 * 864e5, c = sourceOf(req).channel;
+  sendTemplate('newsletter', e, { link: link(`/newsletter/confirm?e=${encodeURIComponent(e)}&t=${until}&c=${c}&s=${sign(`news:${e}:${until}:${c}`)}`) });
   said(req, res, 'One more step', `We are sending an email to ${e}. Press the button in it to confirm. If it does not arrive, check your spam folder.`);
 });
 pub.all('/newsletter/confirm', (req, res) => {
-  const { e = '', t = '', s = '' } = req.query;
-  if (sign(`news:${e}:${t}`) !== s || Number(t) < Date.now()) return said(req, res, 'This link is not valid', 'It may be too old. You can subscribe again at the foot of any page.', 400);
+  const { e = '', t = '', s = '', c = '' } = req.query;
+  if (sign(`news:${e}:${t}:${c}`) !== s || Number(t) < Date.now()) return said(req, res, 'This link is not valid', 'It may be too old. You can subscribe again at the foot of any page.', 400);
   if (req.method !== 'POST') return res.send(page(req, { title: 'Confirm your subscription', index: false, body: h`${hero('Confirm your subscription', e)}<form method="post" class="wrap band"><button class="btn">Yes, subscribe me</button></form>` }));
+  const was = one('SELECT confirmed FROM contacts WHERE email=?', e);
   run("INSERT INTO contacts(email,source,created,confirmed) VALUES(?,?,?,?) ON CONFLICT(email) DO UPDATE SET unsubscribed=0,source=excluded.source,confirmed=excluded.confirmed", e, `Website newsletter, confirmed ${now().slice(0, 10)}`, now(), now().slice(0, 10));
+  if (!was?.confirmed) touch('newsletter', { channel: Object.hasOwn(CHANNELS, c) ? c : 'direct', campaign: '' });
+  startSeries('newsletter', e);
   said(req, res, 'You are subscribed', 'Thank you. Every email has a link to leave.');
 });
 
@@ -138,7 +151,7 @@ pub.all('/unsubscribe', (req, res) => {
 pub.get('/sitemap.xml', (_q, res) => { const updated = Object.fromEntries(all("SELECT slug,updated FROM articles WHERE status='published'").map((a) => [`/learn/${a.slug}`, a.updated.slice(0, 10)])); res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${publicPages().map(({ path }) => { const day = updated[path] || changedOn(path); return `<url><loc>${SITE_URL}${path}</loc>${day ? `<lastmod>${day}</lastmod>` : ''}</url>`; }).join('')}</urlset>`); });
 // Proves to IndexNow that the pages sent are ours. The key is public by design.
 pub.get('/:key.txt', (req, res, next) => (req.params.key === setting('indexnow_key') ? res.type('text/plain').send(req.params.key) : next()));
-pub.get('/robots.txt', (_q, res) => res.type('text/plain').send(`User-agent: *\nDisallow: /admin\nDisallow: /account\nDisallow: /chat\nDisallow: /market.json\nDisallow: /search\nDisallow: /newsletter\n\nSitemap: ${SITE_URL}/sitemap.xml\n`));
+pub.get('/robots.txt', (_q, res) => res.type('text/plain').send(`User-agent: *\nDisallow: /admin\nDisallow: /account\nDisallow: /chat\nDisallow: /market.json\nDisallow: /search\nDisallow: /newsletter\nDisallow: /call/\nDisallow: /webinars/place/\n\nSitemap: ${SITE_URL}/sitemap.xml\n`));
 pub.get('/.well-known/security.txt', (_q, res) => res.type('text/plain').send(`Contact: ${SITE_URL}/contact\nExpires: ${new Date(Date.now() + 180 * 864e5).toISOString()}\nPolicy: ${SITE_URL}/acceptable-use\nPreferred-Languages: en\n`));
 /** The whole website as plain text, for AI assistants that read a site in one go. */
 pub.get('/llms-full.txt', (_q, res) => res.type('text/plain').send(`# ${setting('company_name')}\n\n> ${STATUS}\n\n${publicPages().map((p) => `## ${p.title}\n${SITE_URL}${p.path}\n\n${p.desc}\n\n${(p.guide ? p.text : p.text.replace(/ \| /g, '\n')).trim()}`).join('\n\n')}\n`));
