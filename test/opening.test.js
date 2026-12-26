@@ -43,7 +43,7 @@ test('only a super admin opens the website, and then no public page says that it
   }
   for (const p of publicPages()) assert.ok(!/\[\[|\{\{/.test(p.title + p.desc + p.text), p.path);
   assert.match(await get('/opening'), /<h2[^>]*>What you can use today<\/h2>/);
-  await press(boss, '0'); assert.match(await get('/opening'), /<td>Not started<\/td><\/tr><\/tbody>/); assert.match(await get('/terms'), /The service is not open for money/);
+  await press(boss, '0'); assert.match(await get('/opening'), /<td data-name="Today">Not started<\/td><\/tr><\/tbody>/); assert.match(await get('/terms'), /The service is not open for money/);
   for (const u of PAGES.keys()) assert.ok(!/\[\[|\]\]|\{\{status/.test(await get(u)), u);
 });
 test('every pair of words is complete', () => {

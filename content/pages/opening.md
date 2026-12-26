@@ -25,7 +25,7 @@ Services open country by country, after local rules have been checked. Your acco
 
 [[## Why so many stages||## Why we opened in stages]]
 
-Crypto companies have failed because money arrived before the controls did. Every stage above answers a question that customers of those companies wish they had asked.
+Crypto companies have failed because money arrived before the controls did. [[Every stage above||Every stage]] answers a question that customers of those companies wish they had asked.
 
 [[## What we will not do in the meantime||## What we will not do]]
 
