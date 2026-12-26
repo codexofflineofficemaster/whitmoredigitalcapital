@@ -24,11 +24,11 @@ export const SETTINGS = {
   guide_weekly: '0', guide_topics: '', guide_next: '0', alert_email: '', push_public: '', push_private: '',
   job_chat_provider: 'anthropic', job_chat_mode: 'auto',
   admin_2fa: '1',
-  nowpayments_test_mode: 'off', nowpayments_sandbox_key: '', nowpayments_key: '', nowpayments_ipn: '', nowpayments_min: '', money_on: '0', invest_on: '0', convert_on: '1', convert_fee: '0', bank_on: '1', crypto_fee: '0', crypto_fee_usd: '1', bank_fee: '1.4', bank_fee_usd: '20', network_costs: '{}', provider_cost: '1', loans_on: '0', loan_ai: '', money_two_person: '1',
-  support_hours: '', fraud_large_usd: '10000', fraud_per_day: '3', fraud_small_usd: '50', fraud_new_days: '7', fraud_quiet_hours: '24', status_since: '', status_slot: '',
-  offsite_endpoint: '', offsite_region: '', offsite_bucket: '', offsite_id: '', offsite_secret: '', offsite_code: '', offsite_code_ok: '', offsite_on: '0',
+  nowpayments_test_mode: 'off', nowpayments_sandbox_key: '', nowpayments_key: '', nowpayments_ipn: '', nowpayments_min: '', money_on: '0', invest_on: '0', convert_on: '1', convert_fee: '0', bank_on: '1', crypto_fee: '0', crypto_fee_usd: '1', bank_fee: '1.4', bank_fee_usd: '20', network_costs: '{"bitcoin":0.5,"ethereum":0.05,"ethereum_token":0.25,"tron":0.1,"tron_token":2,"solana":0.05,"bsc":0.01,"litecoin":0.01,"dogecoin":0.05,"bitcoincash":0.01,"cardano":0.1,"avalanche":0.01}', provider_cost: '1', loans_on: '0', loan_ai: '', money_two_person: '1',
   telegram_token: '', telegram_bot: '', telegram_offset: '', telegram_public: '1', telegram_ask: '1',
   whatsapp_phone: '', whatsapp_account: '', whatsapp_token: '', whatsapp_secret: '', whatsapp_verify: '', whatsapp_number: '', whatsapp_hook: '', whatsapp_public: '1', whatsapp_ask: '0',
+  support_hours: '', fraud_large_usd: '10000', fraud_per_day: '3', fraud_small_usd: '50', fraud_new_days: '7', fraud_quiet_hours: '24', status_since: '', status_slot: '',
+  offsite_endpoint: '', offsite_region: '', offsite_bucket: '', offsite_id: '', offsite_secret: '', offsite_code: '', offsite_code_ok: '', offsite_on: '0',
 };
 export const PROVIDERS = { anthropic: 'Anthropic', openai: 'OpenAI', deepseek: 'DeepSeek' };
 export const JOBS = { chat: 'Live chat, Telegram and WhatsApp', support: 'Email and support tickets', sales: 'Sales questions', marketing: 'Marketing articles' };
