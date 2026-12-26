@@ -5,7 +5,8 @@ CREATE TRIGGER IF NOT EXISTS ${table}_no_delete BEFORE DELETE ON ${table} BEGIN 
   db.exec(`
 CREATE TABLE IF NOT EXISTS money_accounts(
   id TEXT PRIMARY KEY, owner_id INTEGER REFERENCES customers(id) ON DELETE RESTRICT, asset TEXT NOT NULL,
-  bucket TEXT NOT NULL CHECK(bucket IN ('outside','available','held')), CHECK((owner_id IS NULL)=(bucket='outside'))
+  bucket TEXT NOT NULL, -- The company's side has no owner: the outside world, plan results, money lent, and fees earned.
+  CHECK((owner_id IS NULL AND bucket IN ('outside','results','loans','fees')) OR (owner_id IS NOT NULL AND bucket IN ('available','held','invested','pledged')))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS i_money_account ON money_accounts(coalesce(owner_id,0),asset,bucket);
 CREATE TABLE IF NOT EXISTS money_journal(

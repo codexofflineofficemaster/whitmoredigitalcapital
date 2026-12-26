@@ -28,7 +28,7 @@ export function atomic(work) {
   db.exec('BEGIN IMMEDIATE');
   try { const r = work(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; }
 }
-/** owner null is the company's side: crypto that came in from, or went out to, the outside world. */
+/** owner null is the company's side. Its 'outside' account stands for crypto that came in or went out. */
 function account(owner, asset, bucket) {
   const old = one('SELECT id FROM money_accounts WHERE owner_id IS ? AND asset=? AND bucket=?', owner, asset, bucket);
   if (old) return old.id;
@@ -52,8 +52,8 @@ export function move(kind, reference, key, asset, amount, [fromOwner, fromBucket
 /** What a customer holds, by coin and network. */
 export function holdings(owner) {
   const got = new Map();
-  for (const a of all('SELECT * FROM money_accounts WHERE owner_id=?', owner)) { const x = got.get(a.asset) || { asset: a.asset, available: 0n, held: 0n }; x[a.bucket] = sum(a.id); got.set(a.asset, x); }
-  return [...got.values()].filter((x) => x.available + x.held > 0n);
+  for (const a of all('SELECT * FROM money_accounts WHERE owner_id=?', owner)) { const x = got.get(a.asset) || { asset: a.asset, available: 0n, held: 0n, invested: 0n, pledged: 0n }; x[a.bucket] = sum(a.id); got.set(a.asset, x); }
+  return [...got.values()].filter((x) => x.available + x.held + x.invested + x.pledged > 0n);
 }
 /** Checks the whole ledger against itself, the open withdrawals and the credited deposits. Returns the problems found. */
 export function checkBooks() {
