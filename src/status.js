@@ -7,22 +7,30 @@ import { status as feed } from './market.js';
 import { canSend } from './mail.js';
 import { checkClaims } from './claims.js';
 import { depositsOpen } from './money.js';
+import { offers } from './invest.js';
 
 const SLOT = 5 * 60e3, PER_DAY = 288;
 export const HISTORY = 90;
 const fresh = (key, hours) => { const s = feed(key); return !!s.fetched && Date.now() - Date.parse(s.fetched) < hours * 36e5; };
 const healthy = (key) => !one('SELECT error FROM health WHERE key=?', key)?.error;
+// Open to new customers, or still running for someone who joined earlier.
+const investing = (kind) => offers(kind).length > 0 || !!one("SELECT 1 FROM money_investments WHERE kind=? AND status IN ('signing','active')", kind);
+// Reads the setting itself: importing loans.js here would make it load before the ledger that it needs.
+const lending = () => setting('loans_on') === '1' || !!one("SELECT 1 FROM money_loans WHERE status IN ('submitted','approved','pledged','active')");
 /** Each part: name, whether the public page shows it now, and whether it works. */
 export const PARTS = {
   website: ['Website and accounts', () => true, () => true],
   chat: ['Messages and chat', () => true, () => { one('SELECT 1 FROM tickets LIMIT 1'); return true; }],
   email: ['Email from us', () => canSend(), () => healthy('mail')],
   deposits: ['Deposits and withdrawals', () => depositsOpen(), () => healthy('payments')],
+  invest: ['Investment plans', () => investing('invest'), () => healthy('investments')],
+  fixed: ['Fixed-term plan', () => investing('fixed'), () => healthy('investments')],
+  loans: ['Loans', lending, () => healthy('loans')],
   prices: ['Market prices', () => setting('market_on') === '1', () => fresh('prices', 0.5)],
   news: ['News headlines', () => setting('news_on') === '1', () => fresh('news', 3)],
 };
-/** Not open yet, so not measured. Move one to PARTS when it opens. */
-export const closed = () => ['Investment plans', 'Fixed-term plan', 'Loans', ...(depositsOpen() ? [] : ['Deposits and withdrawals'])];
+/** Not open yet, so not measured. */
+export const closed = () => ['deposits', 'invest', 'fixed', 'loans'].filter((k) => !PARTS[k][1]()).map((k) => PARTS[k][0]);
 
 const dayOf = (slot) => new Date(slot * SLOT).toISOString().slice(0, 10);
 /** Records one measurement in each five-minute slot, however often it is called. */

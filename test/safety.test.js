@@ -162,6 +162,13 @@ test('the team is warned once before a complaint is late and once after, and a d
   run('DELETE FROM messages WHERE ticket_id=?', id); run('DELETE FROM tickets WHERE id=?', id); comp.sync(); assert.ok(!one('SELECT 1 FROM complaints WHERE ticket_id=?', id));
 });
 
+test('investments and loans join the status page when they open', async () => {
+  assert.ok(status.closed().includes('Loans')); assert.ok(status.closed().includes('Fixed-term plan'));
+  setSetting('loans_on', '1'); assert.ok(!status.closed().includes('Loans')); assert.equal(status.parts().find((p) => p[0] === 'loans')[2], true);
+  run("INSERT INTO health(key,error,error_at) VALUES('loans','No fresh prices',?) ON CONFLICT(key) DO UPDATE SET error=excluded.error", now());
+  assert.equal(status.parts().find((p) => p[0] === 'loans')[2], false); assert.match((await go('/status')).text, /Loans[\s\S]*Not available right now/);
+  run("DELETE FROM health WHERE key='loans'"); setSetting('loans_on', '0'); assert.ok(status.closed().includes('Loans'));
+});
 test('the status page measures itself, counts gaps, and never rounds up to 100%', async () => {
   assert.match((await go('/status')).text, /Everything that is open is working|Not everything/);
   const S = 5 * 60e3, end = Math.floor(Date.parse('2026-06-10T12:00:00Z') / S);

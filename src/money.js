@@ -15,10 +15,13 @@ import { usdPrice, fx } from './market.js';
 import { sendTemplate, link } from './mail.js';
 import { withdrawalHold } from './fraud.js';
 import { report } from './health.js';
+import { checkTotp, unseal } from './security.js';
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PAYMENT_ID = /^[1-9]\d{0,29}$/;
 const NETWORK = { bitcoin: 'Bitcoin', ethereum: 'Ethereum (ERC-20)', tron: 'Tron (TRC-20)', solana: 'Solana', litecoin: 'Litecoin', dogecoin: 'Dogecoin', bsc: 'BNB Smart Chain (BEP-20)' };
+/** The value in US dollars, or null without a current price. A dollar coin counts as one dollar. */
+export const dollars = (asset, n) => { const p = symbol(asset) === 'USDT' ? 1 : usdPrice(symbol(asset)); return p === null ? null : Number(fromAtomic(asset, n)) * p; };
 export const symbol = (asset) => asset.split(':')[0];
 export const network = (asset) => ({ 'ETH:ethereum': 'Ethereum', 'TRX:tron': 'Tron' })[asset] || NETWORK[asset.split(':')[1]];
 export const assetName = (asset) => `${symbol(asset)} on ${network(asset)}`;
@@ -29,25 +32,36 @@ export const units = (asset, n) => `${fromAtomic(asset, n)} ${symbol(asset)}`;
 export const moneyOpen = (c) => !!c && (depositsOpen() || !!one('SELECT 1 FROM money_accounts WHERE owner_id=?', c.id));
 /** The practice area with made-up money is for development only. It never appears beside real balances on the live website. */
 export const practice = (c) => sandboxEnabled() && !!c && !PROD;
-export const accountReady = (c) => !!(c.kind === 'person' && c.verified && c.totp && !c.disabled);
-function ready(id) {
+export const accountReady = (c) => !!(c.verified && c.totp && !c.disabled);
+/** Companies whose approvers have just agreed to a step. Filled only while that one step runs. */
+const agreed = new Set();
+export function asCompany(id, work) { agreed.add(id); try { return work(); } finally { agreed.delete(id); } }
+export function ready(id, moneyIn = false) {
   const c = one('SELECT * FROM customers WHERE id=?', id);
   if (!moneyOpen(c)) fail('This is not open yet.', 404);
-  if (c.kind !== 'person') fail('Company accounts are not ready yet.');
   if (!accountReady(c)) fail('Confirm your email and turn on two-step login first.');
+  if (c.kind === 'company' && !moneyIn && !agreed.has(id)) fail('This needs the agreement of your company\'s approvers.', 403);
   return c;
 }
-function staff(id) {
+/** Runs a step after a fresh code from the authenticator app. The code is used up only when the step worked. */
+export function withCode(id, code, work) {
+  const c = one('SELECT totp,totp_step FROM customers WHERE id=?', id);
+  if (!c?.totp) fail('Turn on two-step login first.');
+  const step = checkTotp(unseal(c.totp), code, c.totp_step);
+  if (!step) fail('That code is not right or has been used. Wait for the next one.');
+  const r = work(); run('UPDATE customers SET totp_step=? WHERE id=?', step, id); return r;
+}
+export function staff(id, perm = 'money') {
   const a = one('SELECT * FROM admins WHERE id=? AND disabled=0', id);
-  if (!a || !(a.role === 'super' || JSON.parse(a.perms).includes('money'))) fail('Your role does not include deposits and withdrawals.', 403);
+  if (!a || !(a.role === 'super' || JSON.parse(a.perms).includes(perm))) fail(`Your role does not include ${perm === 'loans' ? 'loans' : 'deposits and withdrawals'}.`, 403);
   if (!a.totp || setting('admin_2fa') === '0') fail('Turn on two-step login for admins before handling real money.', 403);
   return a;
 }
-const log = (ref, actor, action) => run('INSERT INTO money_events(ref,actor,action,created) VALUES(?,?,?,?)', ref, actor, action, now());
+export const log = (ref, actor, action) => run('INSERT INTO money_events(ref,actor,action,created) VALUES(?,?,?,?)', ref, actor, action, now());
 export const events = (ref) => all('SELECT * FROM money_events WHERE ref=? ORDER BY id', ref);
-function tell(customer, subject, message) {
+export function tell(customer, subject, message, page = '/account/wallet') {
   const c = one('SELECT name,email FROM customers WHERE id=?', customer);
-  sendTemplate('money', c.email, { name: c.name, subject, message, link: link('/account/wallet') });
+  sendTemplate('money', c.email, { name: c.name, subject, message, link: link(page) });
 }
 
 // ---- Deposits
@@ -81,7 +95,7 @@ function read(d, data) {
   return { id, status: data.payment_status, paid: exact(d.asset, data.actually_paid ?? '0') };
 }
 export async function createDeposit(customer, asset, usd, id) {
-  ready(customer);
+  ready(customer, true);
   if (!depositsOpen()) fail('Deposits are not switched on yet.', 503);
   if (!UUID.test(String(id)) || !Object.hasOwn(CODES, asset)) fail('Choose a coin from the list.');
   if (typeof usd !== 'string' || !/^(0|[1-9]\d{0,6})(\.\d{1,2})?$/.test(usd) || !Number(usd)) fail('Enter an amount in US dollars, for example 25 or 1.50.');
@@ -271,16 +285,20 @@ export function overview(customer, currency) {
   const rate = currency === 'USD' ? 1 : fx()?.perUsd[currency], cur = rate ? currency : 'USD';
   const value = (asset, n) => { const p = usdPrice(symbol(asset)); return n === 0n ? 0 : p === null ? null : Number(fromAtomic(asset, n)) * p * (rate || 1); };
   const total = (rows) => { const v = rows.map(([asset, n]) => value(asset, n)); return { value: v.reduce((a, x) => a + (x ?? 0), 0), missing: v.includes(null) }; };
-  const assets = holdings(customer).map((x) => ({ ...x, value: value(x.asset, x.available + x.held) })).sort((a, b) => (b.value ?? 0) - (a.value ?? 0) || a.asset.localeCompare(b.asset));
-  return { currency: cur, assets, total: total(assets.map((x) => [x.asset, x.available + x.held])), available: total(assets.map((x) => [x.asset, x.available])), held: total(assets.map((x) => [x.asset, x.held])) };
+  const whole = (x) => x.available + x.held + x.invested + x.pledged;
+  const assets = holdings(customer).map((x) => ({ ...x, all: whole(x), value: value(x.asset, whole(x)) })).sort((a, b) => (b.value ?? 0) - (a.value ?? 0) || a.asset.localeCompare(b.asset));
+  const sum = (k) => total(assets.map((x) => [x.asset, x[k]]));
+  return { currency: cur, rate: rate || 1, assets, total: sum('all'), available: sum('available'), held: sum('held'), invested: sum('invested'), pledged: sum('pledged') };
 }
-const KIND = { deposit: 'Deposit', withdrawal: 'Withdrawal sent', hold: 'Withdrawal on hold', release: 'Withdrawal returned' };
+export const KIND = { deposit: 'Deposit', withdrawal: 'Withdrawal sent', hold: 'Withdrawal on hold', release: 'Withdrawal returned',
+  invest: 'Moved into an investment', invest_back: 'Investment cancelled', invest_paid: 'Investment paid out', return: 'Investment result', correction: 'Corrected result',
+  pledge: 'Pledged for a loan', unpledge: 'Pledge returned', loan: 'Loan paid out', loan_fee: 'Loan arrangement fee', repay: 'Loan repayment', pledge_sold: 'Pledged crypto sold', loan_left: 'Left over after a sale', interest: 'Loan interest' };
 /** One line for each posted movement of the customer's money, newest first. */
 export const activity = (customer, max = 100) => all(`SELECT j.id,j.kind,j.reference,j.created,a.asset,
-    max(CASE WHEN a.bucket='available' THEN e.delta END) available, max(CASE WHEN a.bucket='held' THEN e.delta END) held
+    max(CASE WHEN a.bucket='available' THEN e.delta END) available, max(CASE WHEN a.bucket='held' THEN e.delta END) held, max(CASE WHEN a.bucket IN ('invested','pledged') THEN e.delta END) kept
   FROM money_journal j JOIN money_entries e ON e.journal_id=j.id JOIN money_accounts a ON a.id=e.account_id
   WHERE a.owner_id=? GROUP BY j.id,a.asset ORDER BY j.created DESC,j.rowid DESC LIMIT ?`, customer, max)
-  .map((x) => ({ ...x, name: KIND[x.kind] || x.kind, delta: x.available ?? x.held }));
+  .map((x) => ({ ...x, name: KIND[x.kind] || x.kind, delta: x.available ?? x.held ?? x.kept }));
 
 // ---- For staff
 export function queues() {
@@ -291,19 +309,19 @@ export function queues() {
     deposits: all('SELECT d.*,c.name,c.email FROM money_deposits d JOIN customers c ON c.id=d.customer_id ORDER BY d.created DESC LIMIT 50'),
   };
 }
-const boss = (id) => { const a = staff(id); if (a.role !== 'super') fail('Only a super admin can change this.', 403); return a; };
+export const superAdmin = (id) => { const a = staff(id); if (a.role !== 'super') fail('Only a super admin can change this.', 403); return a; };
 /** A key is saved only after NOWPayments has accepted it. */
 export async function connect(admin, { key = '', ipn = '' }) {
-  const who = boss(admin), k = String(key).trim(), secret = String(ipn).trim();
+  const who = superAdmin(admin), k = String(key).trim(), secret = String(ipn).trim();
   if (!k && !secret) fail('Paste the API key, the IPN secret, or both.');
   if ((k && !/^[!-~]{8,256}$/.test(k)) || (secret && !/^[!-~]{8,256}$/.test(secret))) fail('That does not look right. Copy it again from NOWPayments.');
   if (k) { await call('/currencies', { key: k }); await refreshMinimums(k); setSetting('nowpayments_key', k); report('payments'); }
   if (secret) setSetting('nowpayments_ipn', secret);
   audit(who, 'Changed the NOWPayments connection', [k && 'API key saved', secret && 'IPN secret saved'].filter(Boolean).join(', '));
 }
-export function disconnect(admin) { const who = boss(admin); for (const k of ['nowpayments_key', 'nowpayments_ipn', 'nowpayments_min']) setSetting(k, ''); setSetting('money_on', '0'); audit(who, 'Removed the NOWPayments connection'); }
+export function disconnect(admin) { const who = superAdmin(admin); for (const k of ['nowpayments_key', 'nowpayments_ipn', 'nowpayments_min']) setSetting(k, ''); setSetting('money_on', '0'); audit(who, 'Removed the NOWPayments connection'); }
 export function saveRules(admin, { two_person, on }) {
-  const who = boss(admin);
+  const who = superAdmin(admin);
   if (on === '1' && !connected()) fail('Connect NOWPayments before switching deposits on.');
   setSetting('money_two_person', two_person === '0' ? '0' : '1'); setSetting('money_on', on === '1' ? '1' : '0');
   audit(who, 'Changed the deposit and withdrawal rules', `Deposits ${on === '1' ? 'on' : 'off'}; ${twoPerson() ? 'two people' : 'one person'} for each withdrawal`);

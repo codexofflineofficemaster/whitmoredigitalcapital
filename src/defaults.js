@@ -24,7 +24,7 @@ export const SETTINGS = {
   guide_weekly: '0', guide_topics: '', guide_next: '0', alert_email: '', push_public: '', push_private: '',
   job_chat_provider: 'anthropic', job_chat_mode: 'auto',
   admin_2fa: '1',
-  nowpayments_test_mode: 'off', nowpayments_sandbox_key: '', nowpayments_key: '', nowpayments_ipn: '', nowpayments_min: '', money_on: '0', money_two_person: '1',
+  nowpayments_test_mode: 'off', nowpayments_sandbox_key: '', nowpayments_key: '', nowpayments_ipn: '', nowpayments_min: '', money_on: '0', invest_on: '0', loans_on: '0', loan_ai: '', money_two_person: '1',
   support_hours: '', fraud_large_usd: '10000', fraud_per_day: '3', fraud_small_usd: '50', fraud_new_days: '7', fraud_quiet_hours: '24', status_since: '', status_slot: '',
   offsite_endpoint: '', offsite_region: '', offsite_bucket: '', offsite_id: '', offsite_secret: '', offsite_code: '', offsite_code_ok: '', offsite_on: '0',
   telegram_token: '', telegram_bot: '', telegram_offset: '', telegram_public: '1', telegram_ask: '1',
@@ -35,7 +35,7 @@ export const JOBS = { chat: 'Live chat, Telegram and WhatsApp', support: 'Email 
 export const MODES = { auto: 'Auto', semi: 'Semi-auto', manual: 'Manual' };
 export const PERMS = {
   tickets: 'Tickets and chat', remove: 'Delete tickets and chats', customers: 'Customers', plans: 'Plans and loans', content: 'Pages and articles', email: 'Email designs and outbox',
-  kyc_review: 'Designated legal identity reviewer (sensitive evidence)', sandbox_money: 'Simulated funds review', money: 'Deposits and withdrawals (real money)', fraud: 'Fraud alerts',
+  kyc_review: 'Designated legal identity reviewer (sensitive evidence)', sandbox_money: 'Simulated funds review', money: 'Deposits, withdrawals and investments (real money)', loans: 'Loan applications, documents and payouts (real money)', fraud: 'Fraud alerts',
   contacts: 'Newsletters and contacts', ai: 'AI settings', settings: 'Company, email server, messaging apps and countries', audit: 'Activity log',
 };
 
