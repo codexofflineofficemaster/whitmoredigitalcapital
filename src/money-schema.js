@@ -5,7 +5,8 @@ CREATE TRIGGER IF NOT EXISTS ${table}_no_delete BEFORE DELETE ON ${table} BEGIN 
   db.exec(`
 CREATE TABLE IF NOT EXISTS money_accounts(
   id TEXT PRIMARY KEY, owner_id INTEGER REFERENCES customers(id) ON DELETE RESTRICT, asset TEXT NOT NULL,
-  bucket TEXT NOT NULL CHECK(bucket IN ('outside','available','held')), CHECK((owner_id IS NULL)=(bucket='outside'))
+  bucket TEXT NOT NULL, -- The company's side has no owner: the outside world, plan results, money lent, and fees earned.
+  CHECK((owner_id IS NULL AND bucket IN ('outside','results','loans','fees')) OR (owner_id IS NOT NULL AND bucket IN ('available','held','invested','pledged')))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS i_money_account ON money_accounts(coalesce(owner_id,0),asset,bucket);
 CREATE TABLE IF NOT EXISTS money_journal(
@@ -21,6 +22,11 @@ CREATE TRIGGER IF NOT EXISTS money_entries_closed BEFORE INSERT ON money_entries
 ${frozen('money_accounts')}
 ${frozen('money_journal', 'WHEN OLD.posted=1')}
 ${frozen('money_entries')}
+-- What a coin was worth when each entry was made, for statements and tax records. An entry made without a current price has no row.
+CREATE TABLE IF NOT EXISTS money_prices(journal_id TEXT PRIMARY KEY REFERENCES money_journal(id) ON DELETE RESTRICT, usd TEXT NOT NULL, fx_day TEXT);
+CREATE TABLE IF NOT EXISTS money_fx(day TEXT PRIMARY KEY, per_usd TEXT NOT NULL);
+${frozen('money_prices')}
+${frozen('money_fx')}
 CREATE TABLE IF NOT EXISTS money_deposits(
   id TEXT PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE RESTRICT,
   parent_id TEXT REFERENCES money_deposits(id) ON DELETE RESTRICT,
