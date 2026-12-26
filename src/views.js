@@ -18,9 +18,9 @@ export const NAV = [
 const GROUP = new Map(NAV.flatMap(([t, u]) => (typeof u === 'string' ? [] : u.map(([l]) => [l, t]))));
 const FOOT = [
   ['Invest and borrow', [['/investment-options', 'Ways to invest'], ['/invest', 'Investment plans'], ['/fixed-term', 'Fixed-term plan'], ['/compare', 'Compare plans'], ['/loans', 'Loans'], ['/how-borrowing-works', 'How borrowing works'], ['/companies', 'For companies'], ['/fees', 'Fees']]],
-  ['Learn', [['/learn', 'Guides'], ['/glossary', 'Glossary'], ['/tools', 'Calculators'], ['/markets', 'Crypto prices'], ['/news', 'Crypto news'], ['/tax', 'Tax and records']]],
-  ['Trust', [['/about', 'About Whitmore'], ['/opening', 'What opens, and when'], ['/transparency', 'Transparency'], ['/custody', 'Custody'], ['/security', 'Security'], ['/avoid-scams', 'Avoid scams'], ['/how-we-use-ai', 'How we use AI']]],
-  ['Support', [['/help', 'Help'], ['/contact', 'Contact us'], ['/complaints', 'Complaints'], ['/status', 'Service status'], ['/app', 'Get the app'], ['/who-can-join', 'Who can join'], ['/site-map', 'Site map']]],
+  ['Learn', [['/learn', 'Guides'], ['/glossary', 'Glossary'], ['/tools', 'Calculators'], ['/markets', 'Crypto prices'], ['/news', 'Crypto news'], ['/webinars', 'Webinars'], ['/tax', 'Tax and records']]],
+  ['Trust', [['/about', 'About Whitmore'], ['/opening', 'What opens, and when'], ['/transparency', 'Transparency'], ['/custody', 'Custody'], ['/security', 'Security'], ['/avoid-scams', 'Avoid scams'], ['/reviews', 'Reviews'], ['/how-we-use-ai', 'How we use AI']]],
+  ['Support', [['/help', 'Help'], ['/contact', 'Contact us'], ['/book-a-call', 'Book a call'], ['/complaints', 'Complaints'], ['/status', 'Service status'], ['/app', 'Get the app'], ['/who-can-join', 'Who can join'], ['/site-map', 'Site map']]],
   ['Legal', [['/terms', 'Terms'], ['/privacy', 'Privacy'], ['/cookies', 'Cookies'], ['/risk', 'Risk'], ['/disclosures', 'Disclosures'], ['/aml-policy', 'Financial crime'], ['/accessibility', 'Accessibility'], ['/legal', 'All legal pages']]],
 ];
 /** A file from the public folder, with a stamp in its address so that browsers fetch it again after a change. */
@@ -65,7 +65,7 @@ ${cls !== 'admin' && h`<p class="status">${STATUS}</p>`}
 <nav id="nav" aria-label="Main">${cls === 'admin' ? h`<a href="/">View the site</a>` : NAV.map(([t, u]) => (typeof u === 'string' ? h`<a href="${u}" ${here(req, u)}>${t}</a>` : h`<details name="nav"><summary>${t}</summary><div class="${u.length > 9 ? 'three' : u.length > 5 ? 'two' : ''}">${u.map(([l, n, d]) => h`<a href="${l}" ${here(req, l)}><b>${n}</b><small>${d}</small></a>`)}</div></details>`))}
 ${cls !== 'admin' && h`<a class="find-link" href="/search" ${here(req, '/search')}><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.500" cy="8.500" r="5.500"/><path d="M13 13l5 5"/></svg><span>Search</span></a><a class="btn small" href="${req.customer ? '/account' : '/login'}">${req.customer ? 'My account' : 'Log in'}</a>`}</nav></header>
 <main id="main">${body}</main>
-${cls !== 'admin' && h`<footer><div class="wrap news-in"><div><h2>Hear when something opens</h2><p>New guides, new pages and each stage as it is finished. No price tips, and no more than two emails a month.</p></div>${signup(req)}</div>
+${cls !== 'admin' && h`<footer><div class="wrap news-in"><div><h2>Hear when something opens</h2><p>New guides, new pages and each stage as it is finished. No price tips. After a short welcome, no more than two emails a month.</p></div>${signup(req)}</div>
 <div class="wrap foot"><div><a class="brand" href="/">${mark}<span>Whitmore <small>Digital Capital</small></span></a><p>${STATUS}</p><p class="row"><button class="linkish" id="install" hidden>Install the app</button>${socials().map(([n, u]) => h`<a href="${u}" rel="noopener me" target="_blank">${n}</a>`)}</p>${appIcons('foot-apps')}</div>
 ${FOOT.map(([t, u]) => h`<nav aria-label="${t}"><b>${t}</b>${u.map(([l, n]) => h`<a href="${l}">${n}</a>`)}</nav>`)}</div>
 <div class="wrap fine"><p>Digital assets are volatile and you may lose some or all of your money. Crypto assets and investments are not bank deposits and are not FDIC insured. Nothing on this website is an offer or personal advice.</p><p>&copy; ${new Date().getUTCFullYear()} ${setting('legal_name') || name}. <a href="#main">Back to top</a></p></div></footer>

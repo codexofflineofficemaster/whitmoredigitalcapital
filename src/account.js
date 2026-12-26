@@ -17,6 +17,11 @@ import { openCountries } from './pages.js';
 import { personalData, closeAccount, hasRetainedRecords } from './privacy.js';
 import { platformCustomer } from './platform-web.js';
 import { sandboxEnabled } from './platform-ledger.js';
+import { sourceOf, heardOf, HEARD_OPTIONS, touch } from './sources.js';
+import { openedAccount, confirmedAccount, leadFrom } from './sales.js';
+import { startSeries } from './series.js';
+import { reviewsOn } from './reviews.js';
+import { reviewPages } from './sales-web.js';
 
 export const account = Router();
 export { openCountries };
@@ -31,6 +36,7 @@ ${field('Email', 'email', { type: 'email', value: v.email, attrs: 'autocomplete=
 <label>Country<select name="country" required><option value="">Choose</option>${Object.entries(openCountries()).map(([r, l]) => h`<optgroup label="${r}">${l.map((c) => [countryName(c), c]).sort().map(([n, c]) => h`<option value="${c}" ${raw(v.country === c ? 'selected' : '')}>${n}</option>`)}</optgroup>`)}</select></label>
 ${select('Home currency', 'currency', CURRENCIES.map((c) => [c, c]), v.currency || 'USD')}
 ${field('Password', 'password', { type: 'password', hint: 'At least 12 characters', attrs: PW })}
+${select('How did you hear about us?', 'heard', HEARD_OPTIONS, v.heard || '')}
 <label class="check"><input type="checkbox" name="agree" required> <span>I am 18 or over and accept the <a href="/terms" target="_blank">terms of use</a>, the <a href="/privacy" target="_blank">privacy notice</a> and <a href="/electronic-documents" target="_blank">electronic documents</a>.</span></label>
 ${humanBox()}<button class="btn">Create account</button><p>Already have one? <a href="/login">Log in</a></p></form>`;
 account.get('/register', (req, res) => (req.customer ? res.redirect('/account') : res.send(box(req, 'Create an account', regForm()))));
@@ -44,13 +50,18 @@ account.post('/register', limit('register', 8, 60), async (req, res) => {
   const pw = await hashPassword(b.password);
   if (one('SELECT 1 FROM customers WHERE email=?', email)) return res.status(400).send(box(req, 'Create an account', regForm(b), note('bad', 'We could not create that account. If you already have one, log in or reset your password.')));
   const id = Number(run('INSERT INTO customers(email,password,kind,name,company,country,currency,created,accepted) VALUES(?,?,?,?,?,?,?,?,?)', email, pw, b.kind === 'company' ? 'company' : 'person', b.name.trim().slice(0, 80), b.kind === 'company' ? b.company.trim().slice(0, 120) : null, b.country, b.currency, now(), `${when(now())}, version of ${setting('legal_date')}`).lastInsertRowid);
+  openedAccount({ id, email }, sourceOf(req), heardOf(b.heard));
   sendTemplate('verify', email, { name: b.name, link: link(`/verify?t=${makeToken('verify', id, 864e5)}`) });
   startSession(res, 'customer', id, 'full');
   res.redirect('/account');
 });
 account.get('/verify', (req, res) => {
   const t = useToken('verify', req.query.t);
-  if (t) run('UPDATE customers SET verified=1 WHERE id=?', t.user_id);
+  if (t) {
+    run('UPDATE customers SET verified=1 WHERE id=?', t.user_id);
+    const c = one('SELECT * FROM customers WHERE id=?', t.user_id);
+    if (c) { confirmedAccount(c); startSeries('account', c.email, c.name); }
+  }
   res.status(t ? 200 : 400).send(box(req, t ? 'Email confirmed' : 'Link expired', h`<p>${t ? 'Thank you. Your email address is confirmed.' : 'This link has been used or is too old. You can send a new one from your account.'}</p><p><a class="btn" href="/account">Go to my account</a></p>`));
 });
 
@@ -101,12 +112,13 @@ account.post('/reset', limit('reset', 10, 60), async (req, res) => {
 const tabs = (req, title, body, msg, actions = '') => {
   const c = req.customer, m = ['/account/messages', 'Messages', 'chat'];
   return panel(req, { title, body, msg, actions, kind: 'client', logout: '/logout', exact: ['/account'], user: { name: c.company || c.name, note: c.email },
-    groups: [['', [['/account', 'Overview', 'home']]], ['Money', [['/account/invest', 'Investments', 'plans'], ['/account/loans', 'Loans', 'loan'], ['/account/wallet', 'Wallet', 'wallet']]], ['Research', [['/account/markets', 'Markets', 'chart'], ['/learn', 'Guides', 'book']]], ['Account', [m, ['/account/verification', 'Identity verification', 'shield'], ...(sandboxEnabled() ? [['/account/sandbox', 'Sandbox wallet', 'wallet']] : []), ['/account/settings', 'Settings', 'gear'], ['/', 'Back to the website', 'page']]]],
+    groups: [['', [['/account', 'Overview', 'home']]], ['Money', [['/account/invest', 'Investments', 'plans'], ['/account/loans', 'Loans', 'loan'], ['/account/wallet', 'Wallet', 'wallet']]], ['Research', [['/account/markets', 'Markets', 'chart'], ['/learn', 'Guides', 'book']]], ['Account', [m, ['/account/verification', 'Identity verification', 'shield'], ...(sandboxEnabled() ? [['/account/sandbox', 'Sandbox wallet', 'wallet']] : []), ...(reviewsOn() ? [['/account/review', 'Your review', 'star']] : []), ['/account/settings', 'Settings', 'gear'], ['/', 'Back to the website', 'page']]]],
     tabs: [['/account', 'Home', 'home'], ['/account/invest', 'Invest', 'plans'], ['/account/loans', 'Loans', 'loan'], ['/account/wallet', 'Wallet', 'wallet'], ['/account/markets', 'Markets', 'chart']] });
 };
 account.use('/account', needCustomer);
 dashboard(account, tabs);
 platformCustomer(account, tabs);
+reviewPages(account, tabs);
 account.post('/account/verify', limit('verify', 4, 60), (req, res) => { if (!req.customer.verified) sendTemplate('verify', req.customer.email, { name: req.customer.name, link: link(`/verify?t=${makeToken('verify', req.customer.id, 864e5)}`) }); res.redirect('/account'); });
 
 export const thread = (list) => h`<div class="thread">${list.map((m) => h`<article class="${m.author}"><header>${{ customer: 'Customer', agent: 'Whitmore team', ai: 'Whitmore AI assistant', bot: 'Whitmore assistant', event: 'Update', note: 'Internal note', draft: 'AI draft' }[m.author]}<time>${when(m.created)}</time></header>${md(m.body)}</article>`)}</div>`;
@@ -119,6 +131,7 @@ account.post('/account/messages', limit('ticket', 10, 60), (req, res) => {
   if (!b.subject?.trim() || !b.message?.trim()) return res.redirect('/account/messages');
   const category = ['support', 'sales', 'complaint'].includes(b.category) ? b.category : 'support';
   const id = openTicket({ subject: b.subject.slice(0, 120), category, channel: 'account', email: c.email, name: c.name, body: b.message.slice(0, 8000), customerId: c.id });
+  if (category === 'sales' && c.verified) { const src = sourceOf(req), lead = leadFrom({ email: c.email, name: c.name, company: c.company, kind: c.kind, interest: 'Investment plans or loans', customerId: c.id, src, event: 'Asked a question from their account.', ticketId: id }); if (lead.fresh) touch('enquiry', src, { leadId: lead.id, customerId: c.id }); }
   if (category !== 'complaint') answer(id);
   res.redirect(`/account/messages/${id}`);
 });
