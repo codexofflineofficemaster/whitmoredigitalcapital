@@ -166,6 +166,13 @@ test('reviews: only real account holders, never rewritten, and a bad one cannot 
   // Everyone is asked once, except people who left or already wrote one.
   const other = await register(client(), 'ask@example.com'); run('UPDATE customers SET verified=1'); run('UPDATE customers SET created=? WHERE id IN (?,?)', ago(40), other.id, cust.id); askForReviews(); askForReviews(); assert.equal(mails('ask@example.com', 'How has it%').length, 1); assert.equal(mails(e, 'How has it%').length, 0);
 });
+test('a first real deposit counts the customer once, and one that was not credited does not', async () => {
+  const c = await register(client(), 'paid@example.com'), count = () => one("SELECT count(*) n FROM sales_touches WHERE kind='customer' AND customer_id=?", c.id).n;
+  S.leadFrom({ email: c.email, name: c.name, customerId: c.id, event: 'Asked' });
+  const deposit = (id, credit) => run("INSERT INTO money_deposits(id,customer_id,asset,price_usd,status,credit,created,updated) VALUES(?,?,'BTC:bitcoin','1','finished',?,?,?)", id, c.id, credit, now(), now());
+  deposit('d1', 'review'); S.countCustomers(); assert.equal(count(), 0);
+  deposit('d2', 'credited'); deposit('d3', 'credited'); S.countCustomers(); S.countCustomers(); assert.equal(count(), 1); assert.equal(one('SELECT stage FROM sales_leads WHERE email=?', c.email).stage, 'customer');
+});
 test('a copy of someone’s information includes sales, and closing the account removes it', () => {
   const c = one("SELECT * FROM customers WHERE email='lead@example.com'"), d = personalData(c.id); assert.equal(d.sales.enquiry.came_from, 'partner'); const before = one("SELECT count(*) n FROM sales_touches WHERE channel='partner'").n;
   closeAccount(c.id); assert.equal(one("SELECT 1 FROM sales_leads WHERE email='lead@example.com'"), undefined); assert.equal(one("SELECT 1 FROM sales_runs WHERE email='lead@example.com'"), undefined);

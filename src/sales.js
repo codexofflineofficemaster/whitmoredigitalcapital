@@ -34,7 +34,7 @@ export function advance(id, stage) {
   if (l && (l.stage === 'closed' || ORDER.indexOf(stage) > ORDER.indexOf(l.stage))) { run('UPDATE sales_leads SET stage=? WHERE id=?', stage, id); log(id, `Stage: ${STAGES[stage]}.`); }
 }
 /**
- * Call this once somebody has really put money in or taken a loan. The channel report counts each customer once,
+ * For somebody who has really put money in or taken a loan. The channel report counts each customer once,
  * under the channel that first brought them. Calling it again does nothing.
  */
 export function becameCustomer({ customerId = null, leadId = null }) {
@@ -44,6 +44,11 @@ export function becameCustomer({ customerId = null, leadId = null }) {
   touch('customer', first, { customerId: c, leadId: l?.id ?? null });
   if (l) advance(l.id, 'customer');
   return true;
+}
+/** Reads the real money records, so nothing here can hold up a deposit or a loan. */
+export function countCustomers() {
+  for (const { id } of all(`SELECT customer_id id FROM (SELECT customer_id FROM money_deposits WHERE credit='credited' UNION SELECT customer_id FROM money_loans WHERE start_day IS NOT NULL)
+    WHERE customer_id NOT IN (SELECT customer_id FROM sales_touches WHERE kind='customer' AND customer_id IS NOT NULL)`)) becameCustomer({ customerId: id });
 }
 /** A new account. Someone who asked a question first keeps the channel that brought them then. */
 export function openedAccount(c, src, heard) {

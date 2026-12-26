@@ -19,7 +19,7 @@ The Email series page uses the "Newsletters, email series and contacts" permissi
 
 ## For developers
 
-- When a customer first puts in real money or takes a loan, call `becameCustomer({ customerId })` from `src/sales.js`, outside a rollback. It counts the customer once, under the channel that first brought them. Until something calls it, "Customers" counts only people the team moves to that stage.
+- Every minute, `countCustomers` in `src/sales.js` looks for people whose first real deposit was credited or whose first loan was paid out. It counts each one once, under the channel that first brought them, and moves their enquiry to "Customer".
 - `salesSchema` runs at every start and can be repeated safely, so it takes no number in `STEPS`.
 - Visits are matched in memory for up to a day, using a keyed code of the IP address and browser. The key is lost at restart. Only daily totals reach the database. Nothing is stored on the visitor's device.
 - Every email in a series goes through `queueMarketing`, which adds the unsubscribe link. `flushOutbox` checks again before sending.

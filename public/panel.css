@@ -46,3 +46,10 @@
 .sandbox-document-body { white-space: pre-wrap; overflow-wrap: anywhere; }
 /* Sales */
 .trail-log{list-style:none;margin:0;padding:0}.trail-log li{margin:0;padding:11px 0;border-top:1px solid var(--rule)}.trail-log li:first-child{border:0}.trail-log small{display:block;color:var(--soft)}.trail-log .said{background:#fff0c7;padding:11px 14px;border:0;border-radius:11px;margin:6px 0}.todo-tasks{list-style:none;margin:0 0 16px;padding:0}.todo-tasks li{display:flex;align-items:center;gap:12px;margin:0;padding:10px 0;border-top:1px solid var(--rule)}.todo-tasks li:first-child{border:0}.todo-tasks li>div{flex:1}.todo-tasks small{display:block;color:var(--soft)}.late small{color:#a5321a}.num td:not(:first-child),.num th:not(:first-child){text-align:right;font-variant-numeric:tabular-nums}.app .rate{display:grid;gap:4px}.week{display:grid;gap:8px}.week div{display:grid;grid-template-columns:110px minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:center}.week input{margin:0!important}.app .stars{color:#a8590c}
+
+/* Investments, loans and statements */
+.use{display:block}.use small{color:var(--soft)}
+.health b{font-size:34px;margin-right:8px}.health.good span{color:var(--good)}.health.warn span,.health.sale span{color:var(--bad);font-weight:600}
+.card meter{width:100%;height:14px}.card td meter{width:90px;vertical-align:middle}
+.trend svg{width:100%;height:160px}
+@media print{.app .rail,.app .tabbar,.app .chat-open,.app .chat,.app .status,.app .acts,.app .cookie{display:none!important}.app .stage{margin:0;padding:0}.app .card{box-shadow:none;break-inside:avoid-page}.app .scroll{overflow:visible}}

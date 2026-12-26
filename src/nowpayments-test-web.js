@@ -29,6 +29,7 @@ export function adminProviderTest(admin,show) {
     const credentialLabels={accepted:'Authenticated currency query returned successfully',rejected:'Credential rejected by provider',http_error:'Provider returned an HTTP error',unexpected_response:'Unexpected provider response',unreachable:'Connection unavailable'};
     const label={reachable:'API reachable',http_error:'HTTP error',unexpected_response:'Unexpected response',unreachable:'Connection unavailable'};
     return show(req,'NOWPayments payment gateway',h`
+    ${card('NOWPayments has closed its sandbox',h`<p>Real payments are set up under <a href="/admin/money">Deposits and withdrawals</a>. The checks below that use the sandbox no longer work.</p>`)}
     ${sandboxEnabled()&&card('Local payment sandbox',h`<p>Enabled for test accounts. No API key is needed. This simulates NOWPayments events locally and does not contact NOWPayments.</p><a class="btn" href="/admin/sandbox">Manage assets and test payments</a>`)}
     ${card('Provider connectivity',h`<p>Verify the public production and sandbox API endpoints without a key, wallet or transaction. This check does not verify account eligibility, payments, settlement or readiness to collect customer funds.</p>
       ${availability?h`<p>Production: <strong>${label[availability.production]}</strong></p><p>Sandbox: <strong>${label[availability.sandbox]}</strong></p><small>Last checked: ${availability.checked}</small>`:h`<p>No connectivity check recorded.</p>`}

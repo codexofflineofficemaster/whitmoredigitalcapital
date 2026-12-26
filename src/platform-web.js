@@ -16,6 +16,9 @@ import { customerWallet, adminWallet } from './sandbox-wallet-web.js';
 import { customerReports, adminReports } from './sandbox-reports-web.js';
 import { customerCompany, adminCompany } from './sandbox-company-web.js';
 import { adminCRM } from './sandbox-crm-web.js';
+import { moneyAdmin } from './money-web.js';
+import { investAdmin } from './invest-web.js';
+import { loanAdmin } from './loans-web.js';
 import { adminProviderTest } from './nowpayments-test-web.js';
 
 const error = (res,e) => {
@@ -66,6 +69,9 @@ export function platformCustomer(account,tabs) {
 
 }
 export function platformAdmin(admin,show) {
+  moneyAdmin(admin,show);
+  investAdmin(admin,show);
+  loanAdmin(admin,show);
   adminProducts(admin,show);
   adminDocuments(admin,show);
   adminWallet(admin,show);
@@ -91,7 +97,7 @@ export function platformAdmin(admin,show) {
       ${card('Payment gateway',h`<p>Official NOWPayments test API: ${testEnvironment()?h`<a href="/admin/sandbox/nowpayments">Configure or run provider tests</a>`:'Unavailable on this instance'}. Live payment collection is disabled.</p>`)}
       ${card('Identity verification',h`<p>${v.verificationEnabled()?h`Fictional evidence only. <a href="/admin/verification">Designated legal reviewers</a>.`:'Not open. Real identity evidence must not be uploaded.'}</p>`)}
       ${card('Development modules',h`<ul class="list">${modules.map(([name,url])=>h`<li><strong>${name}</strong><p>${sandbox?h`<a href="${url}">Open internal rehearsal</a> (fictional records only)`:'Not open on this site. Internal development workflow only.'}</p></li>`)}</ul>`)}
-      ${card('Customer access',h`<p>Customer deposits, withdrawals and investment services remain closed. Provider tests do not update any customer balances.</p>`) }
+      ${card('Customer access',h`<p>Customer deposits, withdrawals and investment services are switched on under <a href="/admin/money">Deposits and withdrawals</a>. Investments and loans are not open.</p>`)}
     `));
   });
   const url='/verification';
