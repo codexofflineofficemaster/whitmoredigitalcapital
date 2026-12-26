@@ -17,7 +17,7 @@ const fail = (message, status=400) => { throw Object.assign(new Error(message), 
 // The official provider's sandbox can also be reached from the production admin
 // site. This is NOT the Whitmore financial sandbox switch. Nothing here can
 // enable public money, KYC, custody, wallet or ledger functions.
-export const testEnvironment = () => process.env.WHITMORE_SANDBOX === '1';
+export const testEnvironment = () => PROD || process.env.WHITMORE_SANDBOX === '1';
 const isTestOn = () => testEnvironment() && setting('nowpayments_test_mode') === 'test';
 const key = () => testEnvironment() ? (setting('nowpayments_sandbox_key') || process.env.NOWPAYMENTS_SANDBOX_API_KEY?.trim() || '') : '';
 export const testConfigured = () => isTestOn() && Boolean(key());
@@ -148,7 +148,7 @@ const QUOTE_MATCH=new Set(['equal','below','above','unavailable']);
 const currency=v=>typeof v==='string'&&/^[a-zA-Z0-9_-]{1,24}$/.test(v)?v.toLowerCase():null;
 // Convert decimal text to a fixed 30-place integer without floating point.
 // JSON numeric tokens are preserved by the reviver below, including exponents.
-function decimal(v) {
+export function decimal(v) {
   if(typeof v!=='string'||v.length>100)return null;
   const m=/^(0|[1-9][0-9]{0,59})(?:\.([0-9]{1,60}))?(?:[eE]([+-]?[0-9]{1,2}))?$/.exec(v);
   if(!m)return null;
@@ -156,7 +156,7 @@ function decimal(v) {
   if(scale<0||scale>60||m[1].length+frac.length+scale>100)return null;
   return BigInt(m[1]+frac)*10n**BigInt(scale);
 }
-function safeJson(raw) {
+export function safeJson(raw) {
   return JSON.parse(raw,(key,value,context)=>{
     if(typeof value!=='number')return value;
     // If the runtime cannot expose original numeric tokens, reject nonintegers

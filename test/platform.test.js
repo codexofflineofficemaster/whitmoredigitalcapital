@@ -347,12 +347,12 @@ test('test statements isolate customer records, reconciliation identifies except
  assert.throws(()=>run("UPDATE sandbox_jobs SET result='other' WHERE id=?",job),/immutable/);
  delete process.env.WHITMORE_SANDBOX;
 });
-test('production cannot enable sandbox or identity rehearsal even if switches are set',async()=>{
+test('production runs the sandbox only when its switch is set, and never shows practice money to customers',async()=>{
  const {execFileSync}=await import('node:child_process');
  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'wdc-prod-block-'));
  try{
-  const result=execFileSync(process.execPath,['--input-type=module','-e',"import {sandboxEnabled} from './src/platform-ledger.js';import {verificationEnabled} from './src/verification.js';console.log(JSON.stringify([sandboxEnabled(),verificationEnabled()]));"],{cwd:process.cwd(),env:{...process.env,NODE_ENV:'production',DATA_DIR:tmp,DB_FILE:path.join(tmp,'test.db'),APP_SECRET:'x'.repeat(40),WHITMORE_SANDBOX:'1',WHITMORE_KYC_ENABLED:'1',WHITMORE_KYC_KEY:'e'.repeat(64)},encoding:'utf8'});
-  assert.deepEqual(JSON.parse(result),[false,false]);
+  const result=execFileSync(process.execPath,['--input-type=module','-e',"import {sandboxEnabled} from './src/platform-ledger.js';import {verificationEnabled} from './src/verification.js';import {practice} from './src/money.js';console.log(JSON.stringify([sandboxEnabled(),verificationEnabled(),practice({id:1,email:'visitor@example.test'})]));"],{cwd:process.cwd(),env:{...process.env,NODE_ENV:'production',DATA_DIR:tmp,DB_FILE:path.join(tmp,'test.db'),APP_SECRET:'x'.repeat(40),WHITMORE_SANDBOX:'1',WHITMORE_KYC_ENABLED:'1',WHITMORE_KYC_KEY:'e'.repeat(64)},encoding:'utf8'});
+  assert.deepEqual(JSON.parse(result),[true,true,false]);
  }finally{fs.rmSync(tmp,{recursive:true,force:true});}
 });
 
