@@ -1,9 +1,10 @@
 /** Product, trust and company pages. Wording lives in copy.js and is edited in admin. */
 import { Router } from 'express';
-import { h, md, money, raw, anchor, headings } from './html.js';
+import { h, md, money, raw, anchor, headings, date, when } from './html.js';
 import { page, hero } from './views.js';
 import { all, block, one, plans, setting } from './db.js';
 import { SITE_URL } from './env.js';
+import { HISTORY, PARTS, record, parts, current, coming, past, closed, stateName, summary } from './status.js';
 import { STATUS, REGIONS, FAQ_KEYS, countryName } from './defaults.js';
 import { longPages } from './articles.js';
 
@@ -129,9 +130,21 @@ add('/help', 'Help', 'Answers about accounts, investing, fixed terms, loans, dep
 <section class="wrap band"><form class="searchbar" action="/search" role="search"><label for="hq" class="skip">Search the website</label><input id="hq" name="q" type="search" placeholder="Search every page and guide" required><button class="btn">Search</button></form><nav class="chips" aria-label="Topics">${helpTopics().map(([t]) => h`<a href="#${anchor(t)}">${t}</a>`)}</nav></section>
 ${helpTopics().map(([t, k], i) => h`<section class="${i % 2 ? '' : 'tint'}"><div class="wrap band duo top-align"><h2 id="${anchor(t)}">${t}</h2>${accordion(k)}</div></section>`)}
 <section class="deep"><div class="wrap band"><h2>Still need an answer?</h2><p>Send a message and you will get a reference number and a reply by email.</p><p><a class="btn light" href="/contact">Contact us</a></p></div></section>`, () => [{ '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: helpTopics().flatMap(([, , q]) => q).map(([q, a]) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1') } })) }]);
-let feedState = () => ({});
-export const useFeedState = (f) => { feedState = f; };
-add('/status', 'Service status', 'Which parts of Whitmore are working now, and which are not open yet.', () => { const f = feedState(); return h`${hero('Service status', 'What is working now, and what is not open yet.')}<section class="wrap band"><dl class="states">${[['Website and guides', true, 'Working'], ['Accounts and login', true, 'Working'], ['Messages and chat', true, 'Working'], ['Market prices', f.prices, f.prices ? 'Working' : 'Not available right now'], ['News headlines', f.news, f.news ? 'Working' : 'Not available right now'], ['Investment plans', false, 'Not open yet'], ['Fixed-term plan', false, 'Not open yet'], ['Loans', false, 'Not open yet'], ['Deposits and withdrawals', false, 'Not open yet']].map(([t, ok, x]) => h`<div><dt>${t}</dt><dd>${STATE(ok, x)}</dd></div>`)}</dl><p><a href="/opening">What has to happen before we open</a></p></section>`; });
+const WORDS = (share) => (share === null ? 'none' : share >= 0.99 ? 'good' : share >= 0.9 ? 'part' : 'bad');
+/** Never rounded up, so a day with a problem cannot read as 100%. */
+const percent = (n) => `${(Math.floor(n * 1e4) / 100).toFixed(n === 1 ? 0 : 2)}%`;
+const uptime = (key, name) => { const r = record(key); return r.measured > 0 && h`<div class="uptime"><svg viewBox="0 0 ${HISTORY * 4} 28" preserveAspectRatio="none" role="img" aria-label="${name}: worked ${percent(r.share)} of the time over ${r.measured} measured ${r.measured === 1 ? 'day' : 'days'}">${r.days.map((d, i) => h`<rect class="${WORDS(d.share)}" x="${i * 4}" width="3" height="28"><title>${date(d.day)}: ${d.share === null ? 'not measured' : percent(d.share)}</title></rect>`)}</svg><p><span>${HISTORY} days ago</span><b>${percent(r.share)} over ${r.measured} ${r.measured === 1 ? 'day' : 'days'}</b><span>Today</span></p></div>`; };
+const story = (i) => h`<article class="incident ${i.state === 'resolved' ? 'over' : i.impact}"><header><h3>${i.title}</h3><small>${i.planned ? `Planned work, ${when(i.starts)} to ${when(i.ends)}` : `Started ${when(i.starts)}${i.state === 'resolved' && i.ends ? `, over ${when(i.ends)}` : ''}`}. Affects: ${i.parts.map((p) => PARTS[p]?.[0]).filter(Boolean).join(', ')}.</small></header>${i.updates.map((u) => h`<div><b>${stateName(i, u.state)}</b> <small>${when(u.created)}</small>${md(u.body)}</div>`)}</article>`;
+add('/status', 'Service status', 'Which parts of Whitmore are working now, problems and planned work, and which parts are not open yet.', () => {
+  const p = parts(), work = current(), next = coming(), old = past(), down = p.filter(([, , ok]) => !ok);
+  return h`${hero('Service status', 'What is working now, and what is not open yet.')}<section class="wrap band"><p class="overall ${down.length ? 'off' : 'on'}" role="status">${down.length ? `Not everything is working: ${down.map(([, n]) => n).join(', ')}` : 'Everything that is open is working'}</p>
+${work.length > 0 && h`<h2>Happening now</h2>${work.map(story)}`}${next.length > 0 && h`<h2>Planned work</h2>${next.map(story)}`}
+<dl class="states">${p.map(([key, n, ok, x]) => h`<div><dt>${n}${uptime(key, n)}</dt><dd>${STATE(ok, x)}</dd></div>`)}${closed().map((n) => h`<div><dt>${n}</dt><dd>${STATE(false, 'Not open yet')}</dd></div>`)}</dl>
+<p class="fine">This website checks itself every five minutes. A time when it could not run at all counts as not working.</p><p><a href="/opening">What has to happen before we open</a></p>
+<h2>Past problems</h2>${old.length ? old.map(story) : h`<p>None reported in the last ${HISTORY} days.</p>`}</section>`;
+});
+/** The same facts for monitoring tools. */
+pages.get('/status.json', (_q, res) => res.set('Cache-Control', 'no-store').json(summary()));
 const guides = () => all("SELECT slug,title,summary,topic,body FROM articles WHERE status='published' ORDER BY topic,id");
 add('/site-map', 'Site map', 'Every page on the Whitmore Digital Capital website.', () => { const line = ([p, t]) => h`<li><a href="${p}">${t}</a></li>`, done = planPages(); return h`${hero('Site map', 'Every page, in one list.')}<section class="wrap band maps"><div><h2>Pages</h2><ul>${[...PAGES].map(([p, x]) => [p, x.title]).sort((a, b) => a[1].localeCompare(b[1])).map(line)}</ul></div><div><h2>Plans and loans</h2><ul>${done.map(line)}</ul></div><div><h2>Guides</h2><ul>${guides().map((a) => line([`/learn/${a.slug}`, a.title]))}</ul></div></section>`; });
 const strip = (s) => String(s).replace(/<(script|style|svg|select)[\s\S]*?<\/\1>/g, ' ').replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&[a-z]+;/g, ' ').replace(/\s+/g, ' ').trim();

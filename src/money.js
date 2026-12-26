@@ -13,6 +13,7 @@ import { decimal } from './nowpayments-test.js';
 import { validAddress } from './addresses.js';
 import { usdPrice, fx } from './market.js';
 import { sendTemplate, link } from './mail.js';
+import { withdrawalHold } from './fraud.js';
 import { report } from './health.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -235,6 +236,8 @@ export function cancelWithdrawal(customer, id) {
 export const twoPerson = () => setting('money_two_person') !== '0';
 export function reviewWithdrawal(admin, id, action, detail = '') {
   const who = staff(admin), text = String(detail || '').trim().slice(0, 300);
+  const hold = ['approve', 'complete'].includes(action) && withdrawalHold(id);
+  if (hold) fail(hold, 409);
   return atomic(() => {
     const p = payout(id);
     if (!p) fail('Withdrawal not found.', 404);

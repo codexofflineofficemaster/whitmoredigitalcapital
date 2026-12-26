@@ -11,6 +11,7 @@ import { one, run, setting } from './db.js';
 import { checkTotp, unseal } from './security.js';
 import { fromAtomic, checkBooks } from './ledger.js';
 import { CODES } from './nowpayments.js';
+import { withdrawalHold } from './fraud.js';
 import * as m from './money.js';
 
 export const cash = (n, cur) => new Intl.NumberFormat('en-US', { style: 'currency', currency: cur, maximumFractionDigits: n > 0 && n < 0.1 ? 4 : 2, minimumFractionDigits: 2 }).format(n);
@@ -109,7 +110,7 @@ export function moneyAdmin(admin, show) {
   const screen = (req, msg = '') => {
     const q = m.queues(), bad = checkBooks(), min = m.smallest(), saved = !!setting('nowpayments_ipn'), boss = req.admin.role === 'super', me = req.admin.id;
     const list = (rows, one, empty) => (rows.length ? h`<ul class="list">${rows.map((r) => h`<li><div>${one(r)}</div></li>`)}</ul>` : h`<p class="empty">${empty}</p>`);
-    const head = (r) => h`<p><strong>${m.units(r.asset, r.atomic_amount)}</strong> on ${m.network(r.asset)}<br>To <code>${r.address}</code></p><p>${who(r)}<br><small>Asked ${when(r.created)}</small></p>`;
+    const head = (r) => { const hold = withdrawalHold(r.id); return h`${hold && h`<p class="note bad">${hold} ${req.admin.can('fraud') && h`<a href="/admin/fraud">Open fraud monitoring</a>`}</p>`}<p><strong>${m.units(r.asset, r.atomic_amount)}</strong> on ${m.network(r.asset)}<br>To <code>${r.address}</code></p><p>${who(r)}<br><small>Asked ${when(r.created)}</small></p>`; };
     return show(req, 'Deposits and withdrawals', h`<p class="note"><b>This is real money.</b> ${m.depositsOpen() ? 'Deposits are on: anyone who registers can send crypto.' : 'Deposits are off.'}</p>
 ${bad.length > 0 && h`<div class="note bad" role="alert"><p>The books do not match. Stop paying withdrawals until this is explained.</p><ul>${bad.map((x) => h`<li>${x}</li>`)}</ul></div>`}
 ${card('1. Withdrawals to approve', list(q.approve, (r) => h`${head(r)}${step(r.id, 'approve', 'Approve')}${reject(r.id)}${trail(r.id)}`, 'Nothing is waiting for approval.'))}

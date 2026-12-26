@@ -15,6 +15,7 @@ import { crmSchema } from './sandbox-crm-schema.js';
 import { reversalSchema } from './sandbox-reversal-schema.js';
 import { nowpaymentsTestSchema } from './nowpayments-test-schema.js';
 import { moneySchema } from './money-schema.js';
+import { safetySchema } from './safety-schema.js';
 
 export const db = new DatabaseSync(process.env.DB_FILE || path.join(DATA_DIR, 'whitmore.db'));
 db.exec(`
@@ -61,7 +62,7 @@ export const run = (sql, ...a) => prep(sql).run(...a);
 export const NEXT_TICKET = '(SELECT max((SELECT coalesce(max(id),0) FROM tickets),(SELECT ticket FROM gone))+1)';
 export const now = () => new Date().toISOString();
 
-const SECRET = new Set(['smtp_pass', 'imap_pass', 'push_private', 'anthropic_key', 'openai_key', 'deepseek_key', 'telegram_token', 'whatsapp_token', 'whatsapp_secret', 'turnstile_secret', 'ms_secret', 'ms_refresh', 'nowpayments_sandbox_key', 'nowpayments_key', 'nowpayments_ipn']);
+const SECRET = new Set(['smtp_pass', 'imap_pass', 'push_private', 'anthropic_key', 'openai_key', 'deepseek_key', 'telegram_token', 'whatsapp_token', 'whatsapp_secret', 'turnstile_secret', 'ms_secret', 'ms_refresh', 'nowpayments_sandbox_key', 'nowpayments_key', 'nowpayments_ipn', 'offsite_secret', 'offsite_code']);
 export function setting(key) {
   const row = one('SELECT value FROM settings WHERE key=?', key);
   if (!row) return SETTINGS[key] ?? '';
@@ -180,6 +181,7 @@ try {
   if (done < STEPS.length) db.exec(`PRAGMA user_version=${STEPS.length}`);
   // Real deposits, withdrawals and their ledger. Safe to repeat, so it runs at every start and does not depend on the step count.
   moneySchema(db);
+  safetySchema(db);
   run('INSERT OR IGNORE INTO templates VALUES(?,?,?)', 'money', TEMPLATES.money.subject, TEMPLATES.money.body);
   db.exec('COMMIT');
 } catch (e) { db.exec('ROLLBACK'); throw e; }

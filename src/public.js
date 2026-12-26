@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { h, md, raw, money, date } from './html.js';
+import { nowText, week, zoneName, closedDays } from './hours.js';
 import { appLinks, page, hero, field, area, select, note, consent } from './views.js';
 import { brand, seal } from './art.js';
 import { marketPages, strip, coinCards, newsBoard, newsNote } from './marketpages.js';
@@ -12,7 +13,7 @@ import { sign } from './security.js';
 import { openTicket, answer, ref } from './tickets.js';
 import { STATUS } from './defaults.js';
 import { changedOn } from './seo.js';
-import { pages, PAGES, add, list, crumbs, terms, doc, related, accordion, legalDate, coinBand, planPages, openCountries, publicPages, useLoanTool, useFeedState, span, shortest } from './pages.js';
+import { pages, PAGES, add, list, crumbs, terms, doc, related, accordion, legalDate, coinBand, planPages, openCountries, publicPages, useLoanTool, span, shortest } from './pages.js';
 import { link, sendTemplate } from './mail.js';
 
 export const pub = Router();
@@ -34,7 +35,6 @@ ${select('Loan', 'plan', plans('loan').map((p, i) => [i, `${p.name}, ${p.months}
 <p class="fine">The interest rate is an example you can change, not an offer. Assumes one repayment at the end, a warning at ${setting('loan_warn')}% security and a sale at ${setting('loan_sale')}%.</p></form>`;
 
 useLoanTool(loanTool);
-useFeedState(() => ({ prices: market().coins.length > 0, news: news(1).length > 0 }));
 const EARN = [['Digital asset investments', 'Holding established assets for long-term growth.', 'Loses when prices fall.'], ['Institutional lending', 'Interest from asset-backed loans and private credit.', 'Loses when a borrower fails.'], ['Blockchain participation', 'Rewards for helping to run eligible networks.', 'Loses when the token falls or the network penalises a mistake.'], ['Quantitative strategies', 'Rule-based trading on small, repeated differences.', 'Loses when markets behave in new ways.']];
 list('/', 'Home', block('home_intro'));
 pub.get('/', (req, res) => {
@@ -86,8 +86,10 @@ const apps = () => {
   const list = appLinks();
   return list.length > 0 && h`<h2>Chat in an app</h2><div class="app-cards">${list.map((a) => h`<a href="${a.url}" rel="noopener" target="_blank">${brand(a.key)}<span><b>${a.name}</b><small>${a.id}</small></span></a>`)}</div><p>We have no other accounts in these apps, and we never write to you first there.</p>`;
 };
+/** Support hours, once the team has set them. */
+const answering = () => week().length > 0 && h`<h3>When we answer</h3><p>${nowText()}</p><dl class="hours">${week().map(([d, t]) => h`<div><dt>${d}</dt><dd>${t}</dd></div>`)}</dl><p class="fine">${zoneName()}.${closedDays().length > 0 && ` Closed on ${closedDays().slice(0, 6).map(date).join(', ')}.`}</p>`;
 const contact = (req, v = {}, msg) => page(req, { title: 'Contact us', desc: 'Send a message to Whitmore Digital Capital.', body: h`${hero('Contact us', 'Fill in the form and we will reply by email.')}<section class="wrap band sides"><div>${msg}<form method="post" class="form"><div class="form cols">${field('Your name', 'name', { value: v.name ?? req.customer?.name, attrs: 'autocomplete="name" maxlength="80"' })}${field('Email', 'email', { type: 'email', value: v.email ?? req.customer?.email, attrs: 'autocomplete="email" maxlength="200"' })}</div>${select('About', 'topic', TOPICS, v.topic)}${area('Message', 'message', v.message || '', { rows: 8, hint: 'Do not include passwords, recovery phrases or identity documents.' })}${consent(h`I accept the <a href="/terms" target="_blank">terms of use</a> and the <a href="/privacy" target="_blank">privacy notice</a>.`)}<label class="hp" aria-hidden="true">Leave empty<input name="website" tabindex="-1" autocomplete="off"></label>${humanBox({ req })}<button class="btn">Send message</button></form>${apps()}</div>
-<aside><h3>What happens next</h3><ol><li>You get a reference number straight away.</li><li>We reply to your email address.</li><li>Answer that email to continue the conversation.</li></ol><h3>It may be answered already</h3><ul><li><a href="/help">Help by topic</a></li><li><a href="/opening">When will Whitmore open?</a></li><li><a href="/avoid-scams">Is this message really from you?</a></li><li><a href="/complaints">How complaints work</a></li></ul></aside></section>` });
+<aside>${answering()}<h3>What happens next</h3><ol><li>You get a reference number straight away.</li><li>We reply to your email address.</li><li>Answer that email to continue the conversation.</li></ol><h3>It may be answered already</h3><ul><li><a href="/help">Help by topic</a></li><li><a href="/opening">When will Whitmore open?</a></li><li><a href="/avoid-scams">Is this message really from you?</a></li><li><a href="/complaints">How complaints work</a></li></ul></aside></section>` });
 export const isEmail = (s) => /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;]+$/.test(s || '') && s.length <= 200;
 pub.get('/contact', (req, res) => res.send(contact(req)));
 pub.post('/contact', limit('contact', 6, 60), async (req, res) => {
