@@ -32,7 +32,9 @@ export function subjects(customer) {
     out.push(...(d.people || []).map((p) => ({ name: p.name, born: year(p.born), kind: 'person' })));
   }
   const seen = new Set();
-  return out.map((x) => ({ ...x, key: `${plainName(x.name)}|${x.born || ''}` })).filter((x) => !seen.has(x.key) && seen.add(x.key));
+  // The same name with a birth year says more than without one, so it is compared once, with the year.
+  const dated = new Set(out.filter((x) => x.born).map((x) => plainName(x.name)));
+  return out.filter((x) => x.born || !dated.has(plainName(x.name))).map((x) => ({ ...x, key: `${plainName(x.name)}|${x.born || ''}` })).filter((x) => !seen.has(x.key) && seen.add(x.key));
 }
 /** Compares every name with every list. A match someone has already judged is not raised again. */
 export function screenCustomer(id) {
@@ -40,6 +42,8 @@ export function screenCustomer(id) {
   if (!list.length) return { complete: false, added };
   // A name with no Latin letters cannot be compared, so it does not count as checked.
   const complete = listsReady() && list.every((s) => plainName(s.name));
+  // An undecided match from before the birth year was known is replaced by the comparison below.
+  for (const s of list) if (s.born) run("DELETE FROM screen_hits WHERE customer_id=? AND subject_key=? AND status='open'", id, `${plainName(s.name)}|`);
   for (const s of list) for (const x of searchNames(s.name, s)) {
     added += run('INSERT OR IGNORE INTO screen_hits(customer_id,subject,subject_key,source,ref,listed,programme,score,why,created) VALUES(?,?,?,?,?,?,?,?,?,?)', id, s.name, s.key, x.source, x.ref, x.listed, x.programme, x.score,
       x.other ? `Birth year on the list: ${x.years.join(', ')}. The customer gave ${s.born}.` : s.born && x.years.length ? 'The birth year fits as well.' : 'No birth year to compare.', now()).changes;

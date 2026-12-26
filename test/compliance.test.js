@@ -72,6 +72,12 @@ test('answers are checked, and a possible match stops approval until a person de
   loadLists({ uk: [{ ref: 'NEW1', names: ['Dragomir Testovich'] }] }); await c.screenEveryone(); assert.equal(c.cleared(id), false);
 });
 
+test('a name already matched at sign-up is compared again with the birth date, and shown once', () => {
+  loadLists({ ofac: [{ ref: '7', names: ['Hortensia Vandrel'], born: [1950] }] });
+  const id = customer('Hortensia Vandrel'); c.screenCustomer(id); assert.match(c.hits(id)[0].why, /No birth year/);
+  apply(id, { ...PERSON, first_names: 'Hortensia', last_name: 'Vandrel' }); assert.equal(c.hits(id).length, 1); assert.match(c.hits(id)[0].why, /1950/); loadLists();
+});
+
 test('a company names its owners, sends its papers, and every owner is compared', () => {
   loadLists({ eu: [{ ref: 'EU9', names: ['Orla Brindlewick'], born: [1975] }] });
   const id = customer('Testa Exampleson', 'company', 'Quillon Orchard SAS');

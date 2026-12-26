@@ -44,3 +44,5 @@
 
 /* Sandbox test document text remains readable on narrow screens. */
 .sandbox-document-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* A long form in parts, such as the identity check. */
+.form fieldset{display:grid;gap:14px;min-width:0}.form fieldset+fieldset{margin-top:14px;padding-top:20px;border-top:1px solid var(--rule)}.form fieldset>legend{font-size:18px;float:left}.form fieldset>legend+*{clear:both}
