@@ -15,3 +15,6 @@ html:not([lang=en]) :is(h1,h2,h3,th,dt,.btn){overflow-wrap:break-word}
 html[lang=de] :is(h1,h2,h3,p,td,th,dt){hyphens:auto}
 @media(min-width:941px){.top .langs>div{inset-inline:auto 0;min-width:190px;width:190px}}
 @media(min-width:941px) and (max-width:1240px){html:not([lang=en]) .top :is(summary,nav a:not(.btn)){padding-inline:7px;font-size:15px}}
+/* On a phone the title needs the room. Settings has the same choice. */
+@media(max-width:940px){.app .langs{display:none}}
+@media(max-width:600px){html:not([lang=en]) .stage-top h1{overflow:visible;white-space:normal;font-size:19px;overflow-wrap:normal}html:not([lang=en]) .stage-top .btn{white-space:normal;line-height:1.2;max-width:150px}html:not([lang=en]) .searchbar .btn{flex:none}html:not([lang=en]) .searchbar input:not([type=radio]){min-width:0}}

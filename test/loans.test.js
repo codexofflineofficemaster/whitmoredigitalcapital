@@ -50,6 +50,8 @@ function running(c, more = {}, pledged = '0.4') {
 
 test('a loan needs an approved identity check before the application is sent', () => {
   setSetting('loans_on', '1'); run("UPDATE plans SET data=json_set(data,'$.rate',8) WHERE slug='standard'"); const c = customer('unchecked', 'person', false), id = randomUUID();
+  // "2500,50" is how much of Europe writes it. Reading it as 250050 would be a hundred times too much.
+  for (const amount of ['2500,50', '2.500,50', '25,00']) assert.throws(() => l.saveApplication(c.id, form({ amount }), id), /for example 2500/); l.saveApplication(c.id, form({ amount: '2,500.50' }), id); assert.equal(l.loan(id).asked, '2500500000');
   l.saveApplication(c.id, form(), id); papers(c, id); assert.throws(() => l.submitApplication(c.id, id), /identity check/); helper.loadLists(); helper.approve(legal, c.id); l.submitApplication(c.id, id); l.withdrawApplication(c.id, id);
   setSetting('loans_on', '0'); run("UPDATE plans SET data=json_remove(data,'$.rate') WHERE slug='standard'");
 });
