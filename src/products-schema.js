@@ -23,7 +23,37 @@ CREATE TABLE IF NOT EXISTS money_results(
   result_id TEXT NOT NULL, net TEXT NOT NULL, delta TEXT NOT NULL, value TEXT NOT NULL, created TEXT NOT NULL, UNIQUE(investment_id,month,result_id)
 );
 ${frozen('money_results')}
+-- The last prices and exchange rates of each day, so a balance can be valued on that day later.
+CREATE TABLE IF NOT EXISTS money_days(day TEXT PRIMARY KEY, prices TEXT NOT NULL, per_usd TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS money_notices(key TEXT PRIMARY KEY, created TEXT NOT NULL);
+-- Dollar amounts of a loan are whole millionths of a dollar. Interest is simple, by the day.
+CREATE TABLE IF NOT EXISTS money_loans(
+  id TEXT PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE RESTRICT,
+  plan_slug TEXT NOT NULL, plan_name TEXT NOT NULL, months INTEGER NOT NULL, rate TEXT NOT NULL, fee TEXT NOT NULL, security INTEGER NOT NULL,
+  asked TEXT NOT NULL, amount TEXT, asset TEXT NOT NULL, style TEXT NOT NULL CHECK(style IN ('end','monthly')), pledge_asset TEXT NOT NULL,
+  answers TEXT NOT NULL, ai_ok INTEGER NOT NULL DEFAULT 0, ai TEXT,
+  status TEXT NOT NULL CHECK(status IN ('draft','submitted','changes','approved','pledged','active','repaid','declined','withdrawn','written_off')),
+  message TEXT, decided_by INTEGER REFERENCES admins(id) ON DELETE RESTRICT, decided TEXT, second INTEGER NOT NULL DEFAULT 0, paid_by INTEGER REFERENCES admins(id) ON DELETE RESTRICT,
+  pledged TEXT NOT NULL DEFAULT '0', principal TEXT NOT NULL DEFAULT '0', interest TEXT NOT NULL DEFAULT '0', accrued_to TEXT, start_day TEXT, end_day TEXT, schedule TEXT,
+  warned TEXT, created TEXT NOT NULL, updated TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS i_money_loans ON money_loans(customer_id,created);
+CREATE TRIGGER IF NOT EXISTS money_loan_fixed BEFORE UPDATE ON money_loans
+  WHEN NEW.id<>OLD.id OR NEW.customer_id<>OLD.customer_id OR OLD.status IN ('repaid','withdrawn','written_off')
+    OR (OLD.status IN ('approved','pledged','active') AND (NEW.amount IS NOT OLD.amount OR NEW.rate<>OLD.rate OR NEW.fee<>OLD.fee OR NEW.months<>OLD.months OR NEW.asset<>OLD.asset OR NEW.pledge_asset<>OLD.pledge_asset OR NEW.style<>OLD.style))
+    OR (OLD.start_day IS NOT NULL AND (NEW.start_day IS NOT OLD.start_day OR NEW.end_day IS NOT OLD.end_day OR NEW.schedule IS NOT OLD.schedule))
+  BEGIN SELECT RAISE(ABORT,'immutable record'); END;
+CREATE TRIGGER IF NOT EXISTS money_loan_kept BEFORE DELETE ON money_loans BEGIN SELECT RAISE(ABORT,'immutable record'); END;
+CREATE TABLE IF NOT EXISTS money_loan_files(
+  id TEXT PRIMARY KEY, loan_id TEXT NOT NULL REFERENCES money_loans(id) ON DELETE RESTRICT, kind TEXT NOT NULL, mime TEXT NOT NULL, bytes INTEGER NOT NULL, box BLOB NOT NULL, created TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS i_money_loan_files ON money_loan_files(loan_id);
+CREATE TABLE IF NOT EXISTS money_repayments(
+  id TEXT PRIMARY KEY, loan_id TEXT NOT NULL REFERENCES money_loans(id) ON DELETE RESTRICT, source TEXT NOT NULL CHECK(source IN ('customer','sale')),
+  principal TEXT NOT NULL, interest TEXT NOT NULL, sold TEXT, tx_ref TEXT, by_admin INTEGER REFERENCES admins(id) ON DELETE RESTRICT, created TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS i_money_repayments ON money_repayments(loan_id);
+${frozen('money_repayments')}
 CREATE TABLE IF NOT EXISTS company_approvers(
   company_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE RESTRICT, person_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE RESTRICT,
   status TEXT NOT NULL CHECK(status IN ('invited','accepted','active','removed')), confirmed_by INTEGER REFERENCES admins(id) ON DELETE RESTRICT, created TEXT NOT NULL, updated TEXT NOT NULL,

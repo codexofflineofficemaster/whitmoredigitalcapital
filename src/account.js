@@ -20,6 +20,8 @@ import { moneyCustomer } from './money-web.js';
 import { companyCustomer } from './company-web.js';
 import { waitingFor, invitations } from './company.js';
 import { investCustomer } from './invest-web.js';
+import { loanCustomer } from './loans-web.js';
+import { statementCustomer } from './statements-web.js';
 import { practice, moneyOpen } from './money.js';
 
 export const account = Router();
@@ -105,7 +107,7 @@ account.post('/reset', limit('reset', 10, 60), async (req, res) => {
 const tabs = (req, title, body, msg, actions = '') => {
   const c = req.customer, m = ['/account/messages', 'Messages', 'chat'];
   return panel(req, { title, body, msg, actions, kind: 'client', logout: '/logout', exact: ['/account'], user: { name: c.company || c.name, note: c.email },
-    groups: [['', [['/account', 'Overview', 'home']]], ['Money', [['/account/invest', 'Investments', 'plans'], ['/account/loans', 'Loans', 'loan'], ['/account/wallet', 'Wallet', 'wallet']]], ['Research', [['/account/markets', 'Markets', 'chart'], ['/learn', 'Guides', 'book']]], ['Account', [m, ...((c.kind === 'company' && moneyOpen(c)) || waitingFor(c.id).length || invitations(c.id).length ? [['/account/company', 'Company approvals', 'people', waitingFor(c.id).length]] : []), ['/account/verification', 'Identity verification', 'shield'], ...(practice(c) ? [['/account/sandbox', 'Practice area', 'wallet']] : []), ['/account/settings', 'Settings', 'gear'], ['/', 'Back to the website', 'page']]]],
+    groups: [['', [['/account', 'Overview', 'home']]], ['Money', [['/account/invest', 'Investments', 'plans'], ['/account/loans', 'Loans', 'loan'], ['/account/wallet', 'Wallet', 'wallet'], ...(moneyOpen(c) ? [['/account/portfolio', 'Portfolio', 'chart'], ['/account/statements', 'Statements and tax', 'list']] : [])]], ['Research', [['/account/markets', 'Markets', 'chart'], ['/learn', 'Guides', 'book']]], ['Account', [m, ...((c.kind === 'company' && moneyOpen(c)) || waitingFor(c.id).length || invitations(c.id).length ? [['/account/company', 'Company approvals', 'people', waitingFor(c.id).length]] : []), ['/account/verification', 'Identity verification', 'shield'], ...(practice(c) ? [['/account/sandbox', 'Practice area', 'wallet']] : []), ['/account/settings', 'Settings', 'gear'], ['/', 'Back to the website', 'page']]]],
     tabs: [['/account', 'Home', 'home'], ['/account/invest', 'Invest', 'plans'], ['/account/loans', 'Loans', 'loan'], ['/account/wallet', 'Wallet', 'wallet'], ['/account/markets', 'Markets', 'chart']] });
 };
 account.use('/account', needCustomer);
@@ -114,6 +116,8 @@ account.use('/account/sandbox', (req, res, next) => (practice(req.customer) ? ne
 companyCustomer(account, tabs);
 moneyCustomer(account, tabs);
 investCustomer(account, tabs);
+loanCustomer(account, tabs);
+statementCustomer(account, tabs);
 dashboard(account, tabs);
 platformCustomer(account, tabs);
 account.post('/account/verify', limit('verify', 4, 60), (req, res) => { if (!req.customer.verified) sendTemplate('verify', req.customer.email, { name: req.customer.name, link: link(`/verify?t=${makeToken('verify', req.customer.id, 864e5)}`) }); res.redirect('/account'); });

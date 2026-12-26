@@ -18,6 +18,7 @@ import { customerCompany, adminCompany } from './sandbox-company-web.js';
 import { adminCRM } from './sandbox-crm-web.js';
 import { moneyAdmin } from './money-web.js';
 import { investAdmin } from './invest-web.js';
+import { loanAdmin } from './loans-web.js';
 import { adminProviderTest } from './nowpayments-test-web.js';
 
 const error = (res,e) => {
@@ -70,6 +71,7 @@ export function platformCustomer(account,tabs) {
 export function platformAdmin(admin,show) {
   moneyAdmin(admin,show);
   investAdmin(admin,show);
+  loanAdmin(admin,show);
   adminProducts(admin,show);
   adminDocuments(admin,show);
   adminWallet(admin,show);

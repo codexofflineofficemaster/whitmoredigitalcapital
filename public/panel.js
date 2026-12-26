@@ -4,6 +4,7 @@ const set = (on) => { document.body.classList.toggle('rail-on', on); btn.setAttr
 btn?.addEventListener('click', (e) => { e.stopPropagation(); set(!document.body.classList.contains('rail-on')); });
 document.addEventListener('click', (e) => { if (document.body.classList.contains('rail-on') && !rail.contains(e.target)) set(false); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.body.classList.contains('rail-on')) { set(false); btn.focus(); } });
+$('[data-print]')?.addEventListener('click', () => print());
 $('nav [aria-current]', rail || document)?.scrollIntoView({ block: 'nearest' });
 
 const tip = document.createElement('p'); tip.className = 'tip'; tip.hidden = true; document.body.append(tip);

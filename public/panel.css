@@ -44,3 +44,10 @@
 
 /* Sandbox test document text remains readable on narrow screens. */
 .sandbox-document-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Investments, loans and statements */
+.use{display:block}.use small{color:var(--soft)}
+.health b{font-size:34px;margin-right:8px}.health.good span{color:var(--good)}.health.warn span,.health.sale span{color:var(--bad);font-weight:600}
+.card meter{width:100%;height:14px}.card td meter{width:90px;vertical-align:middle}
+.trend svg{width:100%;height:160px}
+@media print{.app .rail,.app .tabbar,.app .chat-open,.app .chat,.app .status,.app .acts,.app .cookie{display:none!important}.app .stage{margin:0;padding:0}.app .card{box-shadow:none;break-inside:avoid-page}.app .scroll{overflow:visible}}

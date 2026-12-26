@@ -86,4 +86,6 @@ export function market() {
 }
 /** US dollar price of one coin, or null when there is no price from the last day. */
 export function usdPrice(sym) { const p = load('prices'); return setting('market_on') === '1' && p.data?.[sym] && Date.now() - Date.parse(p.fetched) < 864e5 ? p.data[sym] : null; }
+/** The same price, but only when it is at most ten minutes old. For decisions about a loan. */
+export const freshPrice = (sym) => (sym === 'USDT' || Date.now() - Date.parse(load('prices').fetched) < 6e5 ? usdPrice(sym) : null);
 export function fx() { const r = load('fx'); return setting('market_on') === '1' && r.data && Date.now() - Date.parse(r.data.day) < 10 * 864e5 ? r.data : null; }

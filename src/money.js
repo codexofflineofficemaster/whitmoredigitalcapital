@@ -287,9 +287,9 @@ export function overview(customer, currency) {
   const sum = (k) => total(assets.map((x) => [x.asset, x[k]]));
   return { currency: cur, rate: rate || 1, assets, total: sum('all'), available: sum('available'), held: sum('held'), invested: sum('invested'), pledged: sum('pledged') };
 }
-const KIND = { deposit: 'Deposit', withdrawal: 'Withdrawal sent', hold: 'Withdrawal on hold', release: 'Withdrawal returned',
+export const KIND = { deposit: 'Deposit', withdrawal: 'Withdrawal sent', hold: 'Withdrawal on hold', release: 'Withdrawal returned',
   invest: 'Moved into an investment', invest_back: 'Investment cancelled', invest_paid: 'Investment paid out', return: 'Investment result', correction: 'Corrected result',
-  pledge: 'Pledged for a loan', unpledge: 'Pledge returned', loan: 'Loan paid out', loan_fee: 'Loan arrangement fee', repay: 'Loan repayment', pledge_sold: 'Pledged crypto sold', loan_left: 'Left over after a sale' };
+  pledge: 'Pledged for a loan', unpledge: 'Pledge returned', loan: 'Loan paid out', loan_fee: 'Loan arrangement fee', repay: 'Loan repayment', pledge_sold: 'Pledged crypto sold', loan_left: 'Left over after a sale', interest: 'Loan interest' };
 /** One line for each posted movement of the customer's money, newest first. */
 export const activity = (customer, max = 100) => all(`SELECT j.id,j.kind,j.reference,j.created,a.asset,
     max(CASE WHEN a.bucket='available' THEN e.delta END) available, max(CASE WHEN a.bucket='held' THEN e.delta END) held, max(CASE WHEN a.bucket IN ('invested','pledged') THEN e.delta END) kept
