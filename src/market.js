@@ -8,6 +8,9 @@ const pair = (c) => `${KRAKEN[c] || c}USD`;
 export const coins = () => [...new Set(setting('market_coins').toUpperCase().split(/[\s,]+/))].filter((c) => c in COINS).slice(0, 16);
 const pick = (result, c) => { const p = KRAKEN[c] || c; return result[`${p}USD`] || result[`X${p}ZUSD`] || result[`${c}/USD`]; };
 
+/** Coins customers can hold. Their prices are fetched even when they are not on the public list. */
+export const HELD = ['BTC', 'BCH', 'ETH', 'USDT', 'USDC', 'SOL', 'LTC', 'DOGE'];
+const priced = () => [...new Set([...coins(), ...HELD])];
 const load = (key) => { const r = one('SELECT * FROM feeds WHERE key=?', key); return r ? { ...r, data: r.data && JSON.parse(r.data) } : { data: null, fetched: null, error: null }; };
 export const status = (key) => { const { fetched, error } = load(key); return { fetched, error }; };
 const save = (key, data) => run('INSERT INTO feeds(key,data,fetched,error) VALUES(?,?,?,NULL) ON CONFLICT(key) DO UPDATE SET data=excluded.data,fetched=excluded.fetched,error=NULL', key, JSON.stringify(data), now());
@@ -21,8 +24,8 @@ const kraken = async (path, read) => { const d = JSON.parse(await read(`https://
 const good = (n) => Number.isFinite(n) && n > 0;
 
 export const refreshPrices = (read = fetchPage) => setting('market_on') === '1' && update('prices', async () => {
-  const r = await kraken(`Ticker?pair=${coins().map(pair).join(',')}`, read);
-  const out = Object.fromEntries(coins().map((c) => [c, Number(pick(r, c)?.c?.[0])]).filter(([, p]) => good(p)));
+  const r = await kraken(`Ticker?pair=${priced().map(pair).join(',')}`, read);
+  const out = Object.fromEntries(priced().map((c) => [c, Number(pick(r, c)?.c?.[0])]).filter(([, p]) => good(p)));
   if (!Object.keys(out).length) throw new Error('Kraken sent no prices.');
   return out;
 });
@@ -81,4 +84,6 @@ export function market() {
     return { sym: c, name: COINS[c], price: p.data[c], change: fresh && then ? (p.data[c] / then - 1) * 100 : null, line: fresh ? s.filter((_, i) => i % 4 === 0).map(([, x]) => x).concat(p.data[c]) : [] };
   }) };
 }
+/** US dollar price of one coin, or null when there is no price from the last day. */
+export function usdPrice(sym) { const p = load('prices'); return setting('market_on') === '1' && p.data?.[sym] && Date.now() - Date.parse(p.fetched) < 864e5 ? p.data[sym] : null; }
 export function fx() { const r = load('fx'); return setting('market_on') === '1' && r.data && Date.now() - Date.parse(r.data.day) < 10 * 864e5 ? r.data : null; }

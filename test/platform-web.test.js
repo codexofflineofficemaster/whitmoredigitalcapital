@@ -78,7 +78,7 @@ test('sandbox wallet fixtures are admin-enabled, customer-selectable and disable
   assert.equal(r.headers.get('location'),checkout);
   assert.match(await (await request(checkout,a)).text(),/data:image\/png;base64/);
   assert.equal((await request(checkout,session('customer',customer('other-wallet')))).status,404);
-  assert.equal((await request('/account/wallet',a)).headers.get('location'),'/account/sandbox');
+  assert.match(await (await request('/account/wallet',a)).text(),/Total balance, test money/);
   for(const page of ['invest','loans']){
     const dest=(await request('/account/'+page,a)).headers.get('location');
     assert.match(dest,/^\/account\/sandbox\/products#/);
@@ -97,7 +97,7 @@ test('sandbox wallet fixtures are admin-enabled, customer-selectable and disable
   const receipt=await (await request(checkout,a)).text();
   assert.match(receipt,/Credited to the sandbox balance/);
   assert.doesNotMatch(receipt,/Test reference only/);
-  assert.match(await (await request('/account',a)).text(),/0\.1 BTC:bitcoin/);
+  assert.match(await (await request('/account',a)).text(),/0\.1 BTC<\/strong>/);
   const stale=randomUUID();
   await request('/account/sandbox',a,{kind:'deposit',profile_id:p.id,amount:'1',id:stale});
   const path='/admin/sandbox/wallets/requests/'+stale;
@@ -110,7 +110,7 @@ test('sandbox wallet fixtures are admin-enabled, customer-selectable and disable
   delete process.env.WHITMORE_SANDBOX;
   assert.equal((await request('/account/sandbox',a)).status,404);
   assert.equal((await request(checkout,a)).status,404);
-  assert.doesNotMatch(await (await request('/account',a)).text(),/Sandbox balances/);
+  assert.doesNotMatch(await (await request('/account',a)).text(),/Total balance, test money/);
 });
 test('NOWPayments provider test page requires staff and keeps test addresses and credentials private',async()=>{
   process.env.WHITMORE_SANDBOX='1';

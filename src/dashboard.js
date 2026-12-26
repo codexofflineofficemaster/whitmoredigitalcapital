@@ -1,17 +1,9 @@
 /**
  * The customer's money pages: overview, investments, loans, wallet and markets.
- * Sandbox balances use the isolated ledger. Public money services remain closed.
+ * Test balances come from the isolated ledger. Public money services remain closed.
  */
-import {sandboxEnabled,wallet} from './platform-ledger.js';
-function sandboxSummary(id){
-  const balances=wallet(id);
-  return card('Sandbox balances',h`<p>Simulation only · No real funds</p>
-  ${balances.length?balances.map(b=>h`<p><strong>${b.amount} ${b.asset}</strong> · ${b.bucket}</p>`):h`<p>No simulated balances yet.</p>`}
-  <div class="row"><a class="btn" href="/account/sandbox?kind=deposit">Deposit</a>
-  <a class="btn" href="/account/invest">Invest</a><a class="btn" href="/account/loans">Borrow</a>
-  <a class="btn" href="/account/sandbox?kind=withdrawal">Withdraw</a></div>
-  <a href="/account/sandbox/statement">Statement</a> · <a href="/account/sandbox/documents">Documents</a>`);
-}
+import { moneyOpen } from './money.js';
+import { balanceCard } from './money-web.js';
 import { verificationEnabled, currentCase } from './verification.js';
 import { h, when, money } from './html.js';
 import { all, plans, setting } from './db.js';
@@ -34,14 +26,12 @@ const later = h`<p class="fine">These buttons start working when the service ope
 const empty = (i, t, p) => h`<div class="empty-box">${icon(i)}<b>${t}</b><p>${p}</p></div>`;
 
 export function dashboard(account, tabs) {
-  for(const [path,target] of [['wallet',''],['invest','/products#invest'],['loans','/products#loan']]){
-    account.get('/account/'+path,(_req,res,next)=>sandboxEnabled()?res.redirect('/account/sandbox'+target):next());
-  }
+  for (const [path, target] of [['invest', '#invest'], ['loans', '#loan']]) account.get(`/account/${path}`, (req, res, next) => (moneyOpen(req.customer) ? res.redirect(`/account/sandbox/products${target}`) : next()));
   account.get('/account', (req, res) => {
     const c = req.customer, m = prices(c), btc = m.coins.find((x) => x.sym === 'BTC'), chats = all("SELECT * FROM tickets WHERE customer_id=? AND status<>'closed' ORDER BY updated DESC LIMIT 3", c.id), stories = news(4, 2);
     const steps = [[true, 'Create your account', `Opened ${when(c.created)}`], [!!c.verified, 'Confirm your email address', c.verified ? 'Confirmed' : 'Press the link we sent you'], [!!c.totp, 'Turn on two-step login', c.totp ? 'On' : 'Protects your account with a code from your phone', '/account/settings'], [verificationEnabled() && currentCase(c.id)?.status === 'approved', 'Confirm your identity', verificationEnabled() && currentCase(c.id)?.status === 'approved' ? 'Fictional identity reviewed in sandbox' : verificationEnabled() ? 'Submit fictional samples for manual test review' : 'Opens later. You do not need to send anything now', '/account/verification']], done = steps.filter(([d]) => d).length;
     res.send(tabs(req, `Hello, ${c.name.split(' ')[0]}`, h`<div class="grid2"><div>
-${sandboxEnabled()?sandboxSummary(c.id):card('', h`<small>Total balance</small><p class="sum">${cash(0, c.currency)}<i>${btc ? '0 BTC' : ''}</i></p><dl class="split3"><div><dt>Investment plans</dt><dd>${cash(0, c.currency)}</dd></div><div><dt>Fixed terms</dt><dd>${cash(0, c.currency)}</dd></div><div><dt>Loans to repay</dt><dd>${cash(0, c.currency)}</dd></div></dl><div class="row">${off('down', 'Deposit')}${off('plans', 'Invest')}${off('loan', 'Borrow')}${off('up', 'Withdraw')}</div>${later}`, { cls: 'dark balance' })}
+${moneyOpen(c) ? balanceCard(c) : card('', h`<small>Total balance</small><p class="sum">${cash(0, c.currency)}<i>${btc ? '0 BTC' : ''}</i></p><dl class="split3"><div><dt>Investment plans</dt><dd>${cash(0, c.currency)}</dd></div><div><dt>Fixed terms</dt><dd>${cash(0, c.currency)}</dd></div><div><dt>Loans to repay</dt><dd>${cash(0, c.currency)}</dd></div></dl><div class="row">${off('down', 'Deposit')}${off('plans', 'Invest')}${off('loan', 'Borrow')}${off('up', 'Withdraw')}</div>${later}`, { cls: 'dark balance' })}
 ${card('Markets', chart(m), { more: h`<a href="/account/markets">All prices</a>` })}
 ${stories.length > 0 && card('Crypto news', h`${headlines(stories)}<p class="fine">Headlines link to the publishers' own websites.</p>`, { more: h`<a href="/news">More news</a>` })}</div>
 <div>${card('Get your account ready', h`<progress class="progress" max="${steps.length}" value="${done}">${done} of ${steps.length}</progress><ul class="ready">${steps.map(([d, t, x, u]) => h`<li class="${d ? 'done' : ''}"><span class="tick">${icon('check')}</span><div><b>${!d && u ? h`<a href="${u}">${t}</a>` : t}</b><small>${x}</small></div>${!d && t.startsWith('Confirm your email') && h`<form method="post" action="/account/verify"><button class="linkish">Send again</button></form>`}</li>`)}</ul>`, { more: h`<small>${done} of ${steps.length} done</small>` })}

@@ -15,6 +15,7 @@ import { isEmail } from './public.js';
 import { badPw, PW } from './account.js';
 import { DATA_DIR } from './env.js';
 import { status as feedStatus } from './market.js';
+import { depositsOpen } from './money.js';
 import { humanOn } from './human.js';
 
 /** A spreadsheet file. A cell that starts like a formula gets a quote mark, so opening the file cannot run it. */
@@ -140,6 +141,7 @@ ${x.id && h`<fieldset class="panel"><legend>Send it</legend>${field('Send later,
       line('Telegram', ...(setting('telegram_token') ? seen('telegram', true, '') : [true, 'Not connected. It is optional.'])),
       line('WhatsApp', ...(setting('whatsapp_token') ? seen('whatsapp', true, '') : [true, 'Not connected. It is optional.'])),
       line('Robot check', ...(humanOn() ? seen('turnstile', true, '') : [true, 'Off. It is optional, under Settings.'])),
+      line('Payment provider (test)', ...(depositsOpen() ? seen('payments', true, '') : [true, 'Not connected.'])),
       ...feeds.map((f) => line(f.name, f.ok, f.text)),
       line('Backups', copy && Date.now() - copy < 36 * 36e5, copy ? `Newest copy ${when(copy.toISOString())}` : 'No backup found on this server.'),
       line('Disk space', free > 2e9, `${size(free)} free`),

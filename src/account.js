@@ -16,7 +16,8 @@ import { humanBox, isHuman, NOT_HUMAN } from './human.js';
 import { openCountries } from './pages.js';
 import { personalData, closeAccount, hasRetainedRecords } from './privacy.js';
 import { platformCustomer } from './platform-web.js';
-import { sandboxEnabled } from './platform-ledger.js';
+import { moneyCustomer } from './money-web.js';
+import { moneyOpen } from './money.js';
 
 export const account = Router();
 export { openCountries };
@@ -101,10 +102,13 @@ account.post('/reset', limit('reset', 10, 60), async (req, res) => {
 const tabs = (req, title, body, msg, actions = '') => {
   const c = req.customer, m = ['/account/messages', 'Messages', 'chat'];
   return panel(req, { title, body, msg, actions, kind: 'client', logout: '/logout', exact: ['/account'], user: { name: c.company || c.name, note: c.email },
-    groups: [['', [['/account', 'Overview', 'home']]], ['Money', [['/account/invest', 'Investments', 'plans'], ['/account/loans', 'Loans', 'loan'], ['/account/wallet', 'Wallet', 'wallet']]], ['Research', [['/account/markets', 'Markets', 'chart'], ['/learn', 'Guides', 'book']]], ['Account', [m, ['/account/verification', 'Identity verification', 'shield'], ...(sandboxEnabled() ? [['/account/sandbox', 'Sandbox wallet', 'wallet']] : []), ['/account/settings', 'Settings', 'gear'], ['/', 'Back to the website', 'page']]]],
+    groups: [['', [['/account', 'Overview', 'home']]], ['Money', [['/account/invest', 'Investments', 'plans'], ['/account/loans', 'Loans', 'loan'], ['/account/wallet', 'Wallet', 'wallet']]], ['Research', [['/account/markets', 'Markets', 'chart'], ['/learn', 'Guides', 'book']]], ['Account', [m, ['/account/verification', 'Identity verification', 'shield'], ...(moneyOpen(c) ? [['/account/sandbox', 'Test tools', 'wallet']] : []), ['/account/settings', 'Settings', 'gear'], ['/', 'Back to the website', 'page']]]],
     tabs: [['/account', 'Home', 'home'], ['/account/invest', 'Invest', 'plans'], ['/account/loans', 'Loans', 'loan'], ['/account/wallet', 'Wallet', 'wallet'], ['/account/markets', 'Markets', 'chart']] });
 };
 account.use('/account', needCustomer);
+// Test money pages do not exist for an ordinary visitor to the live website.
+account.use('/account/sandbox', (req, res, next) => (moneyOpen(req.customer) ? next() : res.sendStatus(404)));
+moneyCustomer(account, tabs);
 dashboard(account, tabs);
 platformCustomer(account, tabs);
 account.post('/account/verify', limit('verify', 4, 60), (req, res) => { if (!req.customer.verified) sendTemplate('verify', req.customer.email, { name: req.customer.name, link: link(`/verify?t=${makeToken('verify', req.customer.id, 864e5)}`) }); res.redirect('/account'); });

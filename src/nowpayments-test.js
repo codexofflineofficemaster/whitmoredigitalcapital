@@ -17,7 +17,7 @@ const fail = (message, status=400) => { throw Object.assign(new Error(message), 
 // The official provider's sandbox can also be reached from the production admin
 // site. This is NOT the Whitmore financial sandbox switch. Nothing here can
 // enable public money, KYC, custody, wallet or ledger functions.
-export const testEnvironment = () => process.env.WHITMORE_SANDBOX === '1';
+export const testEnvironment = () => PROD || process.env.WHITMORE_SANDBOX === '1';
 const isTestOn = () => testEnvironment() && setting('nowpayments_test_mode') === 'test';
 const key = () => testEnvironment() ? (setting('nowpayments_sandbox_key') || process.env.NOWPAYMENTS_SANDBOX_API_KEY?.trim() || '') : '';
 export const testConfigured = () => isTestOn() && Boolean(key());
@@ -148,7 +148,7 @@ const QUOTE_MATCH=new Set(['equal','below','above','unavailable']);
 const currency=v=>typeof v==='string'&&/^[a-zA-Z0-9_-]{1,24}$/.test(v)?v.toLowerCase():null;
 // Convert decimal text to a fixed 30-place integer without floating point.
 // JSON numeric tokens are preserved by the reviver below, including exponents.
-function decimal(v) {
+export function decimal(v) {
   if(typeof v!=='string'||v.length>100)return null;
   const m=/^(0|[1-9][0-9]{0,59})(?:\.([0-9]{1,60}))?(?:[eE]([+-]?[0-9]{1,2}))?$/.exec(v);
   if(!m)return null;
@@ -229,7 +229,7 @@ function idOf(v) {
   if ((typeof v !== 'string' && typeof v !== 'number') || !ID.test(String(v))) fail('Invalid provider response.', 502);
   return String(v);
 }
-async function request(path, body) {
+export async function request(path, body) {
   ensureConfigured();
   if (path !== '/payment' && !/^\/payment\/[1-9][0-9]{0,29}$/.test(path)) fail('Unsupported sandbox operation.');
   let response;
@@ -244,7 +244,7 @@ async function request(path, body) {
     // Do not relay response bodies, credentials, addresses or external diagnostic payloads.
     fail(response.status === 401 || response.status === 403 ? 'Sandbox credentials rejected.' : 'Sandbox API rejected the request.', 502);
   }
-  try { return await response.json(); } catch { fail('Sandbox API returned an invalid response.', 502); }
+  try { return safeJson(await response.text()); } catch { fail('Sandbox API returned an invalid response.', 502); }
 }
 function validated(data, entry) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) fail('Invalid provider response.', 502);

@@ -16,6 +16,7 @@ import { customerWallet, adminWallet } from './sandbox-wallet-web.js';
 import { customerReports, adminReports } from './sandbox-reports-web.js';
 import { customerCompany, adminCompany } from './sandbox-company-web.js';
 import { adminCRM } from './sandbox-crm-web.js';
+import { moneyAdmin } from './money-web.js';
 import { adminProviderTest } from './nowpayments-test-web.js';
 
 const error = (res,e) => {
@@ -66,6 +67,7 @@ export function platformCustomer(account,tabs) {
 
 }
 export function platformAdmin(admin,show) {
+  moneyAdmin(admin,show);
   adminProducts(admin,show);
   adminDocuments(admin,show);
   adminWallet(admin,show);
@@ -78,6 +80,7 @@ export function platformAdmin(admin,show) {
     if(!req.admin?.totp||setting('admin_2fa')==='0')return res.status(403).send('Two-step login required.');
     const sandbox=sandboxEnabled();
     const modules=[
+      ['Deposits and withdrawals','/admin/money'],
       ['Crypto wallet and reconciliation','/admin/sandbox'],
       ['Investment and loan review','/admin/sandbox/products'],
       ['Documents and agreements','/admin/sandbox/documents'],

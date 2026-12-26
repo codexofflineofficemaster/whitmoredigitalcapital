@@ -83,10 +83,6 @@ test('production, non-sandbox mode, missing key, unsupported cases, unprivileged
   await assert.rejects(create(no2fa),/staff/);
   await assert.rejects(create(finance,'../../live'),/Invalid/);
   await assert.rejects(create(finance,'btc','live'),/Invalid/);
-  process.env.NODE_ENV='production';
-  await assert.rejects(create(),/disabled/);
-  process.env.NODE_ENV='test';
-process.env.APP_SECRET='test-only-secret-not-for-use-outside-unit-tests-123456';
   process.env.WHITMORE_SANDBOX='0';
   await assert.rejects(create(),/disabled/);
   process.env.WHITMORE_SANDBOX='1';

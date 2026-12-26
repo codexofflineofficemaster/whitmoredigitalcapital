@@ -24,7 +24,7 @@ export const SETTINGS = {
   guide_weekly: '0', guide_topics: '', guide_next: '0', alert_email: '', push_public: '', push_private: '',
   job_chat_provider: 'anthropic', job_chat_mode: 'auto',
   admin_2fa: '1',
-  nowpayments_test_mode: 'off', nowpayments_sandbox_key: '',
+  nowpayments_test_mode: 'off', nowpayments_sandbox_key: '', nowpayments_sandbox_ipn: '', money_testers: '', money_two_person: '1',
   telegram_token: '', telegram_bot: '', telegram_offset: '', telegram_public: '1', telegram_ask: '1',
   whatsapp_phone: '', whatsapp_account: '', whatsapp_token: '', whatsapp_secret: '', whatsapp_verify: '', whatsapp_number: '', whatsapp_hook: '', whatsapp_public: '1', whatsapp_ask: '0',
 };
@@ -83,6 +83,7 @@ export const TEMPLATES = {
   newsletter: { subject: 'Confirm your subscription', body: 'Hello,\n\nPlease confirm that you want the Whitmore Digital Capital newsletter.\n\n[Yes, subscribe me]({{link}})\n\nThe link works for 30 days. If you did not ask for this, ignore this message and you will not hear from us again.' },
   received: { subject: '[{{ref}}] We have your message', body: 'Hello {{name}},\n\nThank you for writing. Your message is with our team, and your reference is **{{ref}}**.\n\nReply to this email to add anything else.' },
   alert: { subject: 'New {{kind}} ticket {{ref}}', body: 'A new {{kind}} message has arrived by {{channel}}.\n\n[Open {{ref}}]({{link}})' },
+  money: { subject: '{{subject}}', body: 'Hello {{name}},\n\n{{message}}\n\n[Open my wallet]({{link}})\n\nThis is test money. If you did not expect this message, contact us from your account.' },
   reply: { subject: '[{{ref}}] {{subject}}', body: '{{message}}\n\n{{signature}}\n\nYour reference is {{ref}}. Reply to this email to continue.' },
 };
 

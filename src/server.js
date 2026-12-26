@@ -10,6 +10,7 @@ import { forget } from './whatsapp.js';
 import { resume } from './channels.js';
 import { sendDue } from './newsletter.js';
 import { weeklyGuide } from './guides.js';
+import { refreshDue } from './money.js';
 import { submitChanges } from './seo.js';
 import { openTicket, addMessage, answer } from './tickets.js';
 
@@ -17,6 +18,7 @@ const every = (ms, f) => setInterval(() => Promise.resolve(f()).catch((e) => con
 every(5e3, flushOutbox);
 every(60e3, () => pollInbox({ openTicket, addMessage, answer }));
 every(60e3, sendDue);
+every(60e3, refreshDue);
 every(36e5, closeQuiet);
 every(36e5, checkDue);
 every(36e5, forget);

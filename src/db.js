@@ -14,6 +14,7 @@ import { termSchema } from './sandbox-product-terms-schema.js';
 import { crmSchema } from './sandbox-crm-schema.js';
 import { reversalSchema } from './sandbox-reversal-schema.js';
 import { nowpaymentsTestSchema } from './nowpayments-test-schema.js';
+import { moneySchema } from './money-schema.js';
 
 export const db = new DatabaseSync(process.env.DB_FILE || path.join(DATA_DIR, 'whitmore.db'));
 db.exec(`
@@ -60,7 +61,7 @@ export const run = (sql, ...a) => prep(sql).run(...a);
 export const NEXT_TICKET = '(SELECT max((SELECT coalesce(max(id),0) FROM tickets),(SELECT ticket FROM gone))+1)';
 export const now = () => new Date().toISOString();
 
-const SECRET = new Set(['smtp_pass', 'imap_pass', 'push_private', 'anthropic_key', 'openai_key', 'deepseek_key', 'telegram_token', 'whatsapp_token', 'whatsapp_secret', 'turnstile_secret', 'ms_secret', 'ms_refresh', 'nowpayments_sandbox_key']);
+const SECRET = new Set(['smtp_pass', 'imap_pass', 'push_private', 'anthropic_key', 'openai_key', 'deepseek_key', 'telegram_token', 'whatsapp_token', 'whatsapp_secret', 'turnstile_secret', 'ms_secret', 'ms_refresh', 'nowpayments_sandbox_key', 'nowpayments_sandbox_ipn']);
 export function setting(key) {
   const row = one('SELECT value FROM settings WHERE key=?', key);
   if (!row) return SETTINGS[key] ?? '';
@@ -171,6 +172,8 @@ CREATE TRIGGER IF NOT EXISTS ticket_gone AFTER DELETE ON tickets BEGIN UPDATE go
   () => crmSchema(db),
   () => reversalSchema(db),
   () => nowpaymentsTestSchema(db),
+  // 26 December 2026: deposits through the payment provider and withdrawals paid by hand, with test money.
+  () => { moneySchema(db); run('INSERT OR IGNORE INTO templates VALUES(?,?,?)', 'money', TEMPLATES.money.subject, TEMPLATES.money.body); },
 ];
 db.exec('BEGIN IMMEDIATE');
 try {
