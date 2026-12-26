@@ -53,8 +53,15 @@ export function dictionary(words, locale, extra = () => undefined) {
     const whole = exact.get(s) ?? extra(s); if (whole !== undefined) return whole;
     const figure = figures.get(s.replace(VALUE, '\u0000')); if (figure) return put(figure, s.match(VALUE).map(value));
     if (!/\p{L}{2}/u.test(s.replace(new RegExp(DATE, 'g'), ''))) return s.replace(new RegExp(DATE, 'g'), day);
+    const several = deep ? undefined : sentences(s); if (several !== undefined) return several;
     for (const [re, parts] of names) { const m = re.exec(s); if (m) return put(parts, m.slice(1).map((x) => (deep < 3 && look(x, deep + 1)) || value(x))); }
     return undefined;
+  }
+  /** Text made of sentences that are each known. Links are numbered per sentence, so only one of them may have any. */
+  function sentences(s) {
+    const list = s.split(/(?<=[.!?]) (?=[\p{Lu}<])/u); if (list.length < 2 || list.filter((x) => x.includes('<')).length > 1) return undefined;
+    const done = list.map((x) => exact.get(x) ?? (figures.has(x.replace(VALUE, '\u0000')) ? put(figures.get(x.replace(VALUE, '\u0000')), x.match(VALUE).map(value)) : undefined));
+    return done.includes(undefined) ? undefined : done.join(' ');
   }
   /** The translation, or undefined when there is none. */
   return (text) => {

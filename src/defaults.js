@@ -7,7 +7,7 @@ import { pageBlocks } from './articles.js';
 export const STATUS = 'Whitmore Digital Capital is not open for investments, deposits or loans yet. You can create an account, read, and contact us.';
 
 export const SETTINGS = {
-  languages: 'es,pt,fr,de',
+  languages: 'es,pt,fr,de', languages_checked: '',
   check_large: '10000', check_day: '20000', check_count: '5', proof_on: '1',
   company_name: 'Whitmore Digital Capital', legal_name: '', postal_address: '', support_email: 'support@whitmoredigitalcapital.com', socials: '', legal_date: '23 December 2026',
   countries_off: '', min_months: '3', management_fee: '1.5', loan_fee: '1', loan_warn: '130', loan_sale: '115', loan_hours: '48',

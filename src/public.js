@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { h, raw, money, date } from './html.js';
+import { h, raw, money, date, md } from './html.js';
 import { nowText, week, zoneName, closedDays } from './hours.js';
 import { appLinks, page, hero, field, area, select, note, consent } from './views.js';
 import { brand, seal } from './art.js';
@@ -13,6 +13,7 @@ import { sign } from './security.js';
 import { openTicket, answer, ref } from './tickets.js';
 import { STATUS } from './defaults.js';
 import { changedOn } from './seo.js';
+import { readyIn, address } from './i18n/index.js';
 import { pages, PAGES, add, list, crumbs, terms, doc, related, accordion, legalDate, coinBand, planPages, openCountries, publicPages, useLoanTool, span, shortest } from './pages.js';
 import { link, sendTemplate } from './mail.js';
 import { sourceOf, touch, CHANNELS } from './sources.js';
@@ -149,7 +150,9 @@ pub.all('/unsubscribe', (req, res) => {
   res.send(page(req, { title: 'Unsubscribe', index: false, body: h`${hero('Stop marketing emails', e)}<form method="post" class="wrap band"><button class="btn">Unsubscribe</button></form>` }));
 });
 
-pub.get('/sitemap.xml', (_q, res) => { const updated = Object.fromEntries(all("SELECT slug,updated FROM articles WHERE status='published'").map((a) => [`/learn/${a.slug}`, a.updated.slice(0, 10)])); res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${publicPages().map(({ path, day: own }) => { const day = updated[path] || own || changedOn(path); return `<url><loc>${SITE_URL}${path}</loc>${day ? `<lastmod>${day}</lastmod>` : ''}</url>`; }).join('')}</urlset>`); });
+/** The other languages in which a page is ready. */
+const listedIn = (p) => readyIn(p.path, () => (p.text && PAGES.has(p.path) ? PAGES.get(p.path).body({}) : md(p.text || p.desc)));
+pub.get('/sitemap.xml', (_q, res) => { const updated = Object.fromEntries(all("SELECT slug,updated FROM articles WHERE status='published'").map((a) => [`/learn/${a.slug}`, a.updated.slice(0, 10)])); res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${publicPages().map((p) => { const { path, day: own } = p, day = updated[path] || own || changedOn(path); return ['', ...listedIn(p)].map((l) => `<url><loc>${SITE_URL}${address(l, path)}</loc>${day ? `<lastmod>${day}</lastmod>` : ''}</url>`).join(''); }).join('')}</urlset>`); });
 // Proves to IndexNow that the pages sent are ours. The key is public by design.
 pub.get('/:key.txt', (req, res, next) => (req.params.key === setting('indexnow_key') ? res.type('text/plain').send(req.params.key) : next()));
 pub.get('/robots.txt', (_q, res) => res.type('text/plain').send(`User-agent: *\nDisallow: /admin\nDisallow: /account\nDisallow: /chat\nDisallow: /market.json\nDisallow: /search\nDisallow: /newsletter\nDisallow: /call/\nDisallow: /webinars/place/\n\nSitemap: ${SITE_URL}/sitemap.xml\n`));

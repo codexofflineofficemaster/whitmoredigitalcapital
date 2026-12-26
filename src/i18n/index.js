@@ -37,7 +37,7 @@ export const edits = (lang) => all('SELECT * FROM translations WHERE lang=? ORDE
 
 // ---- Looking up
 const COUNTRY = new Map(), english = new Intl.DisplayNames(['en'], { type: 'region' });
-for (const c of Object.values(REGIONS).flat()) COUNTRY.set(english.of(c), c);
+for (const c of Object.values(REGIONS).flat()) { COUNTRY.set(english.of(c), c); COUNTRY.set(`the ${english.of(c)}`, c); }
 for (const [n, c] of [['Hong Kong', 'HK'], ['Macao', 'MO'], ['Myanmar', 'MM'], ['Bosnia and Herzegovina', 'BA'], ['Antigua and Barbuda', 'AG'], ['St Kitts and Nevis', 'KN'], ['St Lucia', 'LC'], ['St Vincent and the Grenadines', 'VC'], ['Trinidad and Tobago', 'TT'], ['Türkiye', 'TR']]) COUNTRY.set(n, c);
 const books = new Map();
 /** Called after an edit, so that the next page uses it. */
@@ -53,6 +53,9 @@ function book(lang) {
 }
 /** One piece of text. Returns the English when it has not been translated. */
 export const say = (lang, text) => (lang ? book(lang).say(text) ?? text : text);
+/** Says whether a sentence has a translation, or needs none. */
+export const known = (lang) => (s) => same(s) || book(lang).say(s) !== undefined;
+export const inBook = (lang, s) => Object.hasOwn(book(lang).words, s);
 /** Text that is the same in every language: figures, codes and coin symbols. */
 const same = (s) => !/\p{Ll}/u.test(s.replace(/<[^>]*>/g, ''));
 /** The words of a page title come before the name of the company. */
@@ -93,7 +96,7 @@ export function translate(lang, html, missed = () => {}) {
 
 // ---- Pages that are ready in another language
 /** Shown in English on purpose until a lawyer has approved the text and its translation. */
-const LEGAL = ['/terms', '/privacy', '/cookies', '/disclosures', '/aml-policy', '/acceptable-use', '/electronic-documents', '/accessibility', '/complaints'];
+export const LEGAL = ['/terms', '/privacy', '/cookies', '/disclosures', '/aml-policy', '/acceptable-use', '/electronic-documents', '/accessibility', '/complaints'];
 const covered = new Map();
 /** How much of the main part of a page has a translation, from 0 to 1. */
 export function coverage(lang, body) {
@@ -121,7 +124,7 @@ export function notice(req, body) {
   if (!req.lang) return '';
   const legal = LEGAL.includes(req.path), part = coverage(req.lang, body);
   if (part < READY) return legal ? 'This page is in English for now. The English text is the one that counts.' : 'Part of this page is still in English.';
-  return setting(`checked_${req.lang}`) === '1' ? '' : 'This page was translated with AI and has not been checked by a person. If something differs, the English version counts.';
+  return setting('languages_checked').split(',').includes(req.lang) ? '' : 'This page was translated with AI and has not been checked by a person. If something differs, the English version counts.';
 }
 
 // ---- What the browser needs
