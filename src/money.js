@@ -6,11 +6,9 @@
 import crypto from 'node:crypto';
 import { all, one, run, now, setting, setSetting, audit } from './db.js';
 import { SETTINGS } from './defaults.js';
-import { PROD, SITE_URL } from './env.js';
-import { sandboxEnabled } from './platform-ledger.js';
+import { SITE_URL } from './env.js';
 import { ASSETS, isCash, fail, atomic, move, balance, holdings, toAtomic, fromAtomic } from './ledger.js';
-import { CODES, call, minimums } from './nowpayments.js';
-import { decimal } from './nowpayments-test.js';
+import { CODES, call, decimal, minimums } from './nowpayments.js';
 import { validAddress } from './addresses.js';
 import { usdPrice, fx } from './market.js';
 import { readBank, bankLabel, saveBank, bankOf, hasReceipt, saveReceipt, receiptOf } from './bank.js';
@@ -33,8 +31,6 @@ export const units = (asset, n) => `${fromAtomic(asset, n)} ${symbol(asset)}`;
 // ---- Who can use it
 /** Open to every customer while deposits are switched on. Anyone with a record keeps their wallet when they are switched off. */
 export const moneyOpen = (c) => !!c && (depositsOpen() || !!one('SELECT 1 FROM money_accounts WHERE owner_id=?', c.id));
-/** The practice area with made-up money is for development only. It never appears beside real balances on the live website. */
-export const practice = (c) => sandboxEnabled() && !!c && !PROD;
 export const accountReady = (c) => !!(c.verified && c.totp && !c.disabled);
 /** Companies whose approvers have just agreed to a step. Filled only while that one step runs. */
 const agreed = new Set();

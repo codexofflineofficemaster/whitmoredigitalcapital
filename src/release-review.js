@@ -1,8 +1,8 @@
-// Static review scope from docs/phase-2-execution.md. No activation controls.
+// What to check before opening. Shown on Platform availability. It switches nothing on.
 export const releaseReview = [
   ["Release engineering","Verify clean installs and upgrades, CI, dependency and secret scans, backup restoration and rollback."],
   ["Ledger and statements","Reconcile balances, fees, reversals and exceptions to independent records. Check precision, isolation and concurrent posting."],
-  ["Deposits and custody","Payment review is read-only. Customer checkout, network selection, QR instructions, authenticated settlement, duplicate handling and reconciliation remain closed."],
+  ["Deposits and custody","Make one small real deposit and withdrawal. Check the address, the exact credit, a repeated message, and the company wallet against the books."],
   ["Investments","Verify eligibility, agreements, allocation, valuations, actual gains and losses, expenses, maturity and redemption."],
   ["Withdrawals","Verify limits, holds, approvals, payout confirmation, failed transfers and reversals."],
   ["Loans","Review applications, collateral, offers, disbursement, repayment schedules, delinquency and closure."],

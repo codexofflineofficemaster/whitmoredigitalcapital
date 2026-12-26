@@ -1,6 +1,5 @@
 /**
  * The ledger for real customer money. Every movement is a balanced, permanent entry; a balance is only ever the sum of entries.
- * It shares nothing with the practice ledger in platform-ledger.js, so made-up money can never appear here.
  */
 import { randomUUID, createHash } from 'node:crypto';
 import { db, one, all, run, now } from './db.js';

@@ -31,7 +31,6 @@ export function register() {
   const list = all(`${ROWS} ORDER BY c.opened DESC`).map(dress);
   return { open: list.filter((c) => c.next).sort((a, b) => a.next.due.localeCompare(b.next.due)), done: list.filter((c) => !c.next) };
 }
-export const openCount = () => one("SELECT count(*) n FROM tickets t LEFT JOIN complaints c ON c.ticket_id=t.id WHERE t.category='complaint' AND c.answered IS NULL").n;
 
 export const DRAFTS = {
   ack: (c, who) => `Hello ${c.name},\n\nThank you for telling us about this. Your complaint has the reference **${ref(c.ticket_id)}**, and ${who} is handling it.\n\nYou will have a full written answer from us by ${day(c.answer_due)}. If we need more time, we will write before then and say why.`,
