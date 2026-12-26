@@ -44,6 +44,10 @@
 
 /* Sandbox test document text remains readable on narrow screens. */
 .sandbox-document-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Fraud alerts, support hours and backups. */
+.tag.high{background:#ffd9cd;color:#7c1f0b}.alerts>li>div{width:100%}.code code{font-size:18px;letter-spacing:.04em;overflow-wrap:anywhere}
+.week>div{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:center;padding:6px 0}.week .check{margin:0}
+@media(max-width:640px){.week>div{grid-template-columns:1fr 1fr}.week .check{grid-column:1/-1}}
 
 /* Customer documents */
 .doc-paper{max-width:760px;overflow-wrap:anywhere}.doc-paper h2,.admin .doc-paper h2{font-size:17px;margin:24px 0 6px;color:#0b5458}.doc-paper>h2:first-child{margin-top:0}.doc-paper p,.doc-paper li{max-width:none}.doc-paper td:first-child{color:var(--soft);width:34%}.doc-paper thead:not(:has(th:not(:empty))){display:none}

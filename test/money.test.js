@@ -12,6 +12,7 @@ const { app } = await import('../src/app.js');
 const { db, run, one, all, now, setting, setSetting } = await import('../src/db.js');
 const { sha, seal, newTotpSecret, totpNow } = await import('../src/security.js');
 const m = await import('../src/money.js');
+const { withdrawalHold } = await import('../src/fraud.js');
 const { checkBooks } = await import('../src/ledger.js');
 const { validAddress } = await import('../src/addresses.js');
 
@@ -54,6 +55,8 @@ const go = (url, cookie, body) => real(base + url, { method: body ? 'POST' : 'GE
 before(async () => { server = app.listen(0, '127.0.0.1'); await new Promise((r) => server.once('listening', r)); base = `http://127.0.0.1:${server.address().port}`; });
 after(async () => { await new Promise((r) => server.close(r)); globalThis.fetch = real; db.close(); fs.rmSync(process.env.DATA_DIR, { recursive: true, force: true }); });
 beforeEach(() => { calls = []; down = false; refuse = ''; });
+/** Someone looked at the fraud alerts. Every customer here is new and uses the same address, so each withdrawal has some. */
+const cleared = (id) => { withdrawalHold(id); run("UPDATE fraud_alerts SET status='cleared' WHERE ref=?", id); };
 const BTC = '1BoatSLRHtKNngkdXEeobR76b53LETtpyT';
 const fund = async (c, paid = '0.0025') => { const d = await m.createDeposit(c.id, 'BTC:bitcoin', '100', randomUUID()); change(d, 'finished', paid); return m.refreshDeposit(d.id); };
 
@@ -185,7 +188,7 @@ test('a withdrawal is held, approved, paid by hand and completed by a second per
   const annC = session('admin', ann), benC = session('admin', ben), at = `/admin/money/withdrawals/${id}`;
   assert.equal((await go('/admin/money', session('admin', support))).status, 403);
   assert.equal((await go(`${at}/complete`, benC, { detail: 'a'.repeat(64) })).status, 400 + 9);
-  assert.equal((await go(`${at}/approve`, annC, {})).status, 303);
+  cleared(id); assert.equal((await go(`${at}/approve`, annC, {})).status, 303);
   assert.equal((await go(`/account/wallet/withdraw/${id}/cancel`, c.cookie, {})).status, 409);
   assert.equal((await go(`${at}/complete`, annC, { detail: 'a'.repeat(64) })).status, 400);
   assert.equal((await go(`${at}/complete`, benC, { detail: '' })).status, 400);
@@ -202,7 +205,7 @@ test('a withdrawal is held, approved, paid by hand and completed by a second per
 
 test('cancelling and rejecting return the money, and one person can do both steps when a super admin allows it', async () => {
   const c = customer('finn'); await fund(c);
-  const ask = () => { const id = randomUUID(); m.requestWithdrawal(c.id, 'BTC:bitcoin', '0.001', BTC, id); return id; };
+  const ask = () => { const id = randomUUID(); m.requestWithdrawal(c.id, 'BTC:bitcoin', '0.001', BTC, id); cleared(id); return id; };
   let id = ask();
   assert.throws(() => m.cancelWithdrawal(customer('gail').id, id), /not found/);
   m.cancelWithdrawal(c.id, id); assert.deepEqual(have(c.id), ['250000', '0']);

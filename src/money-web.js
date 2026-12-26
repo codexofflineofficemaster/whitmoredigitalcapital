@@ -15,6 +15,7 @@ import { validAddress } from './addresses.js';
 import { countryName } from './defaults.js';
 import { sendFile } from './files.js';
 import { CODES } from './nowpayments.js';
+import { withdrawalHold } from './fraud.js';
 import * as m from './money.js';
 import { STEPS, step as take, request, approverQueue, confirmApprover, companyReady } from './company.js';
 import { codeField, askNote } from './company-web.js';
@@ -169,7 +170,8 @@ export function moneyAdmin(admin, show) {
     const q = m.queues(), bad = checkBooks(), min = m.smallest(), saved = !!setting('nowpayments_ipn'), boss = req.admin.role === 'super', me = req.admin.id, people = approverQueue(), place = x.position(), made = x.earnings();
     const list = (rows, one, empty) => (rows.length ? h`<ul class="list">${rows.map((r) => h`<li><div>${one(r)}</div></li>`)}</ul>` : h`<p class="empty">${empty}</p>`);
     const bankCard = (r) => { const d = bankOf(r.id); return h`<dl><dt>Account holder</dt><dd>${d.holder}${d.holder.toLowerCase() !== (one('SELECT coalesce(company,name) n FROM customers WHERE id=?', r.customer_id).n || '').toLowerCase() && h` <b>Not the name on the account</b>`}</dd><dt>Their address</dt><dd>${d.address}</dd><dt>Bank</dt><dd>${d.bank}, ${d.country}</dd><dt>IBAN or account number</dt><dd><code>${d.account}</code></dd>${d.swift && h`<dt>SWIFT or BIC</dt><dd><code>${d.swift}</code></dd>`}${d.code && h`<dt>Local bank code</dt><dd><code>${d.code}</code></dd>`}${d.note && h`<dt>Note</dt><dd>${d.note}</dd>`}</dl>`; };
-    const head = (r) => h`<p>Send <strong>${m.units(r.asset, m.getsOf(r))}</strong>${r.fee !== '0' && ` (our fee of ${m.units(r.asset, r.fee)} is already taken off)`} ${m.isBank(r) ? 'by bank transfer' : h`on ${m.network(r.asset)}<br>To <code>${r.address}</code>`}</p>${m.isBank(r) && bankCard(r)}<p>${who(r)}<br><small>Asked ${when(r.created)}</small></p>`;
+    const held = (r) => { const hold = withdrawalHold(r.id); return hold && h`<p class="note bad">${hold} ${req.admin.can('fraud') && h`<a href="/admin/fraud">Open fraud monitoring</a>`}</p>`; };
+    const head = (r) => h`${held(r)}<p>Send <strong>${m.units(r.asset, m.getsOf(r))}</strong>${r.fee !== '0' && ` (our fee of ${m.units(r.asset, r.fee)} is already taken off)`} ${m.isBank(r) ? 'by bank transfer' : h`on ${m.network(r.asset)}<br>To <code>${r.address}</code>`}</p>${m.isBank(r) && bankCard(r)}<p>${who(r)}<br><small>Asked ${when(r.created)}</small></p>`;
     return show(req, 'Deposits and withdrawals', h`<p class="note"><b>This is real money.</b> ${m.depositsOpen() ? 'Deposits are on: anyone who registers can send crypto.' : 'Deposits are off.'}</p>
 ${bad.length > 0 && h`<div class="note bad" role="alert"><p>The books do not match. Stop paying withdrawals until this is explained.</p><ul>${bad.map((x) => h`<li>${x}</li>`)}</ul></div>`}
 ${card('1. Withdrawals to approve', list(q.approve, (r) => h`${head(r)}${step(r.id, 'approve', 'Approve')}${reject(r.id)}${trail(r.id)}`, 'Nothing is waiting for approval.'))}

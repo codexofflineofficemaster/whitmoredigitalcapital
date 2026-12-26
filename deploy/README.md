@@ -84,9 +84,14 @@ Open the link it prints, choose a password and scan the code with an authenticat
 
 **See errors:** `sudo journalctl -u whitmore -n 50`
 
-**Keep a copy somewhere else.** Nightly backups are in `/var/backups/whitmore`, on the same server. If the server is lost, they are lost too. Turn on your hosting company's server backups or snapshots. Also save the contents of `/etc/whitmore/env` in a password manager, because saved email passwords, AI keys and two-step logins cannot be read without it.
+**Keep a copy somewhere else.** Nightly backups are in `/var/backups/whitmore`, on the same server. If the server is lost, they are lost too. In the admin area, open **Backups** and connect storage from another company. Every day a locked copy goes there, and every week the server downloads one and checks that it can be restored.
 
-**Restore a backup:**
+Keep these two things in a password manager. Without both, a lost server cannot be brought back in full:
+
+- The **recovery code** that the Backups page shows once.
+- The contents of `/etc/whitmore/env`. Saved email passwords, AI keys, two-step logins and identity documents cannot be read without it.
+
+**Restore a nightly backup from this server:**
 
 ```
 sudo systemctl stop whitmore
@@ -95,3 +100,11 @@ sudo sh -c 'mv /var/lib/whitmore/whitmore.db* /root/whitmore-before-restore/'
 sudo install -o whitmore -g whitmore -m 600 /var/backups/whitmore/NAME-OF-BACKUP.db /var/lib/whitmore/whitmore.db
 sudo systemctl start whitmore
 ```
+
+**Restore an off-site backup, also on a new server:** On a new server, do steps 1 to 5 first. Then put your saved `/etc/whitmore/env` back in place of the new one. Have the storage details and the recovery code ready, and run:
+
+```
+sudo bash /opt/whitmore/app/deploy/restore-offsite.sh
+```
+
+It asks for the details, downloads and checks the copy, keeps the present database in `/root`, and starts the site again. Anything that happened after that copy was made is missing, so compare deposits and withdrawals with NOWPayments and your own wallet before you pay anyone.

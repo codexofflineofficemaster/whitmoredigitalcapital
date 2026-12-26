@@ -17,6 +17,7 @@ import { DATA_DIR } from './env.js';
 import { status as feedStatus } from './market.js';
 import { connected } from './money.js';
 import { humanOn } from './human.js';
+import { offsiteOn, last as lastRun } from './offsite.js';
 
 /** A spreadsheet file. A cell that starts like a formula gets a quote mark, so opening the file cannot run it. */
 export const csv = (rows) => `\uFEFF${rows.map((r) => r.map((c) => { const s = String(c ?? ''); return `"${(/^[=+\-@\t\r]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`; }).join(',')).join('\r\n')}\r\n`;
@@ -146,8 +147,9 @@ ${x.id && h`<fieldset class="panel"><legend>Send it</legend>${field('Send later,
       line('Payment provider', ...(connected() ? seen('payments', true, '') : [true, 'Not connected.'])),
       ...feeds.map((f) => line(f.name, f.ok, f.text)),
       line('Backups', copy && Date.now() - copy < 36 * 36e5, copy ? `Newest copy ${when(copy.toISOString())}` : 'No backup found on this server.'),
+      ...(req.admin.role === 'super' || offsiteOn() ? [['Off-site backup', 'offsite_copy', 'copy', 2], ['Restore test', 'offsite_test', 'test', 8]].map(([t, k, kind, days]) => { const ok = lastRun(kind); return line(t, offsiteOn() && !!ok && !H[k]?.error && Date.now() - Date.parse(ok.started) < days * 864e5, !offsiteOn() ? 'Not set up. A super admin can do it under Backups.' : `${H[k]?.error ? `${H[k].error} ` : ''}${ok ? `Last worked ${when(ok.started)}` : 'Not done yet.'}`); }) : []),
       line('Disk space', free > 2e9, `${size(free)} free`),
-    ], '')}<p>A copy on the same server does not help if the server itself is lost. Keep one somewhere else as well.</p>`));
+    ], '')}<p>A copy on the same server does not help if the server itself is lost, so keep off-site backups on as well.</p>`));
   });
   admin.get('/activity/export', need('audit'), (req, res) => { audit(req.admin, 'Exported activity log'); download(res, `whitmore-activity-${now().slice(0, 10)}.csv`, 'text/csv; charset=utf-8', csv([['when', 'who', 'what', 'detail'], ...all('SELECT * FROM audit ORDER BY id').map((a) => [a.created, a.who, a.action, a.detail])])); });
 }

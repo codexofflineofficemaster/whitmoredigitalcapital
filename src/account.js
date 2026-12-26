@@ -18,6 +18,7 @@ import { personalData, closeAccount, hasRetainedRecords } from './privacy.js';
 import { platformCustomer } from './platform-web.js';
 import { documentCustomer } from './documents-web.js';
 import { issueFor } from './documents.js';
+import { noteEvent } from './fraud.js';
 import { moneyCustomer } from './money-web.js';
 import { companyCustomer } from './company-web.js';
 import { waitingFor, invitations } from './company.js';
@@ -53,6 +54,7 @@ account.post('/register', limit('register', 8, 60), async (req, res) => {
   if (one('SELECT 1 FROM customers WHERE email=?', email)) return res.status(400).send(box(req, 'Create an account', regForm(b), note('bad', 'We could not create that account. If you already have one, log in or reset your password.')));
   const id = Number(run('INSERT INTO customers(email,password,kind,name,company,country,currency,created,accepted) VALUES(?,?,?,?,?,?,?,?,?)', email, pw, b.kind === 'company' ? 'company' : 'person', b.name.trim().slice(0, 80), b.kind === 'company' ? b.company.trim().slice(0, 120) : null, b.country, b.currency, now(), `${when(now())}, version of ${setting('legal_date')}`).lastInsertRowid);
   sendTemplate('verify', email, { name: b.name, link: link(`/verify?t=${makeToken('verify', id, 864e5)}`) });
+  noteEvent('register', id, req);
   startSession(res, 'customer', id, 'full');
   res.redirect('/account');
 });
@@ -72,7 +74,8 @@ account.get('/login', (req, res) => (req.customer ? res.redirect('/account') : r
 account.post('/login', limit('login', 20, 15), limit('login-mail', 8, 15, (r) => String(r.body.email).toLowerCase()), async (req, res) => {
   if (!(await isHuman(req))) return res.status(400).send(box(req, 'Log in', login(), note('bad', NOT_HUMAN)));
   const u = one('SELECT * FROM customers WHERE email=? AND disabled=0', String(req.body.email || '').toLowerCase().trim());
-  if (!(await checkPassword(req.body.password || '', u?.password))) return res.status(401).send(box(req, 'Log in', login(), note('bad', 'That email and password do not match.')));
+  if (!(await checkPassword(req.body.password || '', u?.password))) { noteEvent('fail', u?.id, req); return res.status(401).send(box(req, 'Log in', login(), note('bad', 'That email and password do not match.'))); }
+  if (!u.totp) noteEvent('login', u.id, req);
   startSession(res, 'customer', u.id, u.totp ? 'code' : 'full');
   if (u.totp) return res.send(box(req, 'Two-step login', code));
   res.redirect('/account');
@@ -81,7 +84,8 @@ account.post('/login/code', limit('code', 10, 15), (req, res) => {
   const u = req.customerPending;
   if (!u?.totp) return res.redirect('/login');
   const step = checkTotp(unseal(u.totp), req.body.code, u.totp_step);
-  if (!step) return res.status(401).send(box(req, 'Two-step login', code, note('bad', 'That code is not right or has been used. Try the next one.')));
+  if (!step) { noteEvent('fail', u.id, req); return res.status(401).send(box(req, 'Two-step login', code, note('bad', 'That code is not right or has been used. Try the next one.'))); }
+  noteEvent('login', u.id, req);
   run('UPDATE customers SET totp_step=? WHERE id=?', step, u.id);
   endSession(req, res, 'customer');
   startSession(res, 'customer', u.id, 'full');
@@ -106,7 +110,7 @@ account.post('/reset', limit('reset', 10, 60), async (req, res) => {
   const t = useToken('reset', req.query.t);
   if (!t) return res.status(400).send(box(req, 'Link expired', h`<p><a href="/forgot">Ask for a new link</a></p>`));
   run('UPDATE customers SET password=? WHERE id=?', await hashPassword(req.body.password), t.user_id);
-  endAll('customer', t.user_id);
+  endAll('customer', t.user_id); noteEvent('reset', t.user_id, req);
   res.send(box(req, 'Password changed', h`<p><a class="btn" href="/login">Log in</a></p>`));
 });
 
@@ -162,14 +166,14 @@ account.post('/account/2fa', limit('enrol', 15, 15), (req, res) => {
   let s = ''; try { s = unseal(req.body.secret); } catch { /* altered */ }
   const step = s && !req.customer.totp && checkTotp(s, req.body.code);
   if (!step) return settings(req, res, note('bad', 'That code did not match. Scan the new QR code and try again.'));
-  run('UPDATE customers SET totp=?,totp_step=? WHERE id=?', seal(s), step, req.customer.id);
+  run('UPDATE customers SET totp=?,totp_step=? WHERE id=?', seal(s), step, req.customer.id); noteEvent('twofa_on', req.customer.id, req);
   return settings(req, res, note('good', 'Two-step login is on.'));
 });
-account.post('/account/2fa/off', limit('pw', 8, 15), async (req, res) => { const ok = await checkPassword(req.body.password || '', req.customer.password); if (ok) run('UPDATE customers SET totp=NULL WHERE id=?', req.customer.id); return settings(req, res, ok ? note('good', 'Two-step login is off.') : note('bad', 'That password is not right.')); });
+account.post('/account/2fa/off', limit('pw', 8, 15), async (req, res) => { const ok = await checkPassword(req.body.password || '', req.customer.password); if (ok) { run('UPDATE customers SET totp=NULL WHERE id=?', req.customer.id); noteEvent('twofa_off', req.customer.id, req); } return settings(req, res, ok ? note('good', 'Two-step login is off.') : note('bad', 'That password is not right.')); });
 account.post('/account/password', limit('pw', 8, 15), async (req, res) => {
   const err = (await checkPassword(req.body.old || '', req.customer.password)) ? badPw(req.body.password) : 'Your current password is not right.';
   if (err) return settings(req, res, note('bad', err));
-  run('UPDATE customers SET password=? WHERE id=?', await hashPassword(req.body.password), req.customer.id);
+  run('UPDATE customers SET password=? WHERE id=?', await hashPassword(req.body.password), req.customer.id); noteEvent('password', req.customer.id, req);
   endAll('customer', req.customer.id); startSession(res, 'customer', req.customer.id, 'full');
   return settings(req, res, note('good', 'Password changed. Other devices are logged out.'));
 });
