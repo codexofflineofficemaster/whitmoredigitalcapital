@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { h, raw, money, date, md } from './html.js';
-import { nowText, week, zoneName, closedDays } from './hours.js';
+import { always, nowText, week, zoneName, closedDays } from './hours.js';
 import { appLinks, page, hero, field, area, select, note, consent } from './views.js';
 import { brand, seal } from './art.js';
 import { marketPages, strip, coinCards, newsBoard, newsNote } from './marketpages.js';
@@ -91,8 +91,10 @@ const apps = () => {
   const list = appLinks();
   return list.length > 0 && h`<h2>Chat in an app</h2><div class="app-cards">${list.map((a) => h`<a href="${a.url}" rel="noopener" target="_blank">${brand(a.key)}<span><b>${a.name}</b><small>${a.id}</small></span></a>`)}</div><p>We have no other accounts in these apps, and we never write to you first there.</p>`;
 };
+// The time zone does not matter to a customer when the team is always there.
+const zoneLine = () => [!always() && `${zoneName()}.`, closedDays().length > 0 && `Closed on ${closedDays().slice(0, 6).map(date).join(', ')}.`].filter(Boolean).join(' ');
 /** Support hours, once the team has set them. */
-const answering = () => week().length > 0 && h`<h3>When we answer</h3><p>${nowText()}</p><dl class="hours">${week().map(([d, t]) => h`<div><dt>${d}</dt><dd>${t}</dd></div>`)}</dl><p class="fine">${zoneName()}.${closedDays().length > 0 && ` Closed on ${closedDays().slice(0, 6).map(date).join(', ')}.`}</p>`;
+const answering = () => week().length > 0 && h`<h3>When we answer</h3><p>${nowText()}</p><dl class="hours">${week().map(([d, t]) => h`<div><dt>${d}</dt><dd>${t}</dd></div>`)}</dl>${zoneLine() && h`<p class="fine">${zoneLine()}</p>`}`;
 const contact = (req, v = {}, msg) => page(req, { title: 'Contact us', desc: 'Send a message to Whitmore Digital Capital.', body: h`${hero('Contact us', 'Fill in the form and we will reply by email.')}<section class="wrap band sides"><div>${msg}<form method="post" class="form"><div class="form cols">${field('Your name', 'name', { value: v.name ?? req.customer?.name, attrs: 'autocomplete="name" maxlength="80"' })}${field('Email', 'email', { type: 'email', value: v.email ?? req.customer?.email, attrs: 'autocomplete="email" maxlength="200"' })}</div>${select('About', 'topic', TOPICS, v.topic ?? req.query.topic)}${area('Message', 'message', v.message || '', { rows: 8, hint: 'Do not include passwords, recovery phrases or identity documents.' })}${consent(h`I accept the <a href="/terms" target="_blank">terms of use</a> and the <a href="/privacy" target="_blank">privacy notice</a>.`)}<label class="hp" aria-hidden="true">Leave empty<input name="website" tabindex="-1" autocomplete="off"></label>${humanBox({ req })}<button class="btn">Send message</button></form>${apps()}</div>
 <aside>${answering()}<h3>What happens next</h3><ol><li>You get a reference number straight away.</li><li>We reply to your email address.</li><li>Answer that email to continue the conversation.</li></ol><h3>Would you rather talk?</h3><p><a href="/book-a-call">Book a call</a> at a time that suits you.</p><h3>It may be answered already</h3><ul><li><a href="/help">Help by topic</a></li><li><a href="/opening">${siteOpen() ? 'What is open?' : 'When will Whitmore open?'}</a></li><li><a href="/avoid-scams">Is this message really from you?</a></li><li><a href="/complaints">How complaints work</a></li></ul></aside></section>` });
 export const isEmail = (s) => /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;]+$/.test(s || '') && s.length <= 200;

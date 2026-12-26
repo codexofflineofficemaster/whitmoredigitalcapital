@@ -4,7 +4,7 @@
 
 1. **Settings:** fill in "Email your team about new tickets at". Fraud alerts, late complaints and failed backups are emailed there too.
 2. **Backups:** connect storage from a company other than your hosting company, save the recovery code and type it back.
-3. **Support hours:** choose the time zone, days and public holidays. Customers see nothing until you save.
+3. **Support hours:** choose the time zone, days and public holidays. The update puts in 24 hours from Monday to Saturday, closed on Sunday, in US Central time. It does so once, and never replaces hours that someone saved or removed.
 4. **Team:** tick "Fraud alerts" for the people who may decide them.
 
 ## Fraud monitoring

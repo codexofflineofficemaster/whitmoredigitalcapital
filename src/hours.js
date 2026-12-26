@@ -21,11 +21,20 @@ export function moment(day, time, tz) {
 }
 const plus = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 const on = (x, day) => (x.closed.includes(day) ? null : x.days[new Date(`${day}T00:00:00Z`).getUTCDay()] || null);
-/** { open, until } while open, { open: false, next } while closed. Null when no hours are set. */
+/** A day that ends at midnight is kept as 24:00. */
+const allDay = (h) => h?.[0] === '00:00' && h[1] === '24:00';
+/** True when every day is open around the clock. */
+export const always = (x = hours()) => !!x && DAYS.every((_, d) => allDay(x.days[d]));
+/** { open, until } while open, where until is null when no end is in sight, { open: false, next } while closed. Null when no hours are set. */
 export function state(at = new Date(), x = hours()) {
   if (!x) return null;
   const l = local(at, x.tz), today = on(x, l.day);
-  if (today && l.time >= today[0] && l.time < today[1]) return { open: true, until: moment(l.day, today[1], x.tz) };
+  if (today && l.time >= today[0] && l.time < today[1]) {
+    let day = l.day, h = today;
+    // Hours that run past midnight into the next day are one stretch.
+    for (let i = 1; h[1] === '24:00'; i++) { const next = on(x, plus(l.day, i)); if (next?.[0] !== '00:00') break; if (i > 14) return { open: true, until: null }; day = plus(l.day, i); h = next; }
+    return { open: true, until: moment(day, h[1], x.tz), sameDay: day === l.day };
+  }
   for (let i = 0; i < 60; i++) { const day = plus(l.day, i), h = on(x, day); if (h && (i || l.time < h[0])) return { open: false, next: moment(day, h[0], x.tz) }; }
   return { open: false, next: null };
 }
@@ -34,6 +43,8 @@ const place = (tz) => (tz === 'UTC' ? 'UTC' : `${tz.split('/').at(-1).replaceAll
 export function nowText(at = new Date()) {
   const x = hours(), s = state(at, x);
   if (!s) return '';
+  if (s.open && !s.until) return always(x) ? 'Our team is available now, 24 hours a day.' : 'Our team is available now.';
+  if (s.open && !s.sameDay) return 'Our team is available now.';
   if (s.open) return `Our team is available now, until ${local(s.until, x.tz).time} (${place(x.tz)}).`;
   if (!s.next) return 'Our team is away at the moment.';
   const n = local(s.next, x.tz), today = local(at, x.tz).day;
@@ -45,10 +56,10 @@ export function week(x = hours()) {
   if (!x) return [];
   const out = [];
   for (const d of [1, 2, 3, 4, 5, 6, 0]) {
-    const t = x.days[d]?.join(' to ') || 'Closed', last = out.at(-1);
+    const t = allDay(x.days[d]) ? 'Open 24 hours' : x.days[d]?.join(' to ') || 'Closed', last = out.at(-1);
     if (last?.[2] === t) last[1] = DAYS[d]; else out.push([DAYS[d], DAYS[d], t]);
   }
-  return out.map(([a, b, t]) => [a === b ? a : `${a} to ${b}`, t]);
+  return out.map(([a, b, t]) => [out.length === 1 ? 'Every day' : a === b ? a : `${a} to ${b}`, t]);
 }
 export const zoneName = () => { const x = hours(); return x ? place(x.tz) : ''; };
 export const closedDays = (at = new Date()) => { const x = hours(); return x ? x.closed.filter((d) => d >= local(at, x.tz).day) : []; };
@@ -59,9 +70,10 @@ export function saveHours(b) {
   if (!zones().includes(b.tz)) return 'Choose a time zone from the list.';
   const days = {}, time = /^([01]\d|2[0-3]):[0-5]\d$/;
   for (let d = 0; d < 7; d++) {
+    if (b.always === '1') { days[d] = ['00:00', '24:00']; continue; }
     if (b[`on${d}`] !== '1') continue;
-    const from = b[`from${d}`], to = b[`to${d}`];
-    if (!time.test(from) || !time.test(to) || from >= to) return `${DAYS[d]}: the closing time must be later than the opening time.`;
+    const from = b[`from${d}`], to = b[`to${d}`] === '00:00' ? '24:00' : b[`to${d}`];
+    if (!time.test(from) || !time.test(b[`to${d}`]) || from >= to) return `${DAYS[d]}: the closing time must be later than the opening time.`;
     days[d] = [from, to];
   }
   if (!Object.keys(days).length) return 'Tick at least one day.';
