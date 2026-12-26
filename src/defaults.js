@@ -25,7 +25,7 @@ export const SETTINGS = {
   job_chat_provider: 'anthropic', job_chat_mode: 'auto',
   admin_2fa: '1',
   google_key: '', google_site: '', google_on: '0', track_ai: '0', track_phrases: 'crypto backed loan\ncrypto secured loan\nborrow against bitcoin\ncrypto investment plan\nfixed term crypto plan', track_questions: 'Which companies offer crypto-backed loans?\nHow can I borrow against bitcoin without selling it?\nWhat should I check before joining a crypto investment plan?\nWhich crypto lenders explain their risks and fees clearly?\nWhat is a safe loan-to-value for a crypto loan?\nHow do I check whether a crypto lending company is genuine?',
-  nowpayments_test_mode: 'off', nowpayments_sandbox_key: '',
+  nowpayments_test_mode: 'off', nowpayments_sandbox_key: '', nowpayments_key: '', nowpayments_ipn: '', nowpayments_min: '', money_on: '0', invest_on: '0', convert_on: '1', convert_fee: '0', bank_on: '1', crypto_fee: '0', crypto_fee_usd: '1', bank_fee: '1.4', bank_fee_usd: '20', network_costs: '{"bitcoin":0.5,"ethereum":0.05,"ethereum_token":0.25,"tron":0.1,"tron_token":2,"solana":0.05,"bsc":0.01,"litecoin":0.01,"dogecoin":0.05,"bitcoincash":0.01,"cardano":0.1,"avalanche":0.01}', provider_cost: '1', loans_on: '0', loan_ai: '', money_two_person: '1',
   telegram_token: '', telegram_bot: '', telegram_offset: '', telegram_public: '1', telegram_ask: '1',
   whatsapp_phone: '', whatsapp_account: '', whatsapp_token: '', whatsapp_secret: '', whatsapp_verify: '', whatsapp_number: '', whatsapp_hook: '', whatsapp_public: '1', whatsapp_ask: '0',
 };
@@ -34,7 +34,7 @@ export const JOBS = { chat: 'Live chat, Telegram and WhatsApp', support: 'Email 
 export const MODES = { auto: 'Auto', semi: 'Semi-auto', manual: 'Manual' };
 export const PERMS = {
   tickets: 'Tickets and chat', remove: 'Delete tickets and chats', customers: 'Customers', plans: 'Plans and loans', content: 'Pages and articles', email: 'Email designs and outbox',
-  kyc_review: 'Designated legal identity reviewer (sensitive evidence)', sandbox_money: 'Simulated funds review',
+  kyc_review: 'Designated legal identity reviewer (sensitive evidence)', sandbox_money: 'Simulated funds review', money: 'Deposits, withdrawals and investments (real money)', loans: 'Loan applications, documents and payouts (real money)',
   contacts: 'Newsletters and contacts', ai: 'AI settings', settings: 'Company, email server, messaging apps and countries', audit: 'Activity log',
 };
 
@@ -84,6 +84,7 @@ export const TEMPLATES = {
   newsletter: { subject: 'Confirm your subscription', body: 'Hello,\n\nPlease confirm that you want the Whitmore Digital Capital newsletter.\n\n[Yes, subscribe me]({{link}})\n\nThe link works for 30 days. If you did not ask for this, ignore this message and you will not hear from us again.' },
   received: { subject: '[{{ref}}] We have your message', body: 'Hello {{name}},\n\nThank you for writing. Your message is with our team, and your reference is **{{ref}}**.\n\nReply to this email to add anything else.' },
   alert: { subject: 'New {{kind}} ticket {{ref}}', body: 'A new {{kind}} message has arrived by {{channel}}.\n\n[Open {{ref}}]({{link}})' },
+  money: { subject: '{{subject}}', body: 'Hello {{name}},\n\n{{message}}\n\n[Open my wallet]({{link}})\n\nIf you did not expect this message, contact us from your account.' },
   reply: { subject: '[{{ref}}] {{subject}}', body: '{{message}}\n\n{{signature}}\n\nYour reference is {{ref}}. Reply to this email to continue.' },
 };
 

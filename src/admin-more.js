@@ -15,6 +15,7 @@ import { isEmail } from './public.js';
 import { badPw, PW } from './account.js';
 import { DATA_DIR } from './env.js';
 import { status as feedStatus } from './market.js';
+import { connected } from './money.js';
 import { humanOn } from './human.js';
 import { googleReady } from './tracking.js';
 
@@ -142,6 +143,9 @@ ${x.id && h`<fieldset class="panel"><legend>Send it</legend>${field('Send later,
       line('WhatsApp', ...(setting('whatsapp_token') ? seen('whatsapp', true, '') : [true, 'Not connected. It is optional.'])),
       line('Robot check', ...(humanOn() ? seen('turnstile', true, '') : [true, 'Off. It is optional, under Settings.'])),
       line('Google search report', ...(setting('google_on') === '1' && googleReady() ? seen('google_search', true, '') : [true, 'Not connected. It is optional, under Search and AI.'])),
+      line('Investments', ...seen('investments', true, 'Not checked yet.')),
+      line('Loans', ...seen('loans', true, 'Not checked yet.')),
+      line('Payment provider', ...(connected() ? seen('payments', true, '') : [true, 'Not connected.'])),
       ...feeds.map((f) => line(f.name, f.ok, f.text)),
       line('Backups', copy && Date.now() - copy < 36 * 36e5, copy ? `Newest copy ${when(copy.toISOString())}` : 'No backup found on this server.'),
       line('Disk space', free > 2e9, `${size(free)} free`),

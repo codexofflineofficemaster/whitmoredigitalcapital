@@ -94,10 +94,13 @@ ${ask('way', 'Which matters more to you?', [['fixed', 'Knowing the rate at the s
 <div class="found" id="found" aria-live="polite"><h2>Answer the questions to see plans</h2><p>You can also <a href="/compare">compare every plan</a>.</p></div></section><section class="wrap tail"><p class="fine">This tool matches plan lengths to your answers. It does not know your full situation and is not financial advice. ${STATUS}</p></section>`;
 });
 
-add('/fees', 'Fees', 'Every Whitmore fee on one page: investment plans, fixed terms and loans.', () => h`${hero('Every fee, on one page')}<section class="wrap band"><div class="scroll"><table><thead><tr><th>Service</th><th>What you would pay</th><th>When</th></tr></thead><tbody>
+add('/fees', 'Fees', 'Every Whitmore fee on one page: investment plans, fixed terms, withdrawals and loans.', () => h`${hero('Every fee, on one page')}<section class="wrap band"><div class="scroll"><table><thead><tr><th>Service</th><th>What you would pay</th><th>When</th></tr></thead><tbody>
 <tr><td><b>Investment plans</b></td><td>${setting('management_fee')}% a year of the plan's value, plus trading and custody costs</td><td>Taken before each monthly result is published</td></tr>
 <tr><td><b>Fixed-term plan</b></td><td>No management fee</td><td>The published rate is after costs</td></tr>
 <tr><td><b>Leaving a fixed term early</b></td><td>${plans('fixed').map((p, i) => h`${i ? ', ' : ''}${months(p.months)}: ${giveUp(p).toLowerCase()}`)}</td><td>Taken from the return, only if you leave early</td></tr>
+<tr><td><b>Deposits and converting</b></td><td>${Number(setting('convert_fee')) ? `Deposits are free. Converting costs ${setting('convert_fee')}%, already in the rate you see` : 'Free'}</td><td>The network charges its own fee when you send crypto</td></tr>
+<tr><td><b>Withdrawal to your bank</b></td><td>${setting('bank_fee')}% plus a $${setting('bank_fee_usd')} transfer fee</td><td>Shown exactly before you confirm</td></tr>
+<tr><td><b>Withdrawal to a crypto wallet</b></td><td>${Number(setting('crypto_fee')) > 0 && `${setting('crypto_fee')}% plus `}$${setting('crypto_fee_usd')}, or less on small amounts, plus the cost of the network</td><td>Shown exactly before you confirm</td></tr>
 <tr><td><b>Loan arrangement</b></td><td>${setting('loan_fee')}% of the loan</td><td>Taken from the payout, never paid in advance</td></tr>
 <tr><td><b>Loan interest</b></td><td>Published for each country before opening</td><td>Over the loan's length</td></tr></tbody></table></div><p class="note">${STATUS} Fees may change before opening.</p></section><section class="tint">${prose('fees_body')}</section>`);
 
