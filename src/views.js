@@ -2,7 +2,7 @@ import { h, raw, esc } from './html.js';
 import { mark, sideSeal, icon, brand } from './art.js';
 import { asset } from './assets.js';
 import { appHead, siteTabs } from './app-shell.js';
-import { STATUS } from './defaults.js';
+import { openStatus } from './opening.js';
 import { setting } from './db.js';
 import { SITE_URL } from './env.js';
 import { humanBox, humanOn } from './human.js';
@@ -63,14 +63,13 @@ ${index ? h`<link rel="canonical" href="${url}">${raw(alternates(req.path, body)
 <link rel="icon" href="/icons/icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/icons/icon-180.png"><link rel="manifest" href="/manifest.webmanifest">${appHead}
 <link rel="preload" href="/fonts/newsreader-500.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="${asset('site.css')}">${cls !== 'admin' && h`<link rel="stylesheet" href="${asset('app.css')}">`}
 ${cls !== 'admin' && languageScript(req, asset)}${schema.map(ld)}</head><body class="${cls === 'admin' ? cls : `${cls} shine s${setting('shine')}`}"><a class="skip" href="#main">Skip to content</a>
-${cls !== 'admin' && h`<p class="status">${STATUS}</p>`}
 <header class="top"><a class="brand" href="/" aria-label="${name}, home">${mark}<span>Whitmore <small>Digital Capital</small></span></a>
 <button class="menu" aria-expanded="false" aria-controls="nav">Menu</button>
 <nav id="nav" aria-label="Main">${cls === 'admin' ? h`<a href="/">View the site</a>` : NAV.map(([t, u]) => (typeof u === 'string' ? h`<a href="${u}" ${here(req, u)}>${t}</a>` : h`<details name="nav"><summary>${t}</summary><div class="${u.length > 9 ? 'three' : u.length > 5 ? 'two' : ''}">${u.map(([l, n, d]) => h`<a href="${l}" ${here(req, l)}><b>${n}</b><small>${d}</small></a>`)}</div></details>`))}
 ${cls !== 'admin' && h`<a class="find-link" href="/search" ${here(req, '/search')}><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.500" cy="8.500" r="5.500"/><path d="M13 13l5 5"/></svg><span>Search</span></a>${languageMenu(req)}<a class="btn small" href="${req.customer ? '/account' : '/login'}">${req.customer ? 'My account' : 'Log in'}</a>`}</nav></header>
 ${mixed && h`<p class="lang-note"><span>${mixed}</span> <a href="${req.path}" hreflang="en">Read it in English</a></p>`}<main id="main">${body}</main>
 ${cls !== 'admin' && h`<footer><div class="wrap news-in"><div><h2>Hear when something opens</h2><p>New guides, new pages and each stage as it is finished. No price tips. After a short welcome, no more than two emails a month.</p></div>${signup(req)}</div>
-<div class="wrap foot"><div><a class="brand" href="/">${mark}<span>Whitmore <small>Digital Capital</small></span></a><p>${STATUS}</p><p class="row"><button class="linkish" id="install" hidden>Install the app</button>${socials().map(([n, u]) => h`<a href="${u}" rel="noopener me" target="_blank">${n}</a>`)}</p>${appIcons('foot-apps')}</div>
+<div class="wrap foot"><div><a class="brand" href="/">${mark}<span>Whitmore <small>Digital Capital</small></span></a><p>${openStatus()}</p><p class="row"><button class="linkish" id="install" hidden>Install the app</button>${socials().map(([n, u]) => h`<a href="${u}" rel="noopener me" target="_blank">${n}</a>`)}</p>${appIcons('foot-apps')}</div>
 ${FOOT.map(([t, u]) => h`<nav aria-label="${t}"><b>${t}</b>${u.map(([l, n]) => h`<a href="${l}">${n}</a>`)}</nav>`)}</div>
 <div class="wrap fine"><p>Digital assets are volatile and you may lose some or all of your money. Crypto assets and investments are not bank deposits and are not FDIC insured. Nothing on this website is an offer or personal advice.</p><p>&copy; ${new Date().getUTCFullYear()} ${setting('legal_name') || name}. <a href="#main">Back to top</a></p></div></footer>
 <aside class="cookie" id="cookie" aria-label="Cookies" hidden><p><b>Only the cookies we need.</b> They keep you logged in and let you return to a chat. No tracking or advertising. <a href="/cookies">Cookies</a></p><button class="btn small">Got it</button></aside>`}

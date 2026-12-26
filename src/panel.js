@@ -4,7 +4,6 @@ import { mark, icon } from './art.js';
 import { asset, chatWindow } from './views.js';
 import { setting } from './db.js';
 import { appHead } from './app-shell.js';
-import { STATUS } from './defaults.js';
 import { languageMenu, languageScript } from './i18n/index.js';
 
 const head = (title) => h`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${title} | ${setting('company_name')}</title><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex"><meta name="theme-color" content="#071d20">
@@ -16,7 +15,7 @@ export function panel(req, { title, groups, user, logout, body, msg = '', action
   return h`${head(title)}${client && h`<link rel="stylesheet" href="${asset('app.css')}"><link rel="manifest" href="/manifest.webmanifest">${appHead}${languageScript(req, asset)}`}</head><body class="app ${kind}" ${raw(client && req.method === 'GET' ? 'data-live' : '')}><a class="skip" href="#main">Skip to content</a>
 <aside class="rail" id="rail"><a class="brand" href="${client ? '/account' : '/admin'}" aria-label="Whitmore, overview">${mark}<span>Whitmore <small>${client ? 'Digital Capital' : 'Admin'}</small></span></a><nav aria-label="${client ? 'Account' : 'Admin'}">${groups.filter(([, l]) => l.length).map(([t, l]) => h`${t && h`<h2>${t}</h2>`}${l.map((x) => link(path, x, exact))}`)}</nav>
 <div class="foot-user"><span class="face">${user.name.split(/\s+/).map((x) => x[0]).slice(0, 2).join('').toUpperCase()}</span><div><b translate="no">${user.name}</b><small translate="no">${user.note}</small></div><form method="post" action="${logout}"><button aria-label="Log out" title="Log out">${icon('out')}</button></form></div></aside>
-<div class="stage">${client && h`<p class="status">${STATUS}</p>`}<header class="stage-top">${up && h`<a class="back" href="${up}" aria-label="Back">${icon('back')}</a>`}<button class="menu" id="rail-open" aria-expanded="false" aria-controls="rail" aria-label="Menu">${icon('menu')}</button><h1>${title}</h1><div class="acts">${actions}${client && languageMenu(req)}</div></header><main id="main">${intro && h`<p class="intro">${intro}</p>`}${msg}${client && req.lang && /name="amount"/.test(String(body)) && h`<p class="note">Write amounts like 1000.50, with a point before the cents.</p>`}${body}</main></div>
+<div class="stage"><header class="stage-top">${up && h`<a class="back" href="${up}" aria-label="Back">${icon('back')}</a>`}<button class="menu" id="rail-open" aria-expanded="false" aria-controls="rail" aria-label="Menu">${icon('menu')}</button><h1>${title}</h1><div class="acts">${actions}${client && languageMenu(req)}</div></header><main id="main">${intro && h`<p class="intro">${intro}</p>`}${msg}${client && req.lang && /name="amount"/.test(String(body)) && h`<p class="note">Write amounts like 1000.50, with a point before the cents.</p>`}${body}</main></div>
 ${tabs && h`<nav class="tabbar" aria-label="Main sections">${tabs.map((x) => link(path, x, exact))}</nav>`}${client && chatWindow(req)}<script src="${asset('site.js')}" type="module"></script><script src="${asset('panel.js')}" type="module"></script>${client && h`<script src="${asset('app.js')}" type="module"></script>`}</body></html>`.toString();
 }
 /** Pages before login: one card on a dark page. */

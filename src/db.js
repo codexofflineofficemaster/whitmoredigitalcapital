@@ -4,6 +4,7 @@ import { DATA_DIR } from './env.js';
 import { seal, unseal } from './security.js';
 import { SETTINGS, PLANS, FIXED, LOANS, BLOCKS, TEMPLATES } from './defaults.js';
 import { loadArticles, loadAnswers } from './articles.js';
+import { say } from './opening.js';
 import { platformSchema } from './platform-schema.js';
 import { documentStore } from './document-schema.js';
 import { salesSchema } from './sales-schema.js';
@@ -68,9 +69,9 @@ export function setSetting(key, value) {
   const v = SECRET.has(key) ? (value ? seal(value) : '') : String(value);
   run('INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', key, v);
 }
-/** Settings that page text can quote, written as {{loan_warn}} and so on. */
+/** Settings that page text can quote, written as {{loan_warn}} and so on. opening.js adds {{status}} and words that change at opening. */
 const QUOTED = ['min_months', 'management_fee', 'loan_fee', 'loan_warn', 'loan_sale', 'loan_hours', 'company_name', 'legal_name'];
-export const block = (key) => blockRaw(key).replace(/\{\{(\w+)\}\}/g, (m, k) => (QUOTED.includes(k) ? setting(k) || (k === 'legal_name' ? setting('company_name') : '') : m));
+export const block = (key) => say(blockRaw(key)).replace(/\{\{(\w+)\}\}/g, (m, k) => (QUOTED.includes(k) ? setting(k) || (k === 'legal_name' ? setting('company_name') : '') : m));
 export const blockRaw = (key) => one('SELECT value FROM blocks WHERE key=?', key)?.value ?? BLOCKS[key]?.text ?? '';
 export function audit(admin, action, detail = '') {
   run('INSERT INTO audit(admin_id,who,action,detail,created) VALUES(?,?,?,?,?)', admin?.id ?? null, admin?.name ?? 'System', action, String(detail).slice(0, 2000), now());
@@ -181,6 +182,20 @@ CREATE TABLE IF NOT EXISTS ai_mentions(id INTEGER PRIMARY KEY, month TEXT NOT NU
       if (names.every((t) => !one(`SELECT 1 FROM ${t} LIMIT 1`))) for (const t of names) db.exec(`DROP TABLE ${t}`);
     }
     run("DELETE FROM settings WHERE key IN ('nowpayments_test_mode','nowpayments_sandbox_key')");
+  },
+  // 26 December 2026: guides and questions no longer say whether the site is open, so they stay true. A text that the team changed is left alone.
+  () => {
+    const swap = (table, col, slug, from, to) => run(`UPDATE ${table} SET ${col}=replace(${col},?,?) WHERE slug=?`, from, to, slug);
+    swap('answers', 'short', 'is-whitmore-genuine', `Whitmore is not open yet and accepts no investments, deposits or loans today. Anyone who asks you for money in its name now is not acting for it. Its permissions will be published on this website before it opens.`,
+      `Whitmore takes money only inside your own account on this website. Anyone who asks you for money in its name by email, chat, phone or social media is not acting for it. Its permissions are listed on this website once they can be checked.`);
+    swap('answers', 'body', 'is-whitmore-genuine', `- You can read the website, open an account and contact us.\n- You cannot invest, deposit or borrow. No address for sending crypto has been published.\n`,
+      `- The [status page](/status) shows which services are open.\n- An address for sending crypto appears only inside your account, after you log in.\n`);
+    swap('answers', 'body', 'is-whitmore-genuine', `## What to look for when we open`,
+      `## What to look for`);
+    swap('articles', 'body', 'check-a-company', `If a company is not open yet and its permissions are not published, treat it as unproven. That includes us, which is why [we take no money today](/opening).`,
+      `If the permissions of a company are not published, treat it as unproven. That includes us, so read what is [published and what is missing](/transparency).`);
+    swap('articles', 'body', 'ways-to-hold-crypto', `[Whitmore's plans](/invest) are in this group, and are not open yet.`,
+      `[Whitmore's plans](/invest) are in this group.`);
   },
 ];
 db.exec('BEGIN IMMEDIATE');

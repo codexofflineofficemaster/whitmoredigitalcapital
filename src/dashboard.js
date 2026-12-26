@@ -10,6 +10,8 @@ import { loanList } from './loans-web.js';
 import { currentCase } from './verification.js';
 import { h, when, money } from './html.js';
 import { all, plans, setting } from './db.js';
+import { rateOf } from './pages.js';
+import { siteOpen } from './opening.js';
 import { card } from './panel.js';
 import { icon } from './art.js';
 import { market, fx, news } from './market.js';
@@ -26,7 +28,7 @@ const chart = (m) => (!m.coins.length ? h`<p class="note">Prices are not availab
 <div id="price-chart" data-currency="${m.cur}" data-rate="${m.rate}" data-at="${m.at}" data-coins="${JSON.stringify(m.coins.map(({ sym, name, price, change, line: l }) => ({ sym, name, price, change, line: l })))}"><svg viewBox="0 0 800 260" preserveAspectRatio="none" role="img" aria-label="Price over the last seven days"><defs><linearGradient id="pc-fill" x2="0" y2="1"><stop stop-color="#0b8a8d" stop-opacity=".32"/><stop offset="1" stop-color="#0b8a8d" stop-opacity="0"/></linearGradient></defs>${[65, 130, 195].map((y) => h`<line class="gl" x1="0" x2="800" y1="${y}" y2="${y}"/>`)}<path class="area"/><path class="ln"/><line class="cross" y1="0" y2="260" visibility="hidden"/></svg><p id="pc-empty" hidden>The seven-day chart is loading. Please come back in a few minutes.</p></div><p class="axis"><span>7 days ago</span><span>Now</span></p>${source(m)}`);
 const watch = (m) => h`<ul class="watch">${m.coins.map((c) => h`<li><div><b>${c.name}</b><small>${c.sym}</small></div>${line(c.line, 90, 34) || h`<span></span>`}<div><b>${cash(c.price * m.rate, m.cur)}</b>${move(c.change)}</div></li>`)}</ul>`;
 const off = (i, t) => h`<button class="btn" disabled>${icon(i)}${t}</button>`;
-const later = h`<p class="fine">These buttons start working when the service opens. <a href="/opening">See the opening stages</a></p>`;
+const later = () => h`<p class="fine">${siteOpen() ? 'Deposits and withdrawals are not open yet.' : h`These buttons start working when the service opens. <a href="/opening">See the opening stages</a>`}</p>`;
 const empty = (i, t, p) => h`<div class="empty-box">${icon(i)}<b>${t}</b><p>${p}</p></div>`;
 
 export function dashboard(account, tabs) {
@@ -34,7 +36,7 @@ export function dashboard(account, tabs) {
     const c = req.customer, m = prices(c), btc = m.coins.find((x) => x.sym === 'BTC'), chats = all("SELECT * FROM tickets WHERE customer_id=? AND status<>'closed' ORDER BY updated DESC LIMIT 3", c.id), stories = news(4, 2), mine = investments(c.id).filter((x) => ['signing', 'active'].includes(x.status)).slice(0, 5), debts = loans(c.id).filter((x) => ['submitted', 'changes', 'approved', 'pledged', 'active'].includes(x.status));
     const steps = [[true, 'Create your account', `Opened ${when(c.created)}`], [!!c.verified, 'Confirm your email address', c.verified ? 'Confirmed' : 'Press the link we sent you'], [!!c.totp, 'Turn on two-step login', c.totp ? 'On' : 'Protects your account with a code from your phone', '/account/settings'], [currentCase(c.id)?.status === 'approved', 'Confirm your identity', { approved: 'Complete', submitted: 'We are checking your documents', changes: 'We need something from you' }[currentCase(c.id)?.status] || 'Needed before you add money', '/account/verification']], done = steps.filter(([d]) => d).length;
     res.send(tabs(req, `Hello, ${c.name.split(' ')[0]}`, h`<div class="grid2"><div>
-${moneyOpen(c)&&balanceCard(c)}${moneyOpen(c)?'':card('', h`<small>Total balance</small><p class="sum">${cash(0, c.currency)}<i>${btc ? '0 BTC' : ''}</i></p><dl class="split3"><div><dt>Investment plans</dt><dd>${cash(0, c.currency)}</dd></div><div><dt>Fixed terms</dt><dd>${cash(0, c.currency)}</dd></div><div><dt>Loans to repay</dt><dd>${cash(0, c.currency)}</dd></div></dl><div class="row">${off('down', 'Deposit')}${off('plans', 'Invest')}${off('loan', 'Borrow')}${off('up', 'Withdraw')}</div>${later}`, { cls: 'dark balance' })}
+${moneyOpen(c)&&balanceCard(c)}${moneyOpen(c)?'':card('', h`<small>Total balance</small><p class="sum">${cash(0, c.currency)}<i>${btc ? '0 BTC' : ''}</i></p><dl class="split3"><div><dt>Investment plans</dt><dd>${cash(0, c.currency)}</dd></div><div><dt>Fixed terms</dt><dd>${cash(0, c.currency)}</dd></div><div><dt>Loans to repay</dt><dd>${cash(0, c.currency)}</dd></div></dl><div class="row">${off('down', 'Deposit')}${off('plans', 'Invest')}${off('loan', 'Borrow')}${off('up', 'Withdraw')}</div>${later()}`, { cls: 'dark balance' })}
 ${mine.length > 0 && card('Your investments', investList(mine), { more: h`<a href="/account/invest">All</a>` })}
 ${debts.length > 0 && card('Your loans', loanList(debts), { more: h`<a href="/account/loans">All</a>` })}
 ${card('Markets', chart(m), { more: h`<a href="/account/markets">All prices</a>` })}
@@ -47,7 +49,7 @@ ${card('Messages', chats.length ? h`<ul class="list">${chats.map((t) => h`<li><a
     const c = req.customer, min = (n) => money(n);
     res.send(tabs(req, 'Investments', h`${card('Your investments', empty('plans', 'You have no investments', 'Investing is not open yet. When it is, each plan you hold will be listed here with its value, its end date and every monthly result, up or down.'))}
 <h2 class="heading">Investment plans</h2><div class="offers">${plans('invest').map((p) => h`<article class="offer"><h3>${p.name}</h3><div class="term">${p.term}</div><p>${p.about}</p><dl><div><dt>Smallest amount</dt><dd>${min(p.minimum)}</dd></div><div><dt>Money out</dt><dd>${p.notice}</dd></div><div><dt>Return</dt><dd>Changes, can be negative</dd></div></dl><a class="btn plain" href="/invest/${p.slug}">Read about it</a></article>`)}</div>
-<h2 class="heading">Fixed terms</h2><div class="offers">${plans('fixed').map((p) => h`<article class="offer"><h3>${p.name}</h3><div class="term">${p.months} months</div><p>${p.about}</p><dl><div><dt>Smallest amount</dt><dd>${min(p.minimum)}</dd></div><div><dt>Rate</dt><dd>Published before opening</dd></div></dl><a class="btn plain" href="/fixed-term">How fixed terms work</a></article>`)}</div>
+<h2 class="heading">Fixed terms</h2><div class="offers">${plans('fixed').map((p) => h`<article class="offer"><h3>${p.name}</h3><div class="term">${p.months} months</div><p>${p.about}</p><dl><div><dt>Smallest amount</dt><dd>${min(p.minimum)}</dd></div><div><dt>Rate</dt><dd>${rateOf(p)}</dd></div></dl><a class="btn plain" href="/fixed-term">How fixed terms work</a></article>`)}</div>
 <p class="fine">Amounts are in US dollars. You could lose some or all of your money. Not a bank deposit and not FDIC insured. <a href="/risk">Read the risks</a></p>`, '', h`<a class="btn plain" href="/plan-finder">Find a plan</a>`));
   });
   account.get('/account/loans', (req, res) => res.send(tabs(req, 'Loans', h`${card('Your loans', empty('loan', 'You have no loans', 'Applications are not open yet. When they are, you will see what you owe, the next payment, and the health of the crypto you pledged.'))}
@@ -55,7 +57,7 @@ ${card('Messages', chats.length ? h`<ul class="list">${chats.map((t) => h`<li><a
 <p class="fine">You never pay or pledge anything before a person has approved your loan and both sides have signed. If anyone asks you to, it is not us.</p>`, '', h`<a class="btn plain" href="/loan-health">Test a price fall</a>`)));
   account.get('/account/wallet', (req, res) => {
     const c = req.customer, m = prices(c);
-    res.send(tabs(req, 'Wallet', h`${card('', h`<small>Available to use</small><p class="sum">${cash(0, c.currency)}</p><div class="row">${off('down', 'Deposit')}${off('up', 'Withdraw')}</div>${later}`, { cls: 'dark balance' })}
+    res.send(tabs(req, 'Wallet', h`${card('', h`<small>Available to use</small><p class="sum">${cash(0, c.currency)}</p><div class="row">${off('down', 'Deposit')}${off('up', 'Withdraw')}</div>${later()}`, { cls: 'dark balance' })}
 <div class="grid2"><div>${card('Assets', m.coins.length ? h`<div class="scroll"><table><thead><tr><th>Asset</th><th>Price</th><th>You hold</th><th>Value</th></tr></thead><tbody>${m.coins.map((x) => h`<tr><td><b>${x.name}</b> <small>${x.sym}</small></td><td>${cash(x.price * m.rate, m.cur)}</td><td>0 ${x.sym}</td><td>${cash(0, m.cur)}</td></tr>`)}</tbody></table></div>${source(m)}` : h`<p>Prices are not available right now.</p>`)}</div>
 <div>${card('History', empty('list', 'No deposits or withdrawals', 'Every movement will be listed here with its date, amount and network.'))}${card('Stay safe', h`<p>Whitmore has no deposit address yet. If someone sends you one in our name, do not use it. <a href="/avoid-scams">How to tell if it is us</a></p>`)}</div></div>`));
   });

@@ -2,7 +2,7 @@
 import { run, setting, setSetting } from './db.js';
 import { esc, unmark } from './html.js';
 import { SITE_URL } from './env.js';
-import { STATUS } from './defaults.js';
+import { openStatus } from './opening.js';
 import { report } from './health.js';
 import { plug, marks, pieces, writer } from './channels.js';
 import { incoming, COMMANDS, CHOICE } from './conversation.js';
@@ -76,7 +76,7 @@ export async function connect(token) {
   setSetting('telegram_token', token); setSetting('telegram_bot', me.username);
   await Promise.all([
     api('setMyCommands', { commands: Object.entries(COMMANDS).map(([command, description]) => ({ command, description })) }),
-    api('setMyDescription', { description: `Questions about Whitmore Digital Capital, answered by an AI assistant or by our team. ${STATUS} We never ask for passwords, codes, recovery phrases or crypto here.` }),
+    api('setMyDescription', { description: `Questions about Whitmore Digital Capital, answered by an AI assistant or by our team. ${openStatus()} We never ask for passwords, codes, recovery phrases or crypto here.` }),
     api('setMyShortDescription', { short_description: 'Official support chat of Whitmore Digital Capital.' }),
   ]).catch((e) => console.error(e.message));
   start();

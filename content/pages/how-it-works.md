@@ -3,7 +3,7 @@ route: /how-it-works
 title: How it works
 desc: From opening an account to getting your money out, step by step. What you do, what Whitmore does, who decides and what can go wrong at each stage.
 heading: From first visit to final withdrawal
-intro: What you would do, what we would do, and who makes the decision at each step.
+intro: [[What you would do, what we would do, and who makes the decision at each step.||What you do, what we do, and who makes the decision at each step.]]
 related: /deposits-and-withdrawals, /identity-checks, /invest, /loans, /opening
 ---
 ## What you can do today
@@ -13,12 +13,12 @@ related: /deposits-and-withdrawals, /identity-checks, /invest, /loans, /opening
 - Use the [calculators](/tools)
 - Ask a question by [message](/contact) or chat
 
-Everything below describes how the service will work once it is open. No money can move today.
+[[Everything below describes how the service will work once it is open. No money can move today.||{{status}} Everything below describes each step.]]
 
 ## Investing in eight steps
 
 1. **Open an account.** Name, email, country and home currency. It takes about two minutes.
-2. **Turn on two-step login.** We will require it before any money can move.
+2. **Turn on two-step login.** [[We will require it before any money can move.||It is required before any money can move.]]
 3. **Prove who you are.** Everyone completes [identity checks](/identity-checks), whatever the amount.
 4. **Answer the suitability questions.** They cover your experience, your income and what a loss would mean. If a plan does not fit, we will say so.
 5. **Choose a plan and read its terms.** The key facts are on one page: term, costs, how to get out, and what you could lose.

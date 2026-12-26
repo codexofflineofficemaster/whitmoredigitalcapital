@@ -25,9 +25,9 @@ const legal=admin('legal',['kyc_review']), support=admin('support',['customers']
 
 
 test('append-only schema migration preserves all eleven historic steps',()=>{
-  assert.equal(STEPS.length,23);
+  assert.equal(STEPS.length,24);
   assert.equal(sha(STEPS.slice(0,11).map(String).join()).slice(0,16),'64aee830de57773b');
-  assert.equal(one('PRAGMA user_version').user_version,23);
+  assert.equal(one('PRAGMA user_version').user_version,24);
   assert.equal(one('PRAGMA foreign_keys').foreign_keys,1);
 });
 
@@ -89,8 +89,8 @@ test('an update removes the old practice tables only when they are empty',()=>{
     CREATE TABLE sandbox_entries(id INTEGER PRIMARY KEY,account_id INTEGER NOT NULL REFERENCES sandbox_accounts(id) ON DELETE RESTRICT);
     CREATE TRIGGER sandbox_entries_keep BEFORE DELETE ON sandbox_entries BEGIN SELECT RAISE(ABORT,'immutable'); END;`);
   old();run('INSERT INTO sandbox_accounts VALUES(1,?)',bob);
-  STEPS.at(-1)();assert.equal(names().length,3);assert.equal(one('SELECT owner_id FROM sandbox_accounts').owner_id,bob);
+  STEPS.at(22)();assert.equal(names().length,3);assert.equal(one('SELECT owner_id FROM sandbox_accounts').owner_id,bob);
   run('DELETE FROM sandbox_accounts');
   run("INSERT INTO settings(key,value) VALUES('nowpayments_test_mode','sandbox')");
-  STEPS.at(-1)();assert.deepEqual(names(),[]);assert.equal(one("SELECT 1 FROM settings WHERE key='nowpayments_test_mode'"),undefined);
+  STEPS.at(22)();assert.deepEqual(names(),[]);assert.equal(one("SELECT 1 FROM settings WHERE key='nowpayments_test_mode'"),undefined);
 });

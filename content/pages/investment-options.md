@@ -1,17 +1,17 @@
 ---
 route: /investment-options
 title: Ways to invest
-desc: Every way to invest in digital assets, in plain words. What Whitmore plans to open with, what it is studying, how each one earns, and how each one can lose money.
+desc: Every way to invest in digital assets, in plain words. [[What Whitmore plans to open with, what it is studying||What Whitmore offers, what it is studying]], how each one earns, and how each one can lose money.
 heading: Every way to invest, and what each one asks of you
-intro: Start here if you are not sure what you are looking for. Each option says how it earns, how it can lose, and whether Whitmore plans to offer it.
+intro: Start here if you are not sure what you are looking for. Each option says how it earns, how it can lose, [[and whether Whitmore plans to offer it||and whether Whitmore offers it]].
 related: /invest, /fixed-term, /compare, /plan-finder, /risk
 ---
 ## The options at a glance
 
 | Option | How a return would arise | Main way to lose | At Whitmore |
 | --- | --- | --- | --- |
-| [Managed plans](/invest) | Results of four activities, shared by everyone in the plan | The activities lose money | Planned for opening |
-| [Fixed-term plan](/fixed-term) | A rate published before you join | The coin falls, or Whitmore cannot pay | Planned for opening |
+| [Managed plans](/invest) | Results of four activities, shared by everyone in the plan | The activities lose money | [[Planned for opening||Offered, see what is open today]] |
+| [Fixed-term plan](/fixed-term) | A rate published before you join | The coin falls, or Whitmore cannot pay | [[Planned for opening||Offered, see what is open today]] |
 | Bitcoin and ether, held for growth | The price rises | The price falls | Being studied |
 | Regular investing | The same amount on a schedule | The price falls | Being studied |
 | Crypto index basket | Several large assets rise together | The whole market falls | Being studied |
@@ -21,7 +21,7 @@ related: /invest, /fixed-term, /compare, /plan-finder, /risk
 | Private credit | Interest from companies that borrow | Borrowers do not repay | Used inside plans, not offered alone |
 | Retirement accounts | Depends on what the account holds | Same as the holdings | Being studied, United States only |
 
-"Being studied" means exactly that. There is nothing to join, there is no waiting list to pay for, and it may never open. Nothing on this page is open today.
+"Being studied" means exactly that. There is nothing to join, there is no waiting list to pay for, and it may never open. [[Nothing on this page is open today.||{{status}}]]
 
 ## Managed plans
 

@@ -65,7 +65,7 @@ test('markdown never lets HTML or script links through', () => {
 });
 test('public pages load, say the service is not open, and list no African country', async () => {
   const c = client();
-  for (const u of ['/', '/invest', '/loans', '/how-returns-are-earned', ...PATHS, '/learn', '/learn/staking-explained', '/learn/laddering-terms', '/help', '/risk', '/security', '/terms', '/privacy', '/contact', '/register']) { const r = await c(u); assert.equal(r.status, 200, u); assert.match(r.text, /not open for investments, deposits or loans yet/, u); }
+  for (const u of ['/', '/invest', '/loans', '/how-returns-are-earned', ...PATHS, '/learn', '/learn/staking-explained', '/learn/laddering-terms', '/help', '/risk', '/security', '/terms', '/privacy', '/contact', '/register']) { const r = await c(u); assert.equal(r.status, 200, u); assert.match(r.text, /not open for investments, deposits or loans yet/, u); assert.doesNotMatch(r.text, /class="status"/, 'no banner'); }
   assert.equal((await c('/learn/none')).status, 404);
   for (const x of ['NG', 'ZA', 'KE', 'EG', 'GH', 'IR', 'KP', 'CU']) assert.ok(!Object.values(REGIONS).flat().includes(x), x);
 });
@@ -389,7 +389,7 @@ test('messaging app icons show on the website only when connected and switched o
 let dash; // Registering is rate limited, so a later test closes this account.
 test('the customer dashboard shows real figures only', async () => {
   const c = dash = client(); await c('/register', { ...person, email: 'dash@example.com' });
-  for (const u of ['', '/invest', '/loans', '/wallet', '/markets', '/messages', '/settings']) { const r = await c(`/account${u}`); assert.equal(r.status, 200, u); assert.match(r.text, /not open for investments, deposits or loans yet/); }
+  for (const u of ['', '/invest', '/loans', '/wallet', '/markets', '/messages', '/settings']) { const r = await c(`/account${u}`); assert.equal(r.status, 200, u); assert.doesNotMatch(r.text, /class="status"/); }
   assert.match((await c('/account')).text, /€0\.00/); assert.match((await c('/account/wallet')).text, /<button class="btn" disabled>.*Deposit/); assert.equal((await client()('/account/wallet')).to, '/login');
 });
 test('competitor checks refuse private addresses and keep the last good result', async () => {
@@ -633,7 +633,7 @@ test('Microsoft mailbox: only a super admin connects it, mail becomes tickets on
 test('database steps that servers already ran are never edited', async () => {
   // A running server does each step once, so a change to an old one never reaches it. Add a new step instead, then update both values.
   const { STEPS } = await import('../src/db.js'), n = 11;
-  assert.equal(STEPS.length, n + 12); assert.equal(sec.sha(STEPS.slice(0, n).map(String).join()).slice(0, 16), '64aee830de57773b');
+  assert.equal(STEPS.length, n + 13); assert.equal(sec.sha(STEPS.slice(0, n).map(String).join()).slice(0, 16), '64aee830de57773b');
 });
 test('admin two-step can be switched off and on from the server', async () => {
   app.set('trust proxy', 1); // Own addresses, so the sign-in limits do not clash with other tests.
