@@ -28,3 +28,5 @@ export function checkClaims(...texts) {
   }
   return [...found];
 }
+/** For text about other people and companies, such as a regulator's rules or a reviewer's own licence. Licences may be described there, but not as ours. */
+export const checkOthers = (...texts) => checkClaims(...texts).filter((x) => !/^This reads as claiming licensing/.test(x) || /\b(whitmore|we|our|ours|us)\b/i.test(x.slice(x.indexOf('Text:'))));

@@ -18,10 +18,11 @@ import { link, sendTemplate } from './mail.js';
 import { sourceOf, touch, CHANNELS } from './sources.js';
 import { leadFrom, cleanName } from './sales.js';
 import { startSeries } from './series.js';
+import { knowledge, byline, credit, listed } from './knowledge.js';
 
 export const pub = Router();
-pub.use(pages, marketPages);
-const org = () => ({ '@context': 'https://schema.org', '@type': 'Organization', name: setting('company_name'), url: SITE_URL, logo: `${SITE_URL}/icons/icon-512.png`, sameAs: setting('socials').match(/https:\/\/\S+/g) || undefined });
+pub.use(pages, marketPages, knowledge);
+const org = () => ({ '@context': 'https://schema.org', '@type': 'Organization', name: setting('company_name'), url: SITE_URL, logo: `${SITE_URL}/icons/icon-512.png`, sameAs: [...(setting('socials').match(/https:\/\/\S+/g) || []), ...listed()] });
 const planTable = () => h`<div class="plans">${plans('invest').map((p) => h`<article><h3>${p.name}</h3><p>${p.about}</p><dl><div><dt>Term</dt><dd>${p.term}</dd></div><div><dt>Withdrawing</dt><dd>${p.notice}</dd></div><div><dt>Minimum</dt><dd>${money(p.minimum)}</dd></div></dl><p class="more"><a href="/invest/${p.slug}">About ${p.name.replace('Whitmore ', '')}</a></p></article>`)}</div>`;
 const returnTool = h`<form class="tool" id="return-tool"><div class="inputs">
 <label>Plan value at the start<span class="pre"><i>$</i><input id="rt-value" inputmode="decimal" value="1,000,000"></span></label>
@@ -79,8 +80,8 @@ pub.get('/learn/:slug', (req, res, next) => {
   const a = one("SELECT * FROM articles WHERE slug=? AND status='published'", req.params.slug);
   if (!a) return next();
   const more = all("SELECT slug,title FROM articles WHERE status='published' AND id<>? ORDER BY topic=? DESC,id LIMIT 4", a.id, a.topic);
-  res.send(page(req, { title: a.title, desc: a.summary, type: 'article', schema: [{ '@context': 'https://schema.org', '@type': 'Article', headline: a.title, image: `${SITE_URL}/icons/share.png`, inLanguage: 'en', description: a.summary, dateModified: a.updated, author: org(), publisher: org(), mainEntityOfPage: SITE_URL + req.path }, crumbs(['Home', '/'], ['Learn', '/learn'], [a.title, req.path])],
-    body: h`<article>${hero(a.title, a.summary)}${doc(a.body, h`<p class="fine">${Math.max(1, Math.round(a.body.split(/\s+/).length / 220))} minute read. Updated ${date(a.updated)}. Education only, not financial, legal or tax advice.</p>`)}</article>${related(more.map((m) => `/learn/${m.slug}`))}` }));
+  res.send(page(req, { title: a.title, desc: a.summary, type: 'article', schema: [{ '@context': 'https://schema.org', '@type': 'Article', headline: a.title, image: `${SITE_URL}/icons/share.png`, inLanguage: 'en', description: a.summary, dateModified: a.updated, datePublished: a.published || undefined, author: org(), publisher: org(), mainEntityOfPage: SITE_URL + req.path, ...credit(a, SITE_URL + req.path) }, crumbs(['Home', '/'], ['Learn', '/learn'], [a.title, req.path])],
+    body: h`<article>${hero(a.title, a.summary)}${byline(a)}${doc(a.body, h`<p class="fine">${Math.max(1, Math.round(a.body.split(/\s+/).length / 220))} minute read. Updated ${date(a.updated)}. Education only, not financial, legal or tax advice.</p>`)}</article>${related(more.map((m) => `/learn/${m.slug}`))}` }));
 });
 
 const TOPICS = [['support', 'General question'], ['sales', 'Investment plans or loans'], ['partner', 'Working with us as an adviser or partner'], ['security', 'Security or a suspected scam'], ['complaint', 'Complaint']];
@@ -148,12 +149,12 @@ pub.all('/unsubscribe', (req, res) => {
   res.send(page(req, { title: 'Unsubscribe', index: false, body: h`${hero('Stop marketing emails', e)}<form method="post" class="wrap band"><button class="btn">Unsubscribe</button></form>` }));
 });
 
-pub.get('/sitemap.xml', (_q, res) => { const updated = Object.fromEntries(all("SELECT slug,updated FROM articles WHERE status='published'").map((a) => [`/learn/${a.slug}`, a.updated.slice(0, 10)])); res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${publicPages().map(({ path }) => { const day = updated[path] || changedOn(path); return `<url><loc>${SITE_URL}${path}</loc>${day ? `<lastmod>${day}</lastmod>` : ''}</url>`; }).join('')}</urlset>`); });
+pub.get('/sitemap.xml', (_q, res) => { const updated = Object.fromEntries(all("SELECT slug,updated FROM articles WHERE status='published'").map((a) => [`/learn/${a.slug}`, a.updated.slice(0, 10)])); res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${publicPages().map(({ path, day: own }) => { const day = updated[path] || own || changedOn(path); return `<url><loc>${SITE_URL}${path}</loc>${day ? `<lastmod>${day}</lastmod>` : ''}</url>`; }).join('')}</urlset>`); });
 // Proves to IndexNow that the pages sent are ours. The key is public by design.
 pub.get('/:key.txt', (req, res, next) => (req.params.key === setting('indexnow_key') ? res.type('text/plain').send(req.params.key) : next()));
 pub.get('/robots.txt', (_q, res) => res.type('text/plain').send(`User-agent: *\nDisallow: /admin\nDisallow: /account\nDisallow: /chat\nDisallow: /market.json\nDisallow: /search\nDisallow: /newsletter\nDisallow: /call/\nDisallow: /webinars/place/\n\nSitemap: ${SITE_URL}/sitemap.xml\n`));
 pub.get('/.well-known/security.txt', (_q, res) => res.type('text/plain').send(`Contact: ${SITE_URL}/contact\nExpires: ${new Date(Date.now() + 180 * 864e5).toISOString()}\nPolicy: ${SITE_URL}/acceptable-use\nPreferred-Languages: en\n`));
 /** The whole website as plain text, for AI assistants that read a site in one go. */
 pub.get('/llms-full.txt', (_q, res) => res.type('text/plain').send(`# ${setting('company_name')}\n\n> ${STATUS}\n\n${publicPages().map((p) => `## ${p.title}\n${SITE_URL}${p.path}\n\n${p.desc}\n\n${(p.guide ? p.text : p.text.replace(/ \| /g, '\n')).trim()}`).join('\n\n')}\n`));
-pub.get('/llms.txt', (_q, res) => res.type('text/plain').send(`# ${setting('company_name')}\n\n> ${block('home_intro')} ${STATUS}\n\nThe full text of every page: ${SITE_URL}/llms-full.txt\n\n## Main pages\n${[...PAGES].map(([u, x]) => `- [${x.title}](${SITE_URL}${u}): ${x.desc}`).concat(planPages().map(([u, t, d]) => `- [${t}](${SITE_URL}${u}): ${d}`)).join('\n')}\n\n## Guides\n${all("SELECT slug,title,summary FROM articles WHERE status='published'").map((a) => `- [${a.title}](${SITE_URL}/learn/${a.slug}): ${a.summary}`).join('\n')}\n`));
+pub.get('/llms.txt', (_q, res) => res.type('text/plain').send(`# ${setting('company_name')}\n\n> ${block('home_intro')} ${STATUS}\n\nThe full text of every page: ${SITE_URL}/llms-full.txt\n\n## Main pages\n${[...PAGES].map(([u, x]) => `- [${x.title}](${SITE_URL}${u}): ${x.desc}`).concat(planPages().map(([u, t, d]) => `- [${t}](${SITE_URL}${u}): ${d}`)).join('\n')}\n\n## Guides\n${all("SELECT slug,title,summary FROM articles WHERE status='published'").map((a) => `- [${a.title}](${SITE_URL}/learn/${a.slug}): ${a.summary}`).join('\n')}\n\n## Questions and countries\n${publicPages().filter((p) => p.kind).map((p) => `- [${p.title}](${SITE_URL}${p.path}): ${p.desc}`).join('\n')}\n`));
 export { raw };

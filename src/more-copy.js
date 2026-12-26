@@ -332,3 +332,27 @@ At the start each company account has one login. More than one login for a compa
 Will we get records for our accountant?
 Yes. Monthly statements and a file that opens in a spreadsheet are planned for opening.
 `);
+
+// ---- Press page, and the introductions of the question and country pages
+put('Press', 'Main text', 'press_body', `
+## In one sentence
+
+Whitmore Digital Capital is building a service for digital asset investment plans, fixed terms and loans secured by crypto, for people and companies.
+
+## In one paragraph
+
+Whitmore Digital Capital is preparing investment plans that share their actual results, fixed terms with a rate published in advance, and loans secured by crypto. The website, customer accounts, guides and calculators are open. Investments, deposits and loans are not open yet. The company has said that it will publish its permissions, custodian and outside reviewer before it takes any money.
+
+## Please get these right
+
+- The service is not open for investments, deposits or loans yet.
+- Returns vary, are not guaranteed, and customers can lose money.
+- Plans are not bank deposits and are not insured by the FDIC or any government scheme.
+- Whitmore Digital Capital does not claim a licence in any country at this time.
+
+## Using our material
+
+You may quote our [guides](/learn) and [answers](/answers) with a link to the page. Please do not change the logo or suggest that we support a product.
+`);
+put('Questions answered', 'Introduction', 'answers_intro', 'Short, direct answers to questions people ask about crypto, loans and investing. The full explanation follows each one.');
+put('Countries', 'Introduction', 'countries_intro', 'Who regulates crypto where you live, how to check a company there, and what Whitmore offers today.');

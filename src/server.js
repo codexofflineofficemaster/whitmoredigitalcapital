@@ -27,6 +27,7 @@ import { scan, forgetEvents } from './fraud.js';
 import { warnDue } from './complaints.js';
 import { tick } from './status.js';
 import { offsiteDue, tidyRuns } from './offsite.js';
+import { monthly } from './tracking.js';
 import { openTicket, addMessage, answer } from './tickets.js';
 
 connectPapers();
@@ -52,6 +53,7 @@ every(36e5, checkDue);
 every(36e5, forget);
 every(36e5, weeklyGuide);
 every(36e5, remindDue);
+every(36e5, monthly);
 every(6 * 36e5, submitChanges); setTimeout(submitChanges, 60e3);
 every(36e5, () => { run('DELETE FROM sessions WHERE expires<?', Date.now()); run('DELETE FROM tokens WHERE expires<?', Date.now()); });
 // Each job starts with the app, then repeats. A failed source keeps its last good answer.

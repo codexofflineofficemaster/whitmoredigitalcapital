@@ -18,6 +18,7 @@ import { status as feedStatus } from './market.js';
 import { connected } from './money.js';
 import { humanOn } from './human.js';
 import { offsiteOn, last as lastRun } from './offsite.js';
+import { googleReady } from './tracking.js';
 
 /** A spreadsheet file. A cell that starts like a formula gets a quote mark, so opening the file cannot run it. */
 export const csv = (rows) => `\uFEFF${rows.map((r) => r.map((c) => { const s = String(c ?? ''); return `"${(/^[=+\-@\t\r]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`; }).join(',')).join('\r\n')}\r\n`;
@@ -142,6 +143,7 @@ ${x.id && h`<fieldset class="panel"><legend>Send it</legend>${field('Send later,
       line('Telegram', ...(setting('telegram_token') ? seen('telegram', true, '') : [true, 'Not connected. It is optional.'])),
       line('WhatsApp', ...(setting('whatsapp_token') ? seen('whatsapp', true, '') : [true, 'Not connected. It is optional.'])),
       line('Robot check', ...(humanOn() ? seen('turnstile', true, '') : [true, 'Off. It is optional, under Settings.'])),
+      line('Google search report', ...(setting('google_on') === '1' && googleReady() ? seen('google_search', true, '') : [true, 'Not connected. It is optional, under Search and AI.'])),
       line('Investments', ...seen('investments', true, 'Not checked yet.')),
       line('Loans', ...seen('loans', true, 'Not checked yet.')),
       line('Payment provider', ...(connected() ? seen('payments', true, '') : [true, 'Not connected.'])),

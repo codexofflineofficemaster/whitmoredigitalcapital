@@ -21,6 +21,7 @@ import { is } from './live.js';
 import { adminMore, download } from './admin-more.js';
 import { staffChat } from './staffchat.js';
 import { adminSales, SALES_COUNT, salesToday } from './sales-admin.js';
+import { searchAdmin, creditFields, readCredit } from './search-admin.js';
 import { messaging } from './messaging.js';
 import { CHANNELS, LIVE, blocked, channelName, outside, aiBarred } from './channels.js';
 import { personalData, closeAccount, hasRetainedRecords } from './privacy.js';
@@ -45,8 +46,8 @@ const MENU = [['', [['/admin', 'Overview', null, 'home']]],
   ['Compliance and finance', [['/admin/money', 'Deposits and withdrawals', 'money', 'wallet'], ['/admin/investments', 'Investments', 'money', 'chart'], ['/admin/loans', 'Loans', 'loans', 'loan'], ['/admin/fraud', 'Fraud monitoring', 'fraud', 'shield'], ['/admin/platform-status', 'Platform availability', 'super', 'list'], ['/admin/verification', 'Identity review', 'kyc_review', 'shield'], ...(PROD || sandboxEnabled() ? [['/admin/sandbox/nowpayments', 'Payment gateway (test)', PROD ? 'super' : 'sandbox_money', 'wallet']] : []), ...(sandboxEnabled() ? [['/admin/sandbox', 'Sandbox finance', 'sandbox_money', 'wallet'], ['/admin/sandbox/company', 'Company rehearsal', 'kyc_review', 'shield']] : [])]],
   ['Sales', [['/admin/sales', 'Enquiries', 'sales', 'target'], ['/admin/calls', 'Calls', 'sales', 'calendar'], ['/admin/webinars', 'Webinars', 'sales', 'video'], ['/admin/reviews', 'Reviews', 'sales', 'star'], ['/admin/channels', 'Channels', 'sales', 'chart']]],
   ['Products', [['/admin/plans', 'Plans and loans', 'plans', 'plans'], ['/admin/rates', 'Competitors', 'plans', 'scale']]],
-  ['Website', [['/admin/pages', 'Pages', 'content', 'page'], ['/admin/articles', 'Articles', 'content', 'book'], ['/admin/market', 'Prices and news', 'content', 'chart']]],
-  ['Marketing', [...(sandboxEnabled() ? [['/admin/sandbox/crm', 'Test outreach', 'contacts', 'contacts']] : []), ['/admin/newsletters', 'Newsletters', 'contacts', 'news'], ['/admin/series', 'Email series', 'contacts', 'steps'], ['/admin/contacts', 'Contacts', 'contacts', 'contacts'], ['/admin/email', 'Email', 'email', 'mail']]],
+  ['Website', [['/admin/pages', 'Pages', 'content', 'page'], ['/admin/articles', 'Articles', 'content', 'book'], ['/admin/answers', 'Questions', 'content', 'chat'], ['/admin/countries', 'Countries', 'content', 'scale'], ['/admin/authors', 'Authors and reviewers', 'content', 'people'], ['/admin/market', 'Prices and news', 'content', 'chart']]],
+  ['Marketing', [['/admin/search', 'Search and AI', 'content', 'chart'], ...(sandboxEnabled() ? [['/admin/sandbox/crm', 'Test outreach', 'contacts', 'contacts']] : []), ['/admin/newsletters', 'Newsletters', 'contacts', 'news'], ['/admin/series', 'Email series', 'contacts', 'steps'], ['/admin/contacts', 'Contacts', 'contacts', 'contacts'], ['/admin/email', 'Email', 'email', 'mail']]],
   ['System', [['/admin/ai', 'AI', 'ai', 'spark'], ['/admin/settings', 'Settings', 'settings', 'gear'], ['/admin/team', 'Team', 'super', 'shield'], ['/admin/health', 'System health', 'settings', 'pulse'], ['/admin/status', 'Status page', 'settings', 'news'], ['/admin/backups', 'Backups', 'super', 'lock'], ['/admin/activity', 'Activity', 'audit', 'list'], ['/admin/me', 'My account', null, 'me']]]];
 const COUNT = { ...SALES_COUNT, '/admin/loans': "SELECT count(*) n FROM money_loans WHERE status IN ('submitted','pledged')", '/admin/fraud': "SELECT count(*) n FROM fraud_alerts WHERE status='open'", '/admin/complaints': "SELECT count(*) n FROM tickets t LEFT JOIN complaints c ON c.ticket_id=t.id WHERE t.category='complaint' AND c.answered IS NULL", '/admin/money': "SELECT (SELECT count(*) FROM money_payouts WHERE status IN ('held','approved'))+(SELECT count(*) FROM money_deposits WHERE credit='review' OR alert IS NOT NULL OR (status='unverified' AND credit='none'))+(SELECT count(*) FROM company_approvers WHERE status='accepted') n", '/admin/chat': `SELECT count(*) n FROM tickets WHERE channel IN ${LIVE} AND status<>'closed' AND wants=1`, '/admin/tickets': `SELECT count(*) n FROM tickets WHERE status='open' AND channel NOT IN ${LIVE}` };
 const show = (req, title, body, msg, actions) => panel(req, {
@@ -110,6 +111,7 @@ adminMore(admin, { show, table, stopped });
 documentAdmin(admin, { show, table, stopped });
 safetyAdmin(admin, { show, table });
 adminSales(admin, { show, table, stopped });
+searchAdmin(admin, { show, table, stopped });
 platformAdmin(admin, show);
 admin.post('/logout', (req, res) => { endSession(req, res, 'admin'); res.redirect('/admin/login'); });
 
@@ -316,7 +318,7 @@ admin.post('/pages', need('content'), (req, res) => {
 
 // ---- Articles
 admin.get('/articles', need('content'), (req, res) => res.send(show(req, 'Articles', h`<form method="post" action="/admin/articles/draft" class="bar">${field('Ask AI to write about', 'topic', { attrs: 'maxlength="200" placeholder="For example, how bitcoin halving works"' })}<button class="btn small">Write it</button><a class="btn small plain" href="/admin/articles/new">Write my own</a></form><p>Marketing AI is in <b>${MODES[setting('job_marketing_mode')]}</b> mode. ${setting('job_marketing_mode') === 'auto' ? 'Articles that pass the wording check are published straight away.' : 'Articles are saved as drafts for you to publish.'}</p><details class="edit"><summary><b>One guide a week</b> ${setting('guide_weekly') === '1' ? `On, ${guideTopics().length} topics left` : 'Off'}</summary><form method="post" action="/admin/articles/weekly" class="form">${select('Write one guide a week from this list', 'on', [[0, 'No'], [1, 'Yes']], setting('guide_weekly'))}${area('Topics, one per line', 'topics', setting('guide_topics'), { rows: 8, optional: true, hint: 'AI takes the first one each week and removes it from the list. The first is written within an hour of saving.' })}<button class="btn">Save</button></form></details>${table(['Title', 'Topic', 'State', 'Updated'], all('SELECT * FROM articles ORDER BY updated DESC').map((a) => [h`<a href="/admin/articles/${a.id}">${a.title}</a>`, a.topic, a.status === 'published' ? 'Published' : 'Draft', when(a.updated)]), 'No articles yet.')}`)));
-const artForm = (req, a, msg) => show(req, a.id ? 'Edit article' : 'New article', h`<form method="post" action="/admin/articles/${a.id || 'new'}" class="form">${field('Title', 'title', { value: a.title, attrs: 'maxlength="120"' })}${area('Summary', 'summary', a.summary || '', { rows: 2, hint: 'One or two sentences that answer the title. Search engines and AI tools quote this.' })}${select('Topic', 'topic', TOPICS.map((t) => [t, t]), a.topic)}${area('Article', 'body', a.body || '', { rows: 24 })}<div class="row"><button class="btn" name="status" value="published">Publish</button><button class="btn plain" name="status" value="draft">${a.status === 'published' ? 'Unpublish and save' : 'Save draft'}</button>${a.status === 'published' && h`<a href="/learn/${a.slug}">View on the site</a>`}</div></form>`, msg);
+const artForm = (req, a, msg) => show(req, a.id ? 'Edit article' : 'New article', h`<form method="post" action="/admin/articles/${a.id || 'new'}" class="form">${field('Title', 'title', { value: a.title, attrs: 'maxlength="120"' })}${area('Summary', 'summary', a.summary || '', { rows: 2, hint: 'One or two sentences that answer the title. Search engines and AI tools quote this.' })}${select('Topic', 'topic', TOPICS.map((t) => [t, t]), a.topic)}${area('Article', 'body', a.body || '', { rows: 24 })}${creditFields(a)}<div class="row"><button class="btn" name="status" value="published">Publish</button><button class="btn plain" name="status" value="draft">${a.status === 'published' ? 'Unpublish and save' : 'Save draft'}</button>${a.status === 'published' && h`<a href="/learn/${a.slug}">View on the site</a>`}</div></form>`, msg);
 admin.post('/articles/weekly', need('content'), (req, res) => {
   setSetting('guide_weekly', req.body.on === '1' ? '1' : '0'); setSetting('guide_topics', String(req.body.topics || '').replace(/\r/g, '').slice(0, 5000)); setSetting('guide_next', 0);
   audit(req.admin, 'Changed weekly guide', `${req.body.on === '1' ? 'On' : 'Off'}, ${guideTopics().length} topics`); res.redirect('/admin/articles?ok=1');
@@ -334,9 +336,12 @@ admin.post('/articles/:id', need('content'), (req, res) => {
   const st = b.status === 'published' ? 'published' : 'draft';
   const bad = st === 'published' ? checkClaims(a.title, a.summary, a.body) : [];
   if (bad.length) return res.status(400).send(artForm(req, a, stopped(bad)));
+  const c = readCredit(b, old, [old?.title, old?.summary, old?.body], [a.title, a.summary, a.body]);
+  if (c.error) return res.status(400).send(artForm(req, { ...a, ...c }, note('bad', c.error)));
   let id = old?.id;
   if (old) run('UPDATE articles SET title=?,summary=?,topic=?,body=?,status=?,updated=? WHERE id=?', a.title, a.summary, a.topic, a.body, st, now(), id);
   else { const s = a.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 70) || 'article'; id = Number(run('INSERT INTO articles(slug,title,summary,topic,body,status,updated) VALUES(?,?,?,?,?,?,?)', one('SELECT 1 FROM articles WHERE slug=?', s) ? `${s}-${Date.now()}` : s, a.title, a.summary, a.topic, a.body, st, now()).lastInsertRowid); }
+  run("UPDATE articles SET author_id=?,reviewer_id=?,reviewed=?,published=coalesce(published,?) WHERE id=?", c.author_id, c.reviewer_id, c.reviewed, st === 'published' && old?.status !== 'published' ? now() : null, id);
   audit(req.admin, st === 'published' ? 'Published article' : 'Saved article draft', a.title);
   res.redirect(`/admin/articles/${id}?ok=1`);
 });
