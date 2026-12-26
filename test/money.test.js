@@ -12,17 +12,21 @@ const { app } = await import('../src/app.js');
 const { db, run, one, all, now, setting, setSetting } = await import('../src/db.js');
 const { sha, seal, newTotpSecret, totpNow } = await import('../src/security.js');
 const m = await import('../src/money.js');
+const { withdrawalHold } = await import('../src/fraud.js');
 const { checkBooks } = await import('../src/ledger.js');
+const helper = await (await import('./identity-helper.js')).identity(); helper.loadLists();
 const { validAddress } = await import('../src/addresses.js');
 
 setSetting('crypto_fee_usd', '0'); setSetting('network_costs', '{"bitcoin":0}'); // Fees have their own tests in wallet.test.js.
 const SECRET = 'test-ipn-secret-123';
 const admin = (name, perms, role = 'admin') => Number(run('INSERT INTO admins(email,name,role,perms,totp,created) VALUES(?,?,?,?,?,?)', `${name}@example.test`, name, role, JSON.stringify(perms), 'test', now()).lastInsertRowid);
 const session = (kind, id) => { const t = randomUUID(); run('INSERT INTO sessions VALUES(?,?,?,?,?)', sha(t), kind, id, 'full', Date.now() + 6e5); return `wdc_${kind}=${t}`; };
-const boss = admin('boss', [], 'super'), ann = admin('ann', ['money']), ben = admin('ben', ['money']), support = admin('support', ['tickets']);
-function customer(name, twoStep = true) {
+const boss = admin('boss', [], 'super'), ann = admin('ann', ['money']), ben = admin('ben', ['money']), support = admin('support', ['tickets']), legal = admin('legal', ['kyc_review']);
+/** A customer with an approved identity check, which everyone needs before a deposit. */
+function customer(name, twoStep = true, checked = twoStep) {
   const secret = newTotpSecret();
   const id = Number(run('INSERT INTO customers(email,password,kind,name,country,currency,verified,totp,created) VALUES(?,?,?,?,?,?,?,?,?)', `${name}@example.test`, 'x', 'person', name, 'US', 'EUR', 1, twoStep ? seal(secret) : null, now()).lastInsertRowid);
+  if (checked) helper.approve(legal, id);
   return { id, secret, cookie: session('customer', id) };
 }
 
@@ -54,6 +58,8 @@ const go = (url, cookie, body) => real(base + url, { method: body ? 'POST' : 'GE
 before(async () => { server = app.listen(0, '127.0.0.1'); await new Promise((r) => server.once('listening', r)); base = `http://127.0.0.1:${server.address().port}`; });
 after(async () => { await new Promise((r) => server.close(r)); globalThis.fetch = real; db.close(); fs.rmSync(process.env.DATA_DIR, { recursive: true, force: true }); });
 beforeEach(() => { calls = []; down = false; refuse = ''; });
+/** Someone looked at the fraud alerts. Every customer here is new and uses the same address, so each withdrawal has some. */
+const cleared = (id) => { withdrawalHold(id); run("UPDATE fraud_alerts SET status='cleared' WHERE ref=?", id); };
 const BTC = '1BoatSLRHtKNngkdXEeobR76b53LETtpyT';
 const fund = async (c, paid = '0.0025') => { const d = await m.createDeposit(c.id, 'BTC:bitcoin', '100', randomUUID()); change(d, 'finished', paid); return m.refreshDeposit(d.id); };
 
@@ -171,6 +177,7 @@ test('a lost answer never makes a second payment, and small numbers are read exa
 });
 
 test('a withdrawal is held, approved, paid by hand and completed by a second person', async () => {
+  run('INSERT OR REPLACE INTO feeds(key,data,fetched) VALUES(?,?,?)', 'prices', JSON.stringify({ BTC: 40000 }), now());
   const c = customer('erin'); await fund(c);
   const id = randomUUID(), form = { id, asset: 'BTC:bitcoin', amount: '0.001', address: BTC };
   assert.equal((await go('/account/wallet/withdraw', c.cookie, { ...form, code: '000000' })).status, 400);
@@ -185,7 +192,7 @@ test('a withdrawal is held, approved, paid by hand and completed by a second per
   const annC = session('admin', ann), benC = session('admin', ben), at = `/admin/money/withdrawals/${id}`;
   assert.equal((await go('/admin/money', session('admin', support))).status, 403);
   assert.equal((await go(`${at}/complete`, benC, { detail: 'a'.repeat(64) })).status, 400 + 9);
-  assert.equal((await go(`${at}/approve`, annC, {})).status, 303);
+  cleared(id); assert.equal((await go(`${at}/approve`, annC, {})).status, 303);
   assert.equal((await go(`/account/wallet/withdraw/${id}/cancel`, c.cookie, {})).status, 409);
   assert.equal((await go(`${at}/complete`, annC, { detail: 'a'.repeat(64) })).status, 400);
   assert.equal((await go(`${at}/complete`, benC, { detail: '' })).status, 400);
@@ -202,7 +209,7 @@ test('a withdrawal is held, approved, paid by hand and completed by a second per
 
 test('cancelling and rejecting return the money, and one person can do both steps when a super admin allows it', async () => {
   const c = customer('finn'); await fund(c);
-  const ask = () => { const id = randomUUID(); m.requestWithdrawal(c.id, 'BTC:bitcoin', '0.001', BTC, id); return id; };
+  const ask = () => { const id = randomUUID(); m.requestWithdrawal(c.id, 'BTC:bitcoin', '0.001', '3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy', id); cleared(id); return id; };
   let id = ask();
   assert.throws(() => m.cancelWithdrawal(customer('gail').id, id), /not found/);
   m.cancelWithdrawal(c.id, id); assert.deepEqual(have(c.id), ['250000', '0']);
@@ -243,7 +250,7 @@ test('real money needs an admin with two-step login', () => {
 });
 
 test('the wallet is valued in the home currency, and a missing price is said, not guessed', async () => {
-  const c = customer('iris'); await fund(c);
+  const c = customer('iris'); await fund(c); run('DELETE FROM feeds');
   assert.equal(m.overview(c.id, 'EUR').total.missing, true);
   run('INSERT OR REPLACE INTO feeds(key,data,fetched) VALUES(?,?,?)', 'prices', JSON.stringify({ BTC: 100000 }), now());
   run('INSERT OR REPLACE INTO feeds(key,data,fetched) VALUES(?,?,?)', 'fx', JSON.stringify({ day: now().slice(0, 10), perUsd: { USD: 1, EUR: 0.9 } }), now());

@@ -17,12 +17,14 @@ const { STEPS } = await import('../src/company.js');
 const x = await import('../src/convert.js');
 const { validIban, readBank } = await import('../src/bank.js');
 
+const helper = await (await import('./identity-helper.js')).identity(); helper.loadLists();
 const admin = (name, perms, role = 'admin') => Number(run('INSERT INTO admins(email,name,role,perms,totp,created) VALUES(?,?,?,?,?,?)', `${name}@example.test`, name, role, JSON.stringify(perms), 'test', now()).lastInsertRowid);
 const session = (kind, id) => { const t = randomUUID(); run('INSERT INTO sessions VALUES(?,?,?,?,?)', sha(t), kind, id, 'full', Date.now() + 6e5); return `wdc_${kind}=${t}`; };
-const boss = admin('boss', [], 'super'), ann = admin('ann', ['money']), ben = admin('ben', ['money']), support = admin('support', ['tickets']);
+const boss = admin('boss', [], 'super'), ann = admin('ann', ['money']), ben = admin('ben', ['money']), support = admin('support', ['tickets']), legal = admin('legal', ['kyc_review']);
 function customer(name, twoStep = true) {
   const secret = newTotpSecret();
   const id = Number(run('INSERT INTO customers(email,password,kind,name,country,currency,verified,totp,created) VALUES(?,?,?,?,?,?,?,?,?)', `${name}@example.test`, 'x', 'person', name, 'US', 'EUR', 1, twoStep ? seal(secret) : null, now()).lastInsertRowid);
+  if (twoStep) helper.approve(legal, id);
   return { id, secret, cookie: session('customer', id) };
 }
 

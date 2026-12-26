@@ -7,6 +7,7 @@
 import { all, one, run, now, plans, setting, setSetting, audit } from './db.js';
 import { isCash, fail, atomic, move, balance, toAtomic } from './ledger.js';
 import { ready, superAdmin, log, tell, symbol, units, network, UUID, dollars } from './money.js';
+import { identified } from './compliance.js';
 import { links } from './links.js';
 import { today, addDays, addMonths, nextMonth, daysBetween, months } from './dates.js';
 import { date } from './html.js';
@@ -49,6 +50,8 @@ export function leaving(x, day = today()) {
 export function join(customer, { kind, slug, asset, amount, id }) {
   ready(customer);
   if (!investOpen()) fail('Investing is not switched on yet.', 503);
+  links.cleared(customer);
+  identified(customer);
   if (!UUID.test(String(id))) fail('Please start again.');
   const p = ['invest', 'fixed'].includes(kind) && offers(kind).find((x) => x.slug === slug);
   if (!p) fail('That plan is not open. Choose another one.');
@@ -88,7 +91,7 @@ const canCancel = (x) => x.status === 'signing' || (x.status === 'active' && x.k
 export { canCancel };
 function giveBack(x, actor, why) {
   move('invest_back', x.id, `${x.id}:back`, x.asset, x.value, [x.customer_id, 'invested'], [x.customer_id, 'available']);
-  run("UPDATE money_investments SET status='cancelled',value='0',paid=?,ended=?,updated=? WHERE id=?", x.value, today(), now(), x.id); log(x.id, actor, why);
+  run("UPDATE money_investments SET status='cancelled',value='0',paid=?,ended=?,updated=? WHERE id=?", x.value, today(), now(), x.id); log(x.id, actor, why); links.dropPaper('investment', x.id, 'The investment was cancelled');
 }
 export const cancelInvestment = (customer, id) => atomic(() => {
   ready(customer);

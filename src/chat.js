@@ -14,6 +14,7 @@ import { search } from './pages.js';
 import { LIVE, channelName, outside } from './channels.js';
 import { gaveEmail } from './people.js';
 import { isHuman } from './human.js';
+import { nowText, state } from './hours.js';
 
 export const chat = Router();
 const get = (id) => one('SELECT * FROM tickets WHERE id=?', id);
@@ -31,7 +32,8 @@ export function wantPerson(id, words) {
   const t = get(id);
   if (t.wants || t.handler === 'person') return;
   run('UPDATE tickets SET wants=1 WHERE id=?', id);
-  say(id, 'event', words || `A person will join here as soon as they can.${outside(t.channel) ? '' : t.email ? ' If you leave, we will reply by email.' : ''}`);
+  const away = state()?.open === false;
+  say(id, 'event', words || `${away ? `${nowText()} A person will answer then.` : 'A person will join here as soon as they can.'}${outside(t.channel) ? '' : t.email ? ' If you leave, we will reply by email.' : ''}`);
   alertTeam({ title: `${ref(id)} needs a person`, body: `Someone is waiting. ${channelName(t.channel)}.`, url: `/admin/chat#${id}`, tag: `chat-${id}` });
 }
 /** When no AI is connected, point to the closest pages on this website and call a person. */

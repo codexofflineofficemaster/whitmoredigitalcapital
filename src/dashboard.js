@@ -18,13 +18,14 @@ function sandboxSummary(id){
   <a class="btn" href="/account/sandbox?kind=withdrawal">Withdraw</a></div>
   <a href="/account/sandbox/statement">Statement</a> · <a href="/account/sandbox/documents">Documents</a>`);
 }
-import { verificationEnabled, currentCase } from './verification.js';
+import { currentCase } from './verification.js';
 import { h, when, money } from './html.js';
 import { all, plans, setting } from './db.js';
 import { card } from './panel.js';
 import { icon } from './art.js';
 import { market, fx, news } from './market.js';
 import { headlines, line } from './marketpages.js';
+import { documentsCard } from './documents-web.js';
 
 const cash = (n, cur) => new Intl.NumberFormat('en-US', { style: 'currency', currency: cur, maximumFractionDigits: n > 0 && n < 10 ? 4 : 2, minimumFractionDigits: 2 }).format(n);
 /** Prices in the customer's home currency when today's exchange rate is known, and in US dollars when it is not. */
@@ -45,14 +46,14 @@ export function dashboard(account, tabs) {
   }
   account.get('/account', (req, res) => {
     const c = req.customer, m = prices(c), btc = m.coins.find((x) => x.sym === 'BTC'), chats = all("SELECT * FROM tickets WHERE customer_id=? AND status<>'closed' ORDER BY updated DESC LIMIT 3", c.id), stories = news(4, 2), mine = investments(c.id).filter((x) => ['signing', 'active'].includes(x.status)).slice(0, 5), debts = loans(c.id).filter((x) => ['submitted', 'changes', 'approved', 'pledged', 'active'].includes(x.status));
-    const steps = [[true, 'Create your account', `Opened ${when(c.created)}`], [!!c.verified, 'Confirm your email address', c.verified ? 'Confirmed' : 'Press the link we sent you'], [!!c.totp, 'Turn on two-step login', c.totp ? 'On' : 'Protects your account with a code from your phone', '/account/settings'], [verificationEnabled() && currentCase(c.id)?.status === 'approved', 'Confirm your identity', verificationEnabled() && currentCase(c.id)?.status === 'approved' ? 'Fictional identity reviewed in sandbox' : verificationEnabled() ? 'Submit fictional samples for manual test review' : 'Opens later. You do not need to send anything now', '/account/verification']], done = steps.filter(([d]) => d).length;
+    const steps = [[true, 'Create your account', `Opened ${when(c.created)}`], [!!c.verified, 'Confirm your email address', c.verified ? 'Confirmed' : 'Press the link we sent you'], [!!c.totp, 'Turn on two-step login', c.totp ? 'On' : 'Protects your account with a code from your phone', '/account/settings'], [currentCase(c.id)?.status === 'approved', 'Confirm your identity', { approved: 'Complete', submitted: 'We are checking your documents', changes: 'We need something from you' }[currentCase(c.id)?.status] || 'Needed before you add money', '/account/verification']], done = steps.filter(([d]) => d).length;
     res.send(tabs(req, `Hello, ${c.name.split(' ')[0]}`, h`<div class="grid2"><div>
 ${moneyOpen(c)&&balanceCard(c)}${practice(c)?sandboxSummary(c.id):moneyOpen(c)?'':card('', h`<small>Total balance</small><p class="sum">${cash(0, c.currency)}<i>${btc ? '0 BTC' : ''}</i></p><dl class="split3"><div><dt>Investment plans</dt><dd>${cash(0, c.currency)}</dd></div><div><dt>Fixed terms</dt><dd>${cash(0, c.currency)}</dd></div><div><dt>Loans to repay</dt><dd>${cash(0, c.currency)}</dd></div></dl><div class="row">${off('down', 'Deposit')}${off('plans', 'Invest')}${off('loan', 'Borrow')}${off('up', 'Withdraw')}</div>${later}`, { cls: 'dark balance' })}
 ${mine.length > 0 && card('Your investments', investList(mine), { more: h`<a href="/account/invest">All</a>` })}
 ${debts.length > 0 && card('Your loans', loanList(debts), { more: h`<a href="/account/loans">All</a>` })}
 ${card('Markets', chart(m), { more: h`<a href="/account/markets">All prices</a>` })}
 ${stories.length > 0 && card('Crypto news', h`${headlines(stories)}<p class="fine">Headlines link to the publishers' own websites.</p>`, { more: h`<a href="/news">More news</a>` })}</div>
-<div>${card('Get your account ready', h`<progress class="progress" max="${steps.length}" value="${done}">${done} of ${steps.length}</progress><ul class="ready">${steps.map(([d, t, x, u]) => h`<li class="${d ? 'done' : ''}"><span class="tick">${icon('check')}</span><div><b>${!d && u ? h`<a href="${u}">${t}</a>` : t}</b><small>${x}</small></div>${!d && t.startsWith('Confirm your email') && h`<form method="post" action="/account/verify"><button class="linkish">Send again</button></form>`}</li>`)}</ul>`, { more: h`<small>${done} of ${steps.length} done</small>` })}
+<div>${documentsCard(c.id)}${card('Get your account ready', h`<progress class="progress" max="${steps.length}" value="${done}">${done} of ${steps.length}</progress><ul class="ready">${steps.map(([d, t, x, u]) => h`<li class="${d ? 'done' : ''}"><span class="tick">${icon('check')}</span><div><b>${!d && u ? h`<a href="${u}">${t}</a>` : t}</b><small>${x}</small></div>${!d && t.startsWith('Confirm your email') && h`<form method="post" action="/account/verify"><button class="linkish">Send again</button></form>`}</li>`)}</ul>`, { more: h`<small>${done} of ${steps.length} done</small>` })}
 ${m.coins.length > 0 && card('Watchlist', watch({ ...m, coins: m.coins.slice(0, 5) }), { more: h`<a href="/account/markets">See all</a>` })}
 ${card('Messages', chats.length ? h`<ul class="list">${chats.map((t) => h`<li><a href="/account/messages/${t.id}">${t.subject}</a><span>${t.status === 'waiting' ? 'We have answered' : 'Waiting for us'}</span></li>`)}</ul>` : h`<p>No open conversations. <a href="/account/messages">Ask a question</a></p>`, { more: chats.length > 0 && h`<a href="/account/messages">All</a>` })}</div></div>`));
   });

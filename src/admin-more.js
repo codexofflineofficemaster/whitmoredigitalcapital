@@ -17,6 +17,8 @@ import { DATA_DIR } from './env.js';
 import { status as feedStatus } from './market.js';
 import { connected } from './money.js';
 import { humanOn } from './human.js';
+import { offsiteOn, last as lastRun } from './offsite.js';
+import { googleReady } from './tracking.js';
 
 /** A spreadsheet file. A cell that starts like a formula gets a quote mark, so opening the file cannot run it. */
 export const csv = (rows) => `\uFEFF${rows.map((r) => r.map((c) => { const s = String(c ?? ''); return `"${(/^[=+\-@\t\r]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`; }).join(',')).join('\r\n')}\r\n`;
@@ -105,7 +107,7 @@ ${x.id && h`<fieldset class="panel"><legend>Send it</legend>${field('Send later,
 
   // ---- Write to someone first
   const writeForm = (req, v = {}, msg) => show(req, 'Write to someone', h`<p>This opens a ticket, so the answer comes back here. Use it to answer or follow up with one person, not for marketing.</p><form method="post" action="/admin/write" class="form"><div class="form cols">${field('Name', 'name', { value: v.name, attrs: 'maxlength="80"' })}${field('Email', 'email', { type: 'email', value: v.email })}</div>${field('Subject', 'subject', { value: v.subject, attrs: 'maxlength="120"' })}${area('Message', 'message', v.message || '', { rows: 10, rich: '' })}<button class="btn">Send</button></form><script src="${asset('editor.js')}" type="module"></script>`, msg);
-  admin.get('/write', need('tickets'), (req, res) => { const c = req.admin.can('customers') && one('SELECT name,email FROM customers WHERE id=?', Number(req.query.to) || 0); res.send(writeForm(req, c || {})); });
+  admin.get('/write', need('tickets'), (req, res) => { const c = req.admin.can('customers') && one('SELECT name,email FROM customers WHERE id=?', Number(req.query.to) || 0), l = req.admin.can('sales') && one('SELECT name,email FROM sales_leads WHERE id=?', Number(req.query.lead) || 0); res.send(writeForm(req, c || l || {})); });
   admin.post('/write', need('tickets'), limit('write', 60, 60), (req, res) => {
     const b = req.body, email = String(b.email || '').toLowerCase().trim(), text = String(b.message || '').trim();
     if (!isEmail(email) || !b.name?.trim() || !b.subject?.trim() || !text) return res.status(400).send(writeForm(req, b, note('bad', 'Fill in every box, with a valid email address.')));
@@ -116,7 +118,7 @@ ${x.id && h`<fieldset class="panel"><legend>Send it</legend>${field('Send later,
   });
 
   // ---- My own account
-  const mePage = (req, msg) => show(req, 'My account', h`<p>${req.admin.name}, ${req.admin.email}, ${req.admin.role === 'super' ? 'super admin' : 'admin'}. Two-step login is on.</p><h2>Change my password</h2><form method="post" class="form">${field('Current password', 'old', { type: 'password', attrs: 'autocomplete="current-password"' })}${field('New password', 'password', { type: 'password', hint: 'At least 12 characters', attrs: PW })}<button class="btn">Change password</button></form><p>To move two-step login to a new phone, ask another super admin for a new setup link. If you are the only one, run the command in the setup guide on the server.</p>`, msg);
+  const mePage = (req, msg) => show(req, 'My account', h`<p>${req.admin.name}, ${req.admin.email}, ${req.admin.role === 'super' ? 'super admin' : 'admin'}. Two-step login is on.</p><h2>Change my password</h2><form method="post" class="form">${field('Current password', 'old', { type: 'password', attrs: 'autocomplete="current-password"' })}${field('New password', 'password', { type: 'password', hint: 'At least 12 characters', attrs: PW })}<button class="btn">Change password</button></form><p>${req.admin.role === 'super' && !req.admin.perms.includes('kyc_review') && h`</p><h2>Identity checks</h2><p>Even a super admin cannot open identity documents without this permission. Add it only if you will do the checks yourself.</p><form method="post" action="/admin/me/reviewer" class="form">${field('Current password', 'old', { type: 'password', attrs: 'autocomplete="current-password"' })}<button class="btn">Let me do identity checks</button></form><p>`}To move two-step login to a new phone, ask another super admin for a new setup link. If you are the only one, run the command in the setup guide on the server.</p>`, msg);
   admin.get('/me', (req, res) => res.send(mePage(req)));
   admin.post('/me', limit('mepw', 8, 15), async (req, res) => {
     const err = (await checkPassword(req.body.old || '', req.admin.password)) ? badPw(req.body.password) : 'Your current password is not right.';
@@ -124,6 +126,12 @@ ${x.id && h`<fieldset class="panel"><legend>Send it</legend>${field('Send later,
     run('UPDATE admins SET password=? WHERE id=?', await hashPassword(req.body.password), req.admin.id);
     endAll('admin', req.admin.id); endSession(req, res, 'admin'); startSession(res, 'admin', req.admin.id, 'full'); audit(req.admin, 'Changed own password');
     res.send(mePage(req, note('good', 'Password changed. Other devices are logged out.')));
+  });
+
+  admin.post('/me/reviewer', need('super'), limit('mepw', 8, 15), async (req, res) => {
+    if (!(await checkPassword(req.body.old || '', req.admin.password))) return res.status(400).send(mePage(req, note('bad', 'Your current password is not right.')));
+    run('UPDATE admins SET perms=? WHERE id=?', JSON.stringify([...new Set([...req.admin.perms, 'kyc_review'])]), req.admin.id); audit(req.admin, 'Gave themselves the identity reviewer permission');
+    res.redirect('/admin/verification');
   });
 
   // ---- System health
@@ -141,13 +149,15 @@ ${x.id && h`<fieldset class="panel"><legend>Send it</legend>${field('Send later,
       line('Telegram', ...(setting('telegram_token') ? seen('telegram', true, '') : [true, 'Not connected. It is optional.'])),
       line('WhatsApp', ...(setting('whatsapp_token') ? seen('whatsapp', true, '') : [true, 'Not connected. It is optional.'])),
       line('Robot check', ...(humanOn() ? seen('turnstile', true, '') : [true, 'Off. It is optional, under Settings.'])),
+      line('Google search report', ...(setting('google_on') === '1' && googleReady() ? seen('google_search', true, '') : [true, 'Not connected. It is optional, under Search and AI.'])),
       line('Investments', ...seen('investments', true, 'Not checked yet.')),
       line('Loans', ...seen('loans', true, 'Not checked yet.')),
       line('Payment provider', ...(connected() ? seen('payments', true, '') : [true, 'Not connected.'])),
       ...feeds.map((f) => line(f.name, f.ok, f.text)),
       line('Backups', copy && Date.now() - copy < 36 * 36e5, copy ? `Newest copy ${when(copy.toISOString())}` : 'No backup found on this server.'),
+      ...(req.admin.role === 'super' || offsiteOn() ? [['Off-site backup', 'offsite_copy', 'copy', 2], ['Restore test', 'offsite_test', 'test', 8]].map(([t, k, kind, days]) => { const ok = lastRun(kind); return line(t, offsiteOn() && !!ok && !H[k]?.error && Date.now() - Date.parse(ok.started) < days * 864e5, !offsiteOn() ? 'Not set up. A super admin can do it under Backups.' : `${H[k]?.error ? `${H[k].error} ` : ''}${ok ? `Last worked ${when(ok.started)}` : 'Not done yet.'}`); }) : []),
       line('Disk space', free > 2e9, `${size(free)} free`),
-    ], '')}<p>A copy on the same server does not help if the server itself is lost. Keep one somewhere else as well.</p>`));
+    ], '')}<p>A copy on the same server does not help if the server itself is lost, so keep off-site backups on as well.</p>`));
   });
   admin.get('/activity/export', need('audit'), (req, res) => { audit(req.admin, 'Exported activity log'); download(res, `whitmore-activity-${now().slice(0, 10)}.csv`, 'text/csv; charset=utf-8', csv([['when', 'who', 'what', 'detail'], ...all('SELECT * FROM audit ORDER BY id').map((a) => [a.created, a.who, a.action, a.detail])])); });
 }

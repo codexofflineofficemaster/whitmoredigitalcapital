@@ -34,6 +34,34 @@ async function ask(provider, system, messages, json) {
   if (!text?.trim()) throw Object.assign(new Error(`${PROVIDERS[provider]} sent an empty reply.`), { again: true });
   return text;
 }
+/** The providers that can search the web while they answer. */
+export const WEB_AI = ['anthropic', 'openai'];
+/** Asks one question the way a member of the public would, with web search on. Returns the answer and the pages it cites. */
+export async function askWeb(provider, question) {
+  try { const r = await searchAndAnswer(provider, question); if (!r.text.trim()) throw new Error(`${PROVIDERS[provider]} sent an empty reply.`); report('ai'); return r; } catch (e) { report('ai', e); throw e; }
+}
+async function searchAndAnswer(provider, question) {
+  const key = setting(`${provider}_key`), model = setting(`${provider}_model`);
+  if (setting(`${provider}_on`) !== '1' || !key) throw new Error(`${PROVIDERS[provider]} is not connected.`);
+  if (provider === 'anthropic') {
+    const c = new Anthropic({ apiKey: key, timeout: 300000 }), messages = [{ role: 'user', content: question }], text = [], links = [];
+    let container;
+    for (let i = 0; i < 6; i++) {
+      const r = await c.beta.messages.create({ model, max_tokens: 16000, messages, output_config: { effort: 'low' }, tools: [{ type: 'web_search_20260318', name: 'web_search', max_uses: 4 }], ...(container && { container }), betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' });
+      for (const b of r.content) if (b.type === 'text') { text.push(b.text); for (const x of b.citations || []) if (x.url) links.push(x.url); }
+      if (r.stop_reason === 'end_turn') return { text: text.join(''), links };
+      if (r.stop_reason !== 'pause_turn') throw new Error(`The model stopped early (${r.stop_reason}).`);
+      // A long search pauses. Sending the reply back unchanged lets it go on.
+      messages.push({ role: 'assistant', content: r.content }); container = r.container?.id || container;
+    }
+    throw new Error('The search took too long.');
+  }
+  const r = await fetch('https://api.openai.com/v1/responses', { method: 'POST', signal: AbortSignal.timeout(300000), headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` }, body: JSON.stringify({ model, input: question, tools: [{ type: 'web_search' }], store: false }) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(`${PROVIDERS[provider]}: ${d.error?.message || r.status}`);
+  const parts = (d.output || []).flatMap((o) => o.content || []).filter((c) => c.type === 'output_text');
+  return { text: parts.map((c) => c.text).join(''), links: parts.flatMap((c) => c.annotations || []).filter((a) => a.type === 'url_citation' && a.url).map((a) => a.url) };
+}
 /** Asks for JSON with these texts in it. Models sometimes answer in plain words, or with nothing, so it asks a second time. An error carries what the model wrote as `said`. */
 export async function askJson(provider, system, messages, needs = []) {
   let said, fail;
@@ -78,8 +106,8 @@ export function placeLinks(t, text) {
 /** Everything on the website, so an answer never depends on what the model has heard elsewhere. Long guides are added only when they fit the question. */
 const site = () => publicPages().filter((p) => !p.guide).map((p) => `### ${p.title} (${p.path})\n${p.desc}${p.text ? `\n${p.text}` : ''}`).join('\n\n');
 const guidesFor = (q) => {
-  const all = publicPages().filter((p) => p.guide), best = search(q.slice(-400), true).filter((r) => r.path.startsWith('/learn/')).slice(0, 2).map((r) => all.find((g) => g.path === r.path)).filter(Boolean);
-  return `Guides, by title:\n${all.map((g) => `- ${g.title} (${g.path})`).join('\n')}${best.length ? `\n\nThe guides closest to this question:\n\n${best.map((g) => `### ${g.title} (${g.path})\n${g.text.slice(0, 6000)}`).join('\n\n')}` : ''}`;
+  const all = publicPages().filter((p) => p.guide), best = search(q.slice(-400), true).filter((r) => /^\/(learn|answers|countries)\//.test(r.path)).slice(0, 2).map((r) => all.find((g) => g.path === r.path)).filter(Boolean);
+  return `Guides, by title:\n${all.filter((g) => !g.kind).map((g) => `- ${g.title} (${g.path})`).join('\n')}${best.length ? `\n\nThe guides closest to this question:\n\n${best.map((g) => `### ${g.title} (${g.path})\n${g.text.slice(0, 6000)}`).join('\n\n')}` : ''}`;
 };
 const STYLE = {
   chat: 'This is a live chat. Use one to four short sentences, like a person typing. Do not ask for their name or email, because they have already been asked.',

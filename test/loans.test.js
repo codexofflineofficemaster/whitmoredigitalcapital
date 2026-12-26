@@ -15,16 +15,18 @@ const m = await import('../src/money.js'), l = await import('../src/loans.js'), 
 const { checkBooks, atomic, move, balance, toAtomic } = await import('../src/ledger.js');
 const { links } = await import('../src/links.js');
 
+const cc = await import('../src/compliance.js'), helper = await (await import('./identity-helper.js')).identity();
 const RealDate = Date; let shift = 0;
 globalThis.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [RealDate.now() + shift])); } static now() { return RealDate.now() + shift; } };
 const goTo = (day) => { shift = RealDate.parse(`${day}T12:00:00Z`) - RealDate.now(); run('UPDATE sessions SET expires=?', Date.now() + 6e8); };
 const session = (kind, id) => { const t = randomUUID(); run('INSERT INTO sessions VALUES(?,?,?,?,?)', sha(t), kind, id, 'full', Date.now() + 6e8); return `wdc_${kind}=${t}`; };
 const admin = (name, perms, role = 'admin') => Number(run('INSERT INTO admins(email,name,role,perms,totp,created) VALUES(?,?,?,?,?,?)', `${name}@example.test`, name, role, JSON.stringify(perms), 'test', now()).lastInsertRowid);
-const boss = admin('boss', [], 'super'), ann = admin('ann', ['loans']), ben = admin('ben', ['loans']), cashier = admin('cashier', ['money']);
+const boss = admin('boss', [], 'super'), ann = admin('ann', ['loans']), legal = admin('legal', ['kyc_review']), ben = admin('ben', ['loans']), cashier = admin('cashier', ['money']);
 const USDT = 'USDT:tron', BTC = 'BTC:bitcoin';
-function customer(name, kind = 'person') {
+function customer(name, kind = 'person', checked = true) {
   const secret = newTotpSecret();
   const id = Number(run('INSERT INTO customers(email,password,kind,name,company,country,currency,verified,totp,created) VALUES(?,?,?,?,?,?,?,?,?,?)', `${name}@example.test`, 'x', kind, name, kind === 'company' ? `${name} Ltd` : null, 'US', 'USD', 1, seal(secret), now()).lastInsertRowid);
+  if (checked) { helper.loadLists(); helper.approve(legal, id); }
   return { id, kind, secret, cookie: session('customer', id) };
 }
 const fund = (c, asset, amount) => atomic(() => move('deposit', 'test', randomUUID(), asset, toAtomic(asset, amount), [null, 'outside'], [c.id, 'available']));
@@ -40,8 +42,17 @@ const papers = (c, id) => { for (const k of Object.keys(l.papersFor(c.id)).filte
 /** A running loan of $10,000 against 0.4 BTC, worth 200% at the start. */
 function running(c, more = {}, pledged = '0.4') {
   const id = randomUUID(); price(); fund(c, BTC, pledged); l.saveApplication(c.id, form(more), id); papers(c, id); l.submitApplication(c.id, id);
-  l.decide(ann, id, 'approve'); l.pledge(c.id, id, pledged, randomUUID()); l.payOut(ben, id); return id;
+  l.decide(ann, id, 'approve'); l.pledge(c.id, id, pledged, randomUUID());
+  // A loan this large waits for a compliance reviewer before the payout.
+  if (!l.loanClear(l.loan(id))) { assert.throws(() => l.payOut(ben, id), /compliance reviewer/); cc.decideTransaction(legal, id, 'released', 'Income papers seen'); }
+  l.payOut(ben, id); return id;
 }
+
+test('a loan needs an approved identity check before the application is sent', () => {
+  setSetting('loans_on', '1'); run("UPDATE plans SET data=json_set(data,'$.rate',8) WHERE slug='standard'"); const c = customer('unchecked', 'person', false), id = randomUUID();
+  l.saveApplication(c.id, form(), id); papers(c, id); assert.throws(() => l.submitApplication(c.id, id), /identity check/); helper.loadLists(); helper.approve(legal, c.id); l.submitApplication(c.id, id); l.withdrawApplication(c.id, id);
+  setSetting('loans_on', '0'); run("UPDATE plans SET data=json_remove(data,'$.rate') WHERE slug='standard'");
+});
 
 test('an application needs a rate, a form and its documents, and only its owner and the loan team can open them', async () => {
   const c = customer('ann-other'), top = session('admin', boss);

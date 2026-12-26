@@ -7,6 +7,7 @@ import { ASSETS, isCash, fail, atomic, move, balance, toAtomic, fromAtomic } fro
 import { ready, superAdmin, log, tell, symbol, units, assetName, UUID } from './money.js';
 import { livePrice } from './market.js';
 import { sign } from './security.js';
+import { identified } from './compliance.js';
 
 export const QUOTE_SECONDS = 60;
 export const convertOn = () => setting('convert_on') === '1';
@@ -23,7 +24,7 @@ function result(from, to, n) {
 const seal = (c, q) => sign(['convert', c, q.from, q.to, q.amount, q.gets, q.at].join('|'));
 /** An offer that stands for one minute. It is signed, so the form cannot change it. */
 export function quote(customer, { from, to, amount }) {
-  ready(customer, true);
+  ready(customer, true); identified(customer);
   if (!convertOn()) fail('Converting is switched off at the moment.', 503);
   if (from === to) fail('Choose two different currencies.');
   if (!Object.hasOwn(ASSETS, String(to))) fail('Choose a currency from the list.');
@@ -55,6 +56,7 @@ export function accept(customer, q, id) {
   ready(customer);
   if (!UUID.test(String(id))) fail('Please start again.');
   const old = known(customer, id); if (old) return old;
+  identified(customer);
   if (!convertOn()) fail('Converting is switched off at the moment.', 503);
   checked(customer, q);
   const n = BigInt(q.amount), gets = BigInt(q.gets), best = result(q.from, q.to, n);
@@ -65,6 +67,7 @@ export function accept(customer, q, id) {
 export function convertLater(customer, { from, to, amount, least }, id) {
   ready(customer);
   const old = known(customer, id); if (old) return old;
+  identified(customer);
   if (!convertOn()) fail('Converting is switched off at the moment.', 503);
   const gets = result(from, to, BigInt(amount));
   if (gets < BigInt(least)) fail('The rate has fallen by more than 2% since this was asked for. Please ask again.', 409);

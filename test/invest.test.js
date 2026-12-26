@@ -16,16 +16,18 @@ const { checkBooks, atomic, move, balance, toAtomic } = await import('../src/led
 const { links } = await import('../src/links.js');
 const { addMonths } = await import('../src/dates.js');
 
+const helper = await (await import('./identity-helper.js')).identity();
 const RealDate = Date; let shift = 0;
 globalThis.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [RealDate.now() + shift])); } static now() { return RealDate.now() + shift; } };
 const goTo = (day) => { shift = RealDate.parse(`${day}T12:00:00Z`) - RealDate.now(); run('UPDATE sessions SET expires=?', Date.now() + 6e8); };
 const session = (kind, id) => { const t = randomUUID(); run('INSERT INTO sessions VALUES(?,?,?,?,?)', sha(t), kind, id, 'full', Date.now() + 6e8); return `wdc_${kind}=${t}`; };
 const admin = (name, perms, role = 'admin') => Number(run('INSERT INTO admins(email,name,role,perms,totp,created) VALUES(?,?,?,?,?,?)', `${name}@example.test`, name, role, JSON.stringify(perms), 'test', now()).lastInsertRowid);
-const boss = admin('boss', [], 'super'), ann = admin('ann', ['money']);
+const boss = admin('boss', [], 'super'), ann = admin('ann', ['money']), legal = admin('legal', ['kyc_review']);
 const USDT = 'USDT:tron', BTC = 'BTC:bitcoin';
-function customer(name, kind = 'person') {
+function customer(name, kind = 'person', checked = true) {
   const secret = newTotpSecret();
   const id = Number(run('INSERT INTO customers(email,password,kind,name,company,country,currency,verified,totp,created) VALUES(?,?,?,?,?,?,?,?,?,?)', `${name}@example.test`, 'x', kind, name, kind === 'company' ? `${name} Ltd` : null, 'US', 'USD', 1, seal(secret), now()).lastInsertRowid);
+  if (checked) { helper.loadLists(); helper.approve(legal, id); }
   return { id, kind, secret, cookie: session('customer', id) };
 }
 const fund = (c, asset, amount) => atomic(() => move('deposit', 'test', randomUUID(), asset, toAtomic(asset, amount), [null, 'outside'], [c.id, 'available']));
@@ -45,6 +47,7 @@ test('nobody can join until a super admin opens investing, and a fixed term need
   assert.equal((await go('/admin/investments', session('admin', ann), { on: '1' })).status, 403);
   assert.equal((await go('/admin/investments', session('admin', boss), { on: '1' })).status, 303);
   assert.throws(() => join(c, 'fixed-6', 'fixed', USDT, '500'), /not open/);
+  const stranger = customer('stranger', 'person', false); fund(stranger, USDT, '500'); assert.throws(() => join(stranger, 'flex', 'invest', USDT, '200'), /identity check/);
   links.resultsOn = false; assert.throws(() => join(c, 'flex', 'invest', USDT, '200'), /not open/, 'no results, no plans'); links.resultsOn = true;
   assert.throws(() => join(c, 'flex', 'invest', USDT, '99'), /smallest amount/); assert.throws(() => join(c, 'flex', 'invest', USDT, '501'), /do not have/);
   

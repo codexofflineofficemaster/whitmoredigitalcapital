@@ -8,7 +8,19 @@ related: /terms, /privacy, /legal
 ---
 ## What you agree to
 
-By opening an account you agree that we can give you documents electronically, by email or inside your account. This covers terms, notices, statements, tax forms where allowed, and answers to complaints. When agreements open, an electronic signature will have the same effect as one on paper where the law allows it.
+By opening an account you agree that we can give you documents electronically, by email or inside your account. This covers terms, notices, statements, tax forms where allowed, and answers to complaints. An electronic signature has the same effect as one on paper where the law allows it.
+
+## How signing works
+
+1. We send you an email when a document is ready. The document itself is only in your account.
+2. Read it, type your full name, and confirm with your password or two-step code.
+3. Your signed copy stays in your account, under Documents, where you can download it at any time.
+
+You can decline a document and tell us why. If the wording changes later, we send you the new version. The one you signed does not change.
+
+## What we record
+
+With each signature we keep your name, the exact text and version you signed, the date and time, your IP address, your browser, and how you confirmed that it was you. This protects both sides if there is a question later. We keep signed documents after an account is closed.
 
 ## What you need
 

@@ -7,7 +7,7 @@
 | Workstream | Rehearsal delivered | Gate / limitation |
 |---|---|---|
 | Wallet availability | Admin creates disabled fixture for a broad wallet family and one of nine asset/network pairs; enabling exposes that option to authenticated test customers. | No real wallet compatibility validation, xpub parsing, address creation, API signup or credential intake. |
-| Identity | Synthetic image upload, phone QR handoff, encrypted revisions, explicit legal approval and reopening for rescreen. | Manual review only; not OCR, barcode decoding, liveness or actual sanctions sourcing. |
+| Identity | Uses the real identity check with invented answers and synthetic images. See compliance.md. | Manual review only; not OCR, barcode decoding or liveness. |
 | Deposit | Internal fictional reference; observe, confirm, reject wrong-network/underpayment/overpayment or simulate expiry; distinct staff approval and settlement. | No real transaction identifiers or externally supplied callback. |
 | Withdrawal | Reserve exact fictional amount; distinct staff approve and then record fictional payout outcome; settle or release failed hold. | No payout destination or signing capability. |
 | Reversal | Report post-settlement fictional reversal, propose, second reviewer posts compensating journal. | Insufficient available test balance remains an exception; never force negative balances. |
@@ -18,7 +18,7 @@
 | Document management | Immutable published versions and test signatures bound to document digest and account. | Not a binding electronic-signature service. |
 | Reporting | Customer-specific statement JSON, internal reconciliation, test loan due-date and maturity scan, immutable dry-run job results. | Not tax documents, actual payments or externally audited reports. |
 | CRM | Preset fictional sources, consent, lead stage and local preview tasks; opt-out suppresses queued previews. | No actual contact data, emails, calls, ads or outreach. |
-| Production lock | Sandbox and identity rehearsals fail closed when NODE_ENV=production, even with feature switches. | Existing public closed-service notice remains intact. |
+| Production lock | The sandbox fails closed when NODE_ENV=production, even with feature switches. | Existing public closed-service notice remains intact. |
 
 ## Running the checks
 

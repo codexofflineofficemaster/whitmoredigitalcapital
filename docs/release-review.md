@@ -17,7 +17,7 @@ Scope based on [the phase 2 plan](phase-2-execution.md). Unchecked items include
 - [ ] **Withdrawals** — Verify limits, holds, approvals, payout confirmation, failed transfers and reversals.
 - [ ] **Loans** — Review applications, collateral, offers, disbursement, repayment schedules, delinquency and closure.
 - [ ] **Documents** — Verify signed versions, signer consent, expiry, retention and private customer downloads.
-- [ ] **Identity and compliance** — Individual and company reviews use fictional records. Review evidence privacy, screening, escalation, country eligibility, monitoring and disclosures.
+- [ ] **Identity and compliance** — Identity checks for people and companies are open. Review the policy, evidence privacy, screening, escalation, country eligibility, monitoring and disclosures.
 - [ ] **Operations** — Verify scheduled jobs, retries, alerts, manual replay and customer notifications after confirmed events.
 - [ ] **Customer and staff tools** — Verify portfolio, activity, statements, tax records, document access, staff queues and role restrictions.
 - [ ] **Launch and support** — Review public claims, country pages, search reporting, outreach consent, booking, complaints, status reporting, security testing, incident response and release approval.

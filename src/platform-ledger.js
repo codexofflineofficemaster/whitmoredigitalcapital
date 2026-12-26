@@ -2,7 +2,7 @@
 import { randomUUID, createHash } from 'node:crypto';
 import { db, one, all, run, now } from './db.js';
 import { PROD } from './env.js';
-import { verificationEnabled } from './verification.js';
+import { cleared } from './compliance.js';
 
 export const sandboxEnabled = () => process.env.WHITMORE_SANDBOX === '1';
 export const ASSETS = Object.freeze({
@@ -83,12 +83,8 @@ const activeCustomer = (id) => {
   const c = one('SELECT verified,disabled FROM customers WHERE id=?',id);
   if (!c?.verified || c.disabled) fail('Confirm your email and use an active customer account');
 };
-export function individualFixtureReady(id){
-  if(!sandboxEnabled()||!verificationEnabled())return false;
-  const c=one('SELECT kind,verified,totp,disabled FROM customers WHERE id=?',id);
-  return !!(c?.kind==='person'&&c.verified&&c.totp&&!c.disabled&&one('SELECT status FROM kyc_cases WHERE customer_id=? ORDER BY created DESC,rowid DESC LIMIT 1',id)?.status==='approved');
-}
-const requireIndividualFixture=id=>{if(!individualFixtureReady(id))fail('Complete fictional identity review before requesting or approving a test transaction');};
+export const individualFixtureReady=id=>sandboxEnabled()&&one('SELECT kind FROM customers WHERE id=?',id)?.kind==='person'&&cleared(id);
+const requireIndividualFixture=id=>{if(!individualFixtureReady(id))fail('Complete the identity check before requesting or approving a test transaction');};
 const reviewer = (id) => {
   const a = one('SELECT role,perms,disabled FROM admins WHERE id=?',id);
   if (!a || a.disabled || !(a.role === 'super' || JSON.parse(a.perms).includes('sandbox_money'))) fail('Sandbox finance permission required');

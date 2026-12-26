@@ -14,16 +14,16 @@ const lookup = (host, opts, cb) => dns.lookup(host, { family: 4, all: true }, (e
   return opts.all ? cb(null, list) : cb(null, list[0].address, 4);
 });
 /** Read a public web page. Private networks are refused, so this cannot be used to look inside the server. */
-export function fetchPage(url, hops = 3) {
+export function fetchPage(url, hops = 3, { max = 3e6, timeout = 20000 } = {}) {
   return new Promise((done, fail) => {
     let u; try { u = new URL(url); } catch { return fail(new Error('That web address is not valid.')); }
     const host = u.hostname.replace(/^\[|\]$/g, '');
     if (u.protocol !== 'https:' || (u.port && u.port !== '443') || (net.isIP(host) && !isPublic(host))) return fail(new Error('Only public https pages can be read.'));
-    const req = https.get(u, { lookup, agent: false, signal: AbortSignal.timeout(20000), headers: { 'user-agent': 'Mozilla/5.0 (compatible; SiteReader/1.0)', accept: 'text/html,application/json,application/xml;q=0.9,*/*;q=0.5', 'accept-encoding': 'identity' } }, (r) => {
-      if (r.statusCode >= 300 && r.statusCode < 400 && r.headers.location) { r.resume(); return hops ? fetchPage(new URL(r.headers.location, u).href, hops - 1).then(done, fail) : fail(new Error('The page kept redirecting.')); }
+    const req = https.get(u, { lookup, agent: false, signal: AbortSignal.timeout(timeout), headers: { 'user-agent': 'Mozilla/5.0 (compatible; SiteReader/1.0)', accept: 'text/html,application/json,application/xml;q=0.9,*/*;q=0.5', 'accept-encoding': 'identity' } }, (r) => {
+      if (r.statusCode >= 300 && r.statusCode < 400 && r.headers.location) { r.resume(); return hops ? fetchPage(new URL(r.headers.location, u).href, hops - 1, { max, timeout }).then(done, fail) : fail(new Error('The page kept redirecting.')); }
       if (r.statusCode !== 200) { r.resume(); return fail(new Error(`The website answered with error ${r.statusCode}.`)); }
       const parts = []; let size = 0;
-      r.on('data', (c) => { size += c.length; if (size > 3e6) { r.destroy(new Error('The page is too large.')); } else parts.push(c); });
+      r.on('data', (c) => { size += c.length; if (size > max) { r.destroy(new Error('The page is too large.')); } else parts.push(c); });
       r.on('error', fail);
       r.on('end', () => done(Buffer.concat(parts).toString('utf8')));
     });

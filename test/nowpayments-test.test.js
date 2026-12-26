@@ -122,11 +122,9 @@ test('regular production admin can run only isolated provider sandbox tests; cus
     import {run,one,now,setSetting,db} from './src/db.js';
     import * as provider from './src/nowpayments-test.js';
     import {sandboxEnabled} from './src/platform-ledger.js';
-    import {verificationEnabled} from './src/verification.js';
     const add=(email,role,perms)=>Number(run('INSERT INTO admins(email,name,role,perms,totp,created) VALUES(?,?,?,?,?,?)',email,email,role,JSON.stringify(perms),'test-totp',now()).lastInsertRowid);
     const boss=add('boss@example.test','super',[]), finance=add('finance@example.test','admin',['sandbox_money']);
     assert.equal(sandboxEnabled(),false);
-    assert.equal(verificationEnabled(),false);
     assert.equal(provider.testConfigured(),false);
     assert.throws(()=>provider.configure(boss,'live','test-key'),/Only off or official sandbox/);
     assert.throws(()=>provider.configuration(finance),/staff/);
@@ -151,7 +149,6 @@ test('regular production admin can run only isolated provider sandbox tests; cus
     assert.equal(count,1);
     assert.equal(one('SELECT count(*) n FROM sandbox_journal').n,0);
     assert.equal(sandboxEnabled(),false);
-    assert.equal(verificationEnabled(),false);
     provider.configure(boss,'off');
     await assert.rejects(provider.createTest(boss,randomUUID(),'btc','success'),/Enable test mode/);
     assert.equal(count,1);

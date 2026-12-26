@@ -44,7 +44,19 @@
 
 /* Sandbox test document text remains readable on narrow screens. */
 .sandbox-document-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Fraud alerts, support hours and backups. */
+.tag.high{background:#ffd9cd;color:#7c1f0b}.alerts>li>div{width:100%}.code code{font-size:18px;letter-spacing:.04em;overflow-wrap:anywhere}
+.week>div{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:center;padding:6px 0}.week .check{margin:0}
+@media(max-width:640px){.week>div{grid-template-columns:1fr 1fr}.week .check{grid-column:1/-1}}
+/* Sales */
+.trail-log{list-style:none;margin:0;padding:0}.trail-log li{margin:0;padding:11px 0;border-top:1px solid var(--rule)}.trail-log li:first-child{border:0}.trail-log small{display:block;color:var(--soft)}.trail-log .said{background:#fff0c7;padding:11px 14px;border:0;border-radius:11px;margin:6px 0}.todo-tasks{list-style:none;margin:0 0 16px;padding:0}.todo-tasks li{display:flex;align-items:center;gap:12px;margin:0;padding:10px 0;border-top:1px solid var(--rule)}.todo-tasks li:first-child{border:0}.todo-tasks li>div{flex:1}.todo-tasks small{display:block;color:var(--soft)}.late small{color:#a5321a}.num td:not(:first-child),.num th:not(:first-child){text-align:right;font-variant-numeric:tabular-nums}.app .rate{display:grid;gap:4px}.week{display:grid;gap:8px}.week div{display:grid;grid-template-columns:110px minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:center}.week input{margin:0!important}.app .stars{color:#a8590c}
+.said{white-space:pre-wrap;max-width:80ch}.tile .move{display:inline-block;margin-left:6px}
+/* A long form in parts, such as the identity check. */
+.form fieldset{display:grid;gap:14px;min-width:0}.form fieldset+fieldset{margin-top:14px;padding-top:20px;border-top:1px solid var(--rule)}.form fieldset>legend{font-size:18px;float:left}.form fieldset>legend+*{clear:both}
 
+/* Customer documents */
+.doc-paper{max-width:760px;overflow-wrap:anywhere}.doc-paper h2,.admin .doc-paper h2{font-size:17px;margin:24px 0 6px;color:#0b5458}.doc-paper>h2:first-child{margin-top:0}.doc-paper p,.doc-paper li{max-width:none}.doc-paper td:first-child{color:var(--soft);width:34%}.doc-paper thead:not(:has(th:not(:empty))){display:none}
+.card .facts dd{overflow-wrap:anywhere}.tag.doc-signed{background:#c9ead9;color:#0b4a2b}.tag.doc-declined,.tag.doc-expired{background:#ffdcd0;color:#7d2410}.tag.doc-sent,.tag.doc-viewed{background:#fff0c7;color:#5b4304}.doc-no summary{cursor:pointer;font-weight:600}.doc-no .form{margin-top:14px}
 /* Investments, loans and statements */
 .use{display:block}.use small{color:var(--soft)}
 .health b{font-size:34px;margin-right:8px}.health.good span{color:var(--good)}.health.warn span,.health.sale span{color:var(--bad);font-weight:600}
