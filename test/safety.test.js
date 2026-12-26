@@ -52,6 +52,7 @@ function ask(c, amount, address = `L${randomUUID()}`) {
   atomic(() => { run('INSERT INTO money_payouts(id,customer_id,asset,atomic_amount,address,created,updated) VALUES(?,?,?,?,?,?,?)', id, c, LTC, n, address, now(), now()); move('withdrawal-hold', id, `${id}:hold`, LTC, n, [c, 'available'], [c, 'held']); });
   return id;
 }
+const twoStep = (c) => { run("UPDATE customers SET totp='x' WHERE id=?", c); return c; };
 const rules = (id) => all('SELECT rule FROM fraud_alerts WHERE ref=? ORDER BY rule', id).map((x) => x.rule);
 
 test('an ordinary withdrawal raises nothing and is paid as usual', () => {
@@ -162,6 +163,21 @@ test('the team is warned once before a complaint is late and once after, and a d
   run('DELETE FROM messages WHERE ticket_id=?', id); run('DELETE FROM tickets WHERE id=?', id); comp.sync(); assert.ok(!one('SELECT 1 FROM complaints WHERE ticket_id=?', id));
 });
 
+test('bank withdrawals are compared by the real account, not by the label', () => {
+  const cash = (c, bank) => { const id = randomUUID(); atomic(() => { move('deposit', id, `${id}:in`, 'USD:cash', '20000', [null, 'outside'], [c, 'available']); }); money.requestWithdrawal(c, 'USD:cash', '100', '', id, { bank: { holder: 'A Person', bank: 'First Bank', country: 'United States', address: '1 Main Street', ...bank } }); return id; };
+  const [a, b, d, e, f] = ['bank-a', 'bank-b', 'bank-d', 'bank-e', 'bank-f'].map((n) => twoStep(customer(n)));
+  const first = cash(a, { account: '111113000', code: '021000021' }), label = cash(b, { account: '222223000', code: '021000021' });
+  assert.equal(money.payout(first).address, money.payout(label).address, 'the label is the same');
+  assert.equal(fraud.withdrawalHold(label), ''); assert.deepEqual(rules(label), []);
+  const other = cash(d, { account: '111113000', code: '999999999' }); assert.equal(fraud.withdrawalHold(other), '', 'the same number at another bank');
+  const shared = cash(e, { account: '1111-13000', code: '021 000 021', bank: '1st Bank' }); assert.throws(() => money.reviewWithdrawal(ann.id, shared, 'approve'), /Fraud monitoring is holding/); assert.deepEqual(rules(shared), ['shared_address']);
+  cash(f, { account: 'DE89370400440532013000', swift: 'COBADEFF' }); const iban = cash(a, { account: 'DE89 3704 0044 0532 0130 00', code: '37040044' }); fraud.withdrawalHold(iban); assert.ok(rules(iban).includes('shared_address'));
+});
+test('money that is converted on its way out is still noticed', () => {
+  const quick = (name, converts) => { const c = twoStep(customer(name)), id = randomUUID(); arrive(c, '10', 2); atomic(() => { move('deposit', id, `${id}:in`, 'USD:cash', '95000', [null, 'outside'], [c, 'available']); }); if (converts) run('INSERT INTO money_conversions VALUES(?,?,?,?,?,?,?,?)', randomUUID(), c, LTC, 'USD:cash', '1000000000', '95000', '0', now());
+    money.requestWithdrawal(c, 'USD:cash', '900', '', id, { bank: { holder: name, bank: 'B', country: 'US', address: 'x', account: `7${c}00001`, code: '1' } }); fraud.withdrawalHold(id); return rules(id); };
+  assert.deepEqual(quick('conv-a', true), ['in_and_out']); assert.deepEqual(quick('conv-b', false), []);
+});
 test('investments and loans join the status page when they open', async () => {
   assert.ok(status.closed().includes('Loans')); assert.ok(status.closed().includes('Fixed-term plan'));
   setSetting('loans_on', '1'); assert.ok(!status.closed().includes('Loans')); assert.equal(status.parts().find((p) => p[0] === 'loans')[2], true);

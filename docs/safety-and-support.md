@@ -14,6 +14,7 @@
 - One serious alert, or two lesser ones, hold a withdrawal. `reviewWithdrawal` in `src/money.js` refuses to approve or complete it until each alert is decided. Rejecting is always possible.
 - A person decides, and must write why. The decision is kept, and a decided alert is not raised again.
 - A network address is never stored, only a code made from it. Login records are deleted after 90 days.
+- Bank withdrawals are compared by the real account number, not the short label that lists show. Money converted on its way out is compared by its value.
 
 ## Complaints
 

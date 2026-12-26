@@ -5,7 +5,8 @@
  */
 import { all, one, run, now, setting, setSetting, audit, db } from './db.js';
 import { sign } from './security.js';
-import { fromAtomic, ASSETS } from './ledger.js';
+import { fromAtomic, isCash, ASSETS } from './ledger.js';
+import { bankOf, validIban } from './bank.js';
 import { usdPrice } from './market.js';
 import { queue, link } from './mail.js';
 import { alertTeam } from './push.js';
@@ -28,7 +29,7 @@ export const RULE_SETTINGS = {
 };
 const num = (k) => Number(setting(k));
 export const RULES = {
-  shared_address: ['high', 'Same withdrawal address as another customer'], known_fraud: ['high', 'Linked to confirmed fraud'], after_change: ['high', 'Withdrawal soon after a password reset or two-step login was removed'],
+  shared_address: ['high', 'Same withdrawal address or bank account as another customer'], known_fraud: ['high', 'Linked to confirmed fraud'], after_change: ['high', 'Withdrawal soon after a password reset or two-step login was removed'],
   guessed_login: ['high', 'Withdrawal after many wrong passwords and a login from a new place'], large: ['high', 'Large withdrawal'], no_price: ['watch', 'Withdrawal whose value could not be worked out'],
   in_and_out: ['watch', 'Money leaves within a day of arriving'], many_out: ['watch', 'Many withdrawals in one day'], new_account: ['watch', 'Withdrawal from a new account'],
   many_in: ['watch', 'Many small deposits in one day'], many_accounts: ['watch', 'Several accounts opened from one place'], guessing: ['watch', 'Someone may be trying stolen passwords'],
@@ -41,13 +42,30 @@ const withdrawal = (id) => one(`${OUT} WHERE id=?`, id);
 const withdrawals = (since) => all(`${OUT} WHERE created>? ORDER BY created`, since);
 const deposits = (since) => all("SELECT d.id,d.customer_id,d.asset,d.credited_atomic amount,j.created at FROM money_deposits d JOIN money_journal j ON j.id=d.journal_id WHERE d.credit='credited' AND j.created>? ORDER BY j.created", since);
 
+const convertedInto = (customer, asset, from, to) => !!one('SELECT 1 FROM money_conversions WHERE customer_id=? AND to_asset=? AND created BETWEEN ? AND ?', customer, asset, from, to);
+
 /** A rough value in US dollars, or null when there is no price today. */
 function dollars(asset, amount) {
   const price = usdPrice(asset.split(':')[0]);
   return price && asset in ASSETS ? Number(fromAtomic(asset, amount)) * price : null;
 }
 const usd = (n) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: n < 10 ? 2 : 0 }).format(n);
-const same = (a) => (/^0x/i.test(a) ? a.toLowerCase() : a);
+const plain = (a) => (/^0x/i.test(a) ? a.toLowerCase() : a);
+// Bank details never change once saved, so each is opened once. Only a code of the account number stays in memory.
+const banks = new Map();
+function bank(id) {
+  if (!banks.has(id)) { const d = bankOf(id); if (!d) return null; banks.set(id, { account: sign(`bank:${d.account}`), iban: validIban(d.account), swift: d.swift.slice(0, 8), code: d.code.replace(/\W/g, '').toUpperCase() }); }
+  return banks.get(id);
+}
+/** Whether two withdrawals go to the same place. A bank withdrawal shows only the last digits, so its real account number is compared. */
+function samePlace(a, b) {
+  if (isCash(a.asset) !== isCash(b.asset)) return false;
+  if (!isCash(a.asset)) return plain(a.address) === plain(b.address);
+  const x = bank(a.id), y = bank(b.id);
+  if (!x || !y || x.account !== y.account) return false;
+  // An IBAN is unique in the world. Another number can exist at two banks, so it counts unless the banks are known to differ.
+  return x.iban || (x.swift && y.swift ? x.swift === y.swift : !(x.code && y.code) || x.code === y.code);
+}
 
 function raise(rule, ref, customer, detail) {
   const [level, title] = RULES[rule];
@@ -62,9 +80,9 @@ function raise(rule, ref, customer, detail) {
 function checkWithdrawal(w) {
   const c = one('SELECT * FROM customers WHERE id=?', w.customer_id), at = Date.parse(w.created);
   if (!c) return;
-  const others = all(`${OUT} WHERE customer_id<>?`, c.id).filter((x) => same(x.address) === same(w.address));
+  const others = all(`${OUT} WHERE customer_id<>?`, c.id).filter((x) => samePlace(x, w));
   if (others.length) raise('shared_address', w.id, c.id, `Also used by customer ${[...new Set(others.map((x) => x.customer_id))].slice(0, 5).join(', ')}.`);
-  if (one("SELECT 1 FROM fraud_alerts WHERE status='confirmed' AND customer_id=? AND ref<>?", c.id, w.id) || others.some((x) => one("SELECT 1 FROM fraud_alerts WHERE status='confirmed' AND customer_id=?", x.customer_id))) raise('known_fraud', w.id, c.id, 'This customer, or someone using the same address, has a confirmed fraud alert.');
+  if (one("SELECT 1 FROM fraud_alerts WHERE status='confirmed' AND customer_id=? AND ref<>?", c.id, w.id) || others.some((x) => one("SELECT 1 FROM fraud_alerts WHERE status='confirmed' AND customer_id=?", x.customer_id))) raise('known_fraud', w.id, c.id, 'This customer, or someone using the same address or bank account, has a confirmed fraud alert.');
   const change = one("SELECT kind,created FROM account_events WHERE customer_id=? AND kind IN ('reset','twofa_off','twofa_removed') AND created BETWEEN ? AND ? ORDER BY id DESC", c.id, ago(num('fraud_quiet_hours') * 36e5, at), w.created);
   if (change) raise('after_change', w.id, c.id, `${EVENTS[change.kind]} ${Math.max(1, Math.round((at - Date.parse(change.created)) / 36e5))} hour(s) before asking for the money.`);
   const wrong = one("SELECT count(*) n,min(created) first FROM account_events WHERE customer_id=? AND kind='fail' AND created BETWEEN ? AND ?", c.id, ago(864e5, at), w.created);
@@ -72,9 +90,11 @@ function checkWithdrawal(w) {
   const value = dollars(w.asset, w.amount);
   if (value === null) raise('no_price', w.id, c.id, `There is no price for ${w.asset.split(':')[0]} today.`);
   else if (value >= num('fraud_large_usd')) raise('large', w.id, c.id, `About ${usd(value)}.`);
-  const came = deposits(ago(864e5, at)).filter((d) => d.customer_id === c.id && d.asset === w.asset && d.at <= w.created).reduce((a, d) => a + BigInt(d.amount), 0n);
+  const arrived = deposits(ago(864e5, at)).filter((d) => d.customer_id === c.id && d.at <= w.created), came = arrived.filter((d) => d.asset === w.asset).reduce((a, d) => a + BigInt(d.amount), 0n);
+  // Money that was converted on the way is compared by its value.
+  const worth = convertedInto(c.id, w.asset, ago(864e5, at), w.created) ? arrived.reduce((a, d) => a + (dollars(d.asset, d.amount) || 0), 0) : 0;
   const small = value !== null && value < num('fraud_small_usd');
-  if (!small && came > 0n && BigInt(w.amount) * 10n >= came * 8n) raise('in_and_out', w.id, c.id, 'It takes out most of what arrived in the day before.');
+  if (!small && ((came > 0n && BigInt(w.amount) * 10n >= came * 8n) || (worth > 0 && value !== null && value >= worth * 0.8))) raise('in_and_out', w.id, c.id, 'It takes out most of what arrived in the day before.');
   const count = withdrawals(ago(864e5, at)).filter((x) => x.customer_id === c.id && x.created <= w.created).length;
   if (count > num('fraud_per_day')) raise('many_out', w.id, c.id, `${count} withdrawals in 24 hours.`);
   const age = (at - Date.parse(c.created)) / 864e5;

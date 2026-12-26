@@ -7,9 +7,11 @@ const ROOT = 'https://api.nowpayments.io/v1';
 /** Our coin and network, and NOWPayments' code for it. */
 export const CODES = Object.freeze({
   'LTC:litecoin': 'ltc', 'TRX:tron': 'trx', 'SOL:solana': 'sol', 'BNB:bsc': 'bnbbsc', 'DOGE:dogecoin': 'doge', 'USDT:solana': 'usdtsol', 'USDT:bsc': 'usdtbsc', 'USDT:tron': 'usdttrc20', 'USDT:ethereum': 'usdterc20', 'ETH:ethereum': 'eth', 'BTC:bitcoin': 'btc',
+  'USDC:solana': 'usdcsol', 'USDC:ethereum': 'usdc', 'DAI:ethereum': 'dai', 'BCH:bitcoincash': 'bch', 'ADA:cardano': 'ada', 'AVAX:avalanche': 'avaxc', 'LINK:ethereum': 'link',
 });
 /** Numbers in the answer stay exactly as they were sent, as text. */
-export async function call(path, { body, key = setting('nowpayments_key') } = {}) {
+export const call = (path, o) => callOnce(path, o);
+async function callOnce(path, { body, key = setting('nowpayments_key') } = {}) {
   if (!key) fail('NOWPayments is not connected yet.', 503);
   let r;
   try {
@@ -28,6 +30,8 @@ export async function call(path, { body, key = setting('nowpayments_key') } = {}
 /** The smallest payment for each coin right now. It changes with network fees and with the wallet the payout goes to. */
 export async function minimums(key) {
   const out = {};
+  // One pause when they ask us to slow down, because this asks about many coins in a row.
+  const call = (path, o) => callOnce(path, o).catch(async (e) => { if (e.status !== 503) throw e; await new Promise((f) => setTimeout(f, 2500)); return callOnce(path, o); });
   for (const [asset, code] of Object.entries(CODES)) {
     try {
       const ask = `/min-amount?currency_from=${code}&fiat_equivalent=usd`;

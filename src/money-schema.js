@@ -5,8 +5,8 @@ CREATE TRIGGER IF NOT EXISTS ${table}_no_delete BEFORE DELETE ON ${table} BEGIN 
   db.exec(`
 CREATE TABLE IF NOT EXISTS money_accounts(
   id TEXT PRIMARY KEY, owner_id INTEGER REFERENCES customers(id) ON DELETE RESTRICT, asset TEXT NOT NULL,
-  bucket TEXT NOT NULL, -- The company's side has no owner: the outside world, plan results, money lent, and fees earned.
-  CHECK((owner_id IS NULL AND bucket IN ('outside','results','loans','fees')) OR (owner_id IS NOT NULL AND bucket IN ('available','held','invested','pledged')))
+  bucket TEXT NOT NULL, -- The company's side has no owner: the outside world, plan results, money lent, fees earned, and currencies exchanged.
+  CHECK((owner_id IS NULL AND bucket IN ('outside','results','loans','fees','exchange')) OR (owner_id IS NOT NULL AND bucket IN ('available','held','invested','pledged')))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS i_money_account ON money_accounts(coalesce(owner_id,0),asset,bucket);
 CREATE TABLE IF NOT EXISTS money_journal(
@@ -44,14 +44,14 @@ CREATE TRIGGER IF NOT EXISTS money_deposit_fixed BEFORE UPDATE ON money_deposits
 CREATE TRIGGER IF NOT EXISTS money_deposit_kept BEFORE DELETE ON money_deposits BEGIN SELECT RAISE(ABORT,'immutable record'); END;
 CREATE TABLE IF NOT EXISTS money_payouts(
   id TEXT PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE RESTRICT,
-  asset TEXT NOT NULL, atomic_amount TEXT NOT NULL, address TEXT NOT NULL,
+  asset TEXT NOT NULL, atomic_amount TEXT NOT NULL, fee TEXT NOT NULL DEFAULT '0', address TEXT NOT NULL, -- The amount includes the fee.
   status TEXT NOT NULL DEFAULT 'held' CHECK(status IN ('held','approved','sent','rejected','cancelled')),
   approved_by INTEGER REFERENCES admins(id) ON DELETE RESTRICT, finished_by INTEGER REFERENCES admins(id) ON DELETE RESTRICT,
   tx_ref TEXT, reason TEXT, created TEXT NOT NULL, updated TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS i_money_payouts ON money_payouts(customer_id,created);
 CREATE TRIGGER IF NOT EXISTS money_payout_fixed BEFORE UPDATE ON money_payouts
-  WHEN NEW.id<>OLD.id OR NEW.customer_id<>OLD.customer_id OR NEW.asset<>OLD.asset OR NEW.atomic_amount<>OLD.atomic_amount OR NEW.address<>OLD.address OR OLD.status IN ('sent','rejected','cancelled')
+  WHEN NEW.id<>OLD.id OR NEW.customer_id<>OLD.customer_id OR NEW.asset<>OLD.asset OR NEW.atomic_amount<>OLD.atomic_amount OR NEW.fee<>OLD.fee OR NEW.address<>OLD.address OR OLD.status IN ('sent','rejected','cancelled')
   BEGIN SELECT RAISE(ABORT,'immutable record'); END;
 CREATE TRIGGER IF NOT EXISTS money_payout_kept BEFORE DELETE ON money_payouts BEGIN SELECT RAISE(ABORT,'immutable record'); END;
 CREATE TABLE IF NOT EXISTS money_events(id INTEGER PRIMARY KEY, ref TEXT NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, created TEXT NOT NULL);

@@ -41,7 +41,7 @@ export function statement(customer, from, to, cur) {
   const pick = (...k) => { const r = rows.filter((x) => k.includes(x.kind)); return { rows: r, ...total(r, cur) }; };
   return {
     from, to, cur, assets, rows, loans: loans(customer).filter((l) => l.start_day && l.start_day <= to).map((l) => ({ ...l, left: debtAt(l, to) })).filter((l) => l.left > 0n || l.updated.slice(0, 10) >= from),
-    returns: pick('return', 'correction'), interest: pick('interest'), fees: pick('loan_fee'), deposits: pick('deposit'), withdrawals: pick('withdrawal'), borrowed: pick('loan'), repaid: pick('repay'), sold: pick('pledge_sold'),
+    returns: pick('return', 'correction'), interest: pick('interest'), fees: pick('loan_fee', 'withdrawal_fee'), deposits: pick('deposit'), withdrawals: pick('withdrawal'), borrowed: pick('loan'), repaid: pick('repay'), sold: pick('pledge_sold'), converted: pick('convert_out'),
   };
 }
 /** The dollar proceeds of a sale of pledged crypto, from the repayment it made. */
