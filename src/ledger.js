@@ -4,6 +4,7 @@
  */
 import { randomUUID, createHash } from 'node:crypto';
 import { db, one, all, run, now } from './db.js';
+import { usdPrice, fx } from './market.js';
 
 /** Decimal places for each coin on each network. The network matters: the same coin can differ between them. */
 export const ASSETS = Object.freeze({
@@ -47,6 +48,9 @@ export function move(kind, reference, key, asset, amount, [fromOwner, fromBucket
   run('INSERT INTO money_journal(id,key,fingerprint,kind,reference,created) VALUES(?,?,?,?,?,?)', id, key, print, kind, reference, now());
   run('INSERT INTO money_entries VALUES(?,?,?)', id, from, String(-n)); run('INSERT INTO money_entries VALUES(?,?,?)', id, to, String(n));
   run('UPDATE money_journal SET posted=1 WHERE id=?', id);
+  const price = usdPrice(asset.split(':')[0]), rates = fx();
+  if (rates) run('INSERT OR IGNORE INTO money_fx VALUES(?,?)', rates.day, JSON.stringify(rates.perUsd));
+  if (price !== null) run('INSERT INTO money_prices VALUES(?,?,?)', id, String(price), rates?.day ?? null);
   return id;
 }
 /** What a customer holds, by coin and network. */

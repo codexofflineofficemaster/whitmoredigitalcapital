@@ -74,6 +74,15 @@ test('the key is saved only when NOWPayments accepts it, and is never shown', as
   await assert.rejects(m.createDeposit(c.id, 'LTC:litecoin', '1', id), /below the smallest amount/); assert.equal(m.deposit(id).status, 'failed');
 });
 
+test('each entry keeps the price and exchange rates of its moment', async () => {
+  const c = customer('priced'), at = now(), put = (k, d) => run('INSERT OR REPLACE INTO feeds(key,data,fetched) VALUES(?,?,?)', k, JSON.stringify(d), at);
+  put('prices', { BTC: 40000 }); put('fx', { day: at.slice(0, 10), perUsd: { USD: 1, EUR: 0.9 } });
+  await fund(c); put('prices', { BTC: 1 });
+  const row = one('SELECT p.*,f.per_usd FROM money_prices p JOIN money_fx f ON f.day=p.fx_day WHERE journal_id=(SELECT journal_id FROM money_deposits WHERE customer_id=?)', c.id);
+  assert.equal(row.usd, '40000'); assert.equal(JSON.parse(row.per_usd).EUR, 0.9);
+  assert.throws(() => run('UPDATE money_prices SET usd=1'), /immutable/); run('DELETE FROM feeds');
+});
+
 test('a deposit is credited by itself, once, for exactly what arrived', async () => {
   const c = customer('alice'), id = randomUUID();
   let r = await go('/account/wallet/deposit', c.cookie, { id, asset: 'BTC:bitcoin', usd: '100' });
