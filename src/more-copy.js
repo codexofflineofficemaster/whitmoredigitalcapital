@@ -223,7 +223,7 @@ What is the shortest time I can invest?
 {{min_months}} months. No plan or fixed term is shorter than that.
 
 Can I hold more than one plan?
-Yes, once plans open. Many people match each one to a different date.
+[[Yes, once plans open. Many people||Yes. Many people]] match each one to a different date.
 
 Can I join in the middle of a month?
 Money joins at the start of the next month, so that nobody shares in a result they were not part of.
@@ -255,10 +255,10 @@ How much could I borrow?
 It depends on the value of the crypto you pledge. A loan of $10,000 at 150% security needs $15,000 of crypto. Try the [loan calculator](/loans).
 
 What interest rate would I pay?
-Rates will be published for each country before loans open. The rate on the calculator is only an example.
+[[Rates will be published for each country before loans open. The rate on the calculator is only an example.||Each loan shows its rate before you apply. The rate on the calculator is only an example.]]
 
 How long does a decision take?
-We will publish target times before loans open. A person makes every decision.
+[[We will publish target times before loans open. A person makes every decision.||It depends on the documents. A person makes every decision, and your account shows each step.]]
 
 Will you check my credit record?
 Where the law expects it, yes. The agreement and the application will tell you which records are checked.
@@ -283,13 +283,13 @@ Can I deposit now?
 No. There is no deposit address. If someone gives you one in our name, it is a scam.
 
 Which coins will you accept?
-We plan to accept Bitcoin, Ether, dollar coins such as USDT and USDC, and other large coins. The full list, with the network for each, is on the [planned coins](/assets) page. No company can take every coin, so [tell us](/contact) if yours is missing.
+[[We plan to accept Bitcoin, Ether, dollar coins such as USDT and USDC, and other large coins. The full list, with the network for each, is on the [planned coins](/assets) page.||Your wallet shows the coins you can use today, such as Bitcoin, Ether, USDT and USDC. The [coins page](/assets) also lists the ones we plan to add.]] No company can take every coin, so [tell us](/contact) if yours is missing.
 
 Can I use my bank account?
-That will depend on your country. Each method will be listed before opening.
+[[That will depend on your country. Each method will be listed before opening.||You deposit in crypto, and you can withdraw to your bank account.]]
 
 How long will a withdrawal take?
-A person approves each one, then the network has to confirm it. Target times will be published before opening.
+A person approves each one, then the network has to confirm it. [[Target times will be published before opening.||Your wallet shows each step.]]
 
 I used the wrong network. Can you get it back?
 Sometimes, often not. Contact the company you sent it to straight away, and read [choosing the right network](/learn/choosing-the-right-network).
@@ -305,7 +305,7 @@ Is Whitmore licensed?
 Details of the company's permissions will be published only when they can be checked in the public registers. Until then the service stays closed to money.
 
 Who holds the crypto?
-The custodian has not been announced. It will be named on the [custody](/custody) page before opening.
+The custodian has not been announced. [[It will be named on the [custody](/custody) page before opening.||It will be named on the [custody](/custody) page.]]
 
 What happens if Whitmore fails?
 You could face delays and losses. The [custody](/custody) page explains what decides the outcome.
@@ -330,22 +330,22 @@ Can several people use one company account?
 At the start each company account has one login. More than one login for a company is planned.
 
 Will we get records for our accountant?
-Yes. Monthly statements and a file that opens in a spreadsheet are planned for opening.
+Yes. [[Monthly statements and a file that opens in a spreadsheet are planned for opening.||Your account has monthly statements and a file that opens in a spreadsheet.]]
 `);
 
 // ---- Press page, and the introductions of the question and country pages
 put('Press', 'Main text', 'press_body', `
 ## In one sentence
 
-Whitmore Digital Capital is building a service for digital asset investment plans, fixed terms and loans secured by crypto, for people and companies.
+[[Whitmore Digital Capital is building a service for||Whitmore Digital Capital is a service for]] digital asset investment plans, fixed terms and loans secured by crypto, for people and companies.
 
 ## In one paragraph
 
-Whitmore Digital Capital is preparing investment plans that share their actual results, fixed terms with a rate published in advance, and loans secured by crypto. The website, customer accounts, guides and calculators are open. Investments, deposits and loans are not open yet. The company has said that it will publish its permissions, custodian and outside reviewer before it takes any money.
+[[Whitmore Digital Capital is preparing investment plans||Whitmore Digital Capital offers investment plans]] that share their actual results, fixed terms with a rate published in advance, and loans secured by crypto. [[The website, customer accounts, guides and calculators are open. Investments, deposits and loans are not open yet. The company has said that it will publish its permissions, custodian and outside reviewer before it takes any money.||{{status}} The [transparency page](/transparency) lists what the company has published and what is still missing.]]
 
 ## Please get these right
 
-- The service is not open for investments, deposits or loans yet.
+[[- The service is not open for investments, deposits or loans yet.||- {{status}}]]
 - Returns vary, are not guaranteed, and customers can lose money.
 - Plans are not bank deposits and are not insured by the FDIC or any government scheme.
 - Whitmore Digital Capital does not claim a licence in any country at this time.

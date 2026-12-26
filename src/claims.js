@@ -3,6 +3,7 @@
  * team reply and AI reply. A sentence that denies the claim ("returns are not guaranteed") is fine.
  */
 import { unmark } from '../public/format.js';
+import { say } from './opening.js';
 const RULES = [
   [/\bfdic\b/i, 'FDIC cover. Crypto assets are not FDIC insured.'],
   [/\b(sipc|federally insured|government[- ]backed|fully (insured|backed))\b/i, 'insurance or government backing.'],
@@ -13,12 +14,14 @@ const RULES = [
   [/\bfirst\b[^.!?]{0,40}\b(crypto|loan|lending|ai)\b[^.!?]{0,30}\bplatform\b/i, 'being first. Other crypto loan platforms exist.'],
   [/\bfixed[- ]deposits?\b|\bsavings account|\b(as safe as|safer than) a bank\b/i, 'a bank product. Crypto plans are not bank deposits.'],
   [/\b(earn|return|profit|yield)\w*\b[^.!?]{0,30}\b\d+(\.\d+)?\s?%/i, 'a specific return. Returns are shown only from published results.'],
-  [/\b(send|transfer|deposit)\b[^.!?]{0,60}\b(wallet|address|bitcoin|btc|usdc|usdt|eth)\b|\b(must|need to|have to|please|first)\s+pay\b/i, 'asking for a payment. The platform is not open for deposits, and borrowers never pay before approval.'],
+  [/\b(send|transfer|deposit)\b[^.!?]{0,60}\b(wallet|address|bitcoin|btc|usdc|usdt|eth)\b|\b(must|need to|have to|please|first)\s+pay\b/i, 'asking for a payment. Deposits start only inside the account, and borrowers never pay before approval.'],
 ];
 const DENIES = /\b(no|not|never|none|neither|nor|without|cannot|don't|doesn't|isn't|aren't|won't|can't|nobody|avoid|beware|scam\w*|warning)\b/i;
 export function checkClaims(...texts) {
   const found = new Set();
-  for (const s of unmark(texts.join('\n')).replace(/(?<=\w)\*\*(?=\w)/g, '').replace(/<[^>]+>/g, ' ').split(/(?<=[.!?])\s+|\n+/)) {
+  // Words that change at opening are read both ways.
+  const all = texts.join('\n'), both = all.includes('[[') ? `${say(all, false)}\n${say(all, true)}` : all;
+  for (const s of unmark(both).replace(/(?<=\w)\*\*(?=\w)/g, '').replace(/<[^>]+>/g, ' ').split(/(?<=[.!?])\s+|\n+/)) {
     for (const [re, why] of RULES) {
       const m = s.match(re);
       if (!m) continue;

@@ -8,7 +8,7 @@ related: /risk, /terms, /legal, /how-returns-are-earned
 ---
 ## Not an offer
 
-Nothing on this website is an offer to sell, or an invitation to buy, any security, investment, deposit or loan in any country. The service is not open. An offer will be made only through written terms, in places where it is allowed.
+Nothing on this website is an offer to sell, or an invitation to buy, any security, investment, deposit or loan in any country. [[The service is not open. An offer will be made only through written terms, in places where it is allowed.||{{status}} An offer is made only through written terms, in places where it is allowed.]]
 
 ## Not advice
 
@@ -36,7 +36,7 @@ Headlines belong to their publishers and link to the publishers' own websites. W
 
 ## Planned features
 
-Pages describe how the service is intended to work. Terms, minimums, fees and countries may change before opening, and some features may never open.
+[[Pages describe how the service is intended to work. Terms, minimums, fees and countries may change before opening, and some features may never open.||Some pages describe features that are still planned, and some may never open. Terms, minimums, fees and countries may change. The terms you sign are the ones that count.]]
 
 ## Permissions
 
@@ -44,4 +44,4 @@ Information about the company's permissions will be published only when it can b
 
 ## Conflicts of interest
 
-Whitmore would earn fees from investors and interest from borrowers, and may hold the same assets as its customers. How each conflict is handled will be published before opening.
+[[Whitmore would earn fees||Whitmore earns fees]] from investors and interest from borrowers, and may hold the same assets as its customers. [[How each conflict is handled will be published before opening.||Ask us how a conflict is handled before you decide.]]

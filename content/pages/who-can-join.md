@@ -19,7 +19,7 @@ Limited companies, partnerships and similar bodies can register if they are form
 
 ## Being able to register is not the same as being able to invest
 
-You can create an account in every country listed here. Each service will open country by country, after local rules have been checked. Some may never be available where you live. Your account will show which ones are.
+You can create an account in every country listed here. [[Each service will open country by country, after local rules have been checked.||Each service opens country by country, after local rules have been checked.]] Some may never be available where you live. Your account will show which ones are.
 
 ## Who cannot join
 

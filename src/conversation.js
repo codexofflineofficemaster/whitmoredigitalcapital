@@ -4,7 +4,7 @@
  */
 import { one, all, run, now, lock, NEXT_TICKET } from './db.js';
 import { sign } from './security.js';
-import { STATUS } from './defaults.js';
+import { openStatus } from './opening.js';
 import { addMessage, deleteTickets, history, ref } from './tickets.js';
 import { forgetPerson } from './people.js';
 import { asks } from './channels.js';
@@ -41,7 +41,7 @@ export function tellAi(id) {
 const SAY = { telegram: '/person', whatsapp: '"person"' };
 function hello(app, id, reply) {
   const t = get(id), name = t.name === 'Visitor' ? '' : `, ${t.name.split(' ')[0]}`;
-  say(id, `Hello${name}. This is Whitmore Digital Capital, and I am an automated assistant.\n\n${STATUS}\n\nWe will never ask for a password, a code, a recovery phrase or crypto here.`);
+  say(id, `Hello${name}. This is Whitmore Digital Capital, and I am an automated assistant.\n\n${openStatus()}\n\nWe will never ask for a password, a code, a recovery phrase or crypto here.`);
   if (t.stage === 'choice') say(id, `Who would you like to chat with? If you choose the AI assistant, an outside AI company receives your messages to write the answers. You can type ${app.command('person')} at any time to stop that. [Privacy notice](/privacy)`);
   else { tellAi(id); next(app, id, reply); }
 }

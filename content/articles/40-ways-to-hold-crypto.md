@@ -25,7 +25,7 @@ Bought through an ordinary broker in some countries. The rules for funds are wel
 
 ## A plan with a company
 
-You hand over the decisions as well as the coins. In return you should expect clear terms, regular figures and a named custodian. [Whitmore's plans](/invest) are in this group, and are not open yet.
+You hand over the decisions as well as the coins. In return you should expect clear terms, regular figures and a named custodian. [Whitmore's plans](/invest) are in this group.
 
 ## Mixing them
 

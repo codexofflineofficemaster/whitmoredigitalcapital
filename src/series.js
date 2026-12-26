@@ -1,14 +1,14 @@
 /** Welcome and follow-up emails that go out by themselves, a few days apart. Every one has a link to stop them. */
 import { all, one, run, now, setting } from './db.js';
 import { canSend, fill, queueMarketing } from './mail.js';
-import { STATUS } from './defaults.js';
+import { openStatus } from './opening.js';
 import { SITE_URL } from './env.js';
 import { SERIES } from './series-copy.js';
 export { SERIES };
 
 export const steps = (key) => all('SELECT * FROM sales_steps WHERE series=? ORDER BY pos,id', key);
 export const isLive = (key) => one('SELECT live FROM sales_series WHERE key=?', key)?.live === 1;
-export const vars = (name) => ({ name: name.split(' ')[0], site: SITE_URL, status: STATUS });
+export const vars = (name) => ({ name: name.split(' ')[0], site: SITE_URL, status: openStatus() });
 const later = (days) => new Date(Date.now() + days * 864e5).toISOString();
 /** What stops every series, whoever is on it. */
 export const seriesBlocked = () => [[!canSend(), 'The email server is not set up.'], [!setting('postal_address'), 'A postal address is missing. It appears in the email only, never on the website.']].filter(([on]) => on).map(([, t]) => t);

@@ -3,7 +3,7 @@ route: /aml-policy
 title: Preventing financial crime
 desc: A summary of how Whitmore will prevent money laundering, terrorist financing, sanctions breaches and fraud, and what that means for customers.
 heading: Preventing financial crime
-intro: A plain summary of the controls that must be in place before any money moves.
+intro: [[A plain summary of the controls that must be in place before any money moves.||A plain summary of the controls that apply before any money moves.]]
 related: /identity-checks, /acceptable-use, /who-can-join, /legal
 ---
 ## Our position
@@ -21,7 +21,7 @@ Whitmore will not knowingly be used to hide, move or spend the proceeds of crime
 - **Keep records.** Checks and transactions are kept for the period the law requires.
 - **Train and test.** Staff are trained every year, and the programme is tested by someone independent of the people who run it.
 
-A named compliance officer will be responsible for the programme. The appointment will be made before opening.
+[[A named compliance officer will be responsible for the programme. The appointment will be made before opening.||The compliance officer responsible for the programme will be named on this website.]]
 
 ## What it means for you
 
