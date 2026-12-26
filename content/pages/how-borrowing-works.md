@@ -32,7 +32,7 @@ Common reasons are a property deposit, a tax bill, business stock, or a short ga
 | Proof that the crypto is yours | Proof that the company owns the crypto |
 | Other debts | Other debts, and a board resolution to borrow |
 
-Please do not send these yet. Applications are not open.
+[[Please do not send these yet. Applications are not open.||Upload them only inside your account, in your application. Never send them by email or chat.]]
 
 ## How much you could borrow
 
@@ -49,7 +49,7 @@ The table uses a warning at 130% and a sale at 115%. The current levels are on t
 
 ## What it costs
 
-- **Interest,** published for each country before loans open
+- **Interest,** [[published for each country before loans open||shown on each loan before you apply]]
 - **An arrangement fee** of {{loan_fee}}% of the loan, taken from the payout
 - **Network fees** for moving crypto
 

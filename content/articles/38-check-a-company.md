@@ -44,4 +44,4 @@ Search the regulator's warning list and the name with words such as "complaint" 
 - A registered company name, which costs very little to get
 - A smart office, or a famous person
 
-If a company is not open yet and its permissions are not published, treat it as unproven. That includes us, which is why [we take no money today](/opening).
+If the permissions of a company are not published, treat it as unproven. That includes us, so read what is [published and what is missing](/transparency).

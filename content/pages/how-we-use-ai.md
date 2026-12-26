@@ -15,7 +15,7 @@ related: /transparency, /privacy, /how-it-works, /contact
 | Drafts guides | A person checks and publishes them |
 | Reads public prices of other companies | So that our fees and loan rates can be compared |
 
-When loans open, it will also check that documents agree with each other and write a summary for the person who decides.
+[[When loans open, it will also check that documents agree with each other and write a summary for the person who decides.||For a loan, and only if you agree, it also writes a summary of the application for the person who decides.]]
 
 ## What AI is not allowed to do
 

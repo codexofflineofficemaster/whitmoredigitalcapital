@@ -1,14 +1,16 @@
 ---
 route: /deposits-and-withdrawals
 title: Deposits and withdrawals
-desc: How money would move in and out of Whitmore: currencies, networks, confirmations, approval, limits, costs and mistakes to avoid. Not open yet.
+desc: How money [[would move||moves]] in and out of Whitmore: currencies, networks, confirmations, approval, limits, costs and mistakes to avoid.[[ Not open yet.||]]
 heading: Money in, money out
-intro: How deposits and withdrawals will work when the service opens, and the checks that protect you. Nothing can be deposited today.
+intro: [[How deposits and withdrawals will work when the service opens, and the checks that protect you. Nothing can be deposited today.||How deposits and withdrawals work, and the checks that protect you. {{status}}]]
 related: /fees, /custody, /identity-checks, /avoid-scams, /learn/choosing-the-right-network
 ---
-## Nothing can be deposited today
+[[## Nothing can be deposited today
 
-There is no deposit address to use. If anyone gives you one and says it belongs to Whitmore, it is not ours. [Report it](/contact).
+There is no deposit address to use. If anyone gives you one and says it belongs to Whitmore, it is not ours. [Report it](/contact).||## Deposit only from inside your account
+
+Your address for adding funds appears only in your wallet, after you log in. If anyone sends you one by email, chat, phone or social media, it is not ours. [Report it](/contact).]]
 
 ## Before your first deposit
 
@@ -17,7 +19,7 @@ There is no deposit address to use. If anyone gives you one and says it belongs 
 - Your identity checks are complete
 - You have read and accepted the terms of the plan or loan
 
-## How a deposit will work
+[[## How a deposit will work||## How a deposit works]]
 
 1. Log in and open the plan you have chosen.
 2. Choose the asset and the network. The page shows only the networks we support for that asset.
@@ -28,7 +30,7 @@ There is no deposit address to use. If anyone gives you one and says it belongs 
 
 ## Assets and currencies
 
-We plan to accept the coins on the [planned coins](/assets) page, from bitcoin and dollar coins to other large cryptocurrencies. Balances are shown in the asset itself and in your home currency, using a market price with its time beside it. Whether bank transfers are available will depend on your country, and each will be listed before opening.
+[[We plan to accept the coins on the [planned coins](/assets) page, from bitcoin and dollar coins to other large cryptocurrencies.||Your wallet shows the coins you can deposit today. The [coins page](/assets) lists those and the ones we plan to add.]] Balances are shown in the asset itself and in your home currency, using a market price with its time beside it. [[Whether bank transfers are available will depend on your country, and each will be listed before opening.||Whether bank transfers are available depends on your country.]]
 
 ## The mistakes that cost people money
 
@@ -37,7 +39,7 @@ We plan to accept the coins on the [planned coins](/assets) page, from bitcoin a
 - **Address swapped by malware.** Some malicious programs replace a copied address. Check the first and last six characters every time.
 - **Sending from someone else's account.** Funds must come from an account or wallet in your own name.
 
-## How a withdrawal will work
+[[## How a withdrawal will work||## How a withdrawal works]]
 
 1. You ask from inside your account and confirm with your two-step code.
 2. The system checks the plan's end date and shows the amount after any cost.

@@ -12,6 +12,10 @@ This is real money, through the live NOWPayments API. NOWPayments has closed its
 
 If you are the only staff member, choose "One person can do both" under Rules, or you cannot finish your own approved withdrawal.
 
+## Opening the website (`src/opening.js`)
+
+Platform availability has one switch for what the website says: "Not open yet" or "Open". It changes words only. Page text holds both versions as `[[before||after]]`, and `{{status}}` names the services that are on. While deposits, investments and loans are all off, the website keeps saying that it is not open.
+
 ## Deposits are automatic
 
 When NOWPayments reports `finished`, the exact amount in `actually_paid` is added once, in the coin that was sent. The NOWPayments fee is not taken from the customer. If your payout wallet uses another coin, the company carries the price change between the two.
