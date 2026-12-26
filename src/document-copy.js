@@ -45,13 +45,15 @@ We act on instructions given from your logged-in account. Keep your password and
 
 A transfer on a blockchain usually cannot be reversed. You are responsible for the coin, the network and the address you choose. If crypto reaches us on a network or in a coin we do not support, we may be unable to recover it.
 
-## 7. Withdrawals
+## 7. Balances, conversions and withdrawals
+
+A balance shown in ordinary money, such as US dollars, is an amount that Whitmore owes you. It is not a bank account. If you convert one balance into another, you accept the rate and any fee shown before you confirm.
 
 You ask for a withdrawal in your account. A member of our team checks it, approves it and pays it by hand, so it is not instant. We may refuse or delay a withdrawal when the law requires it, when a check is not finished, or when we suspect fraud. We will tell you the reason unless the law stops us.
 
 ## 8. Fees
 
-Fees are shown on the [fees page](/fees) and in the agreement for each investment or loan. We will not add a fee to an agreement you have already signed unless you agree.
+The fees of an investment or a loan are in its own agreement, and we do not change them for an agreement you have already signed unless you agree. Withdrawals and conversions can also have a fee, which may include the cost of the network or bank. Those fees can change. The one that applies is shown before you confirm.
 
 ## 9. No deposit insurance
 
@@ -109,7 +111,7 @@ Every plan has a term of at least {{min_months}} months. You may be unable to le
 
 ## 6. No deposit insurance
 
-Crypto assets and investments are not bank deposits, and no government scheme protects you if things go wrong.
+Crypto assets and investments are not bank deposits, and no government scheme protects you if things go wrong. This is also true of a balance shown in ordinary money. It is an amount Whitmore owes you, so you could lose it if Whitmore fails.
 
 ## 7. Companies can fail
 
@@ -189,7 +191,11 @@ The amount is set aside when you choose the plan, and the investment starts as s
 
 ## 3. Your result
 
-Your result is worked out as shown in the table. Unless the table states a fixed rate, it can be negative, and you may get back less than you put in. No return is guaranteed. If a published result turns out to be wrong, we correct it and keep the first figure on record.
+Your result is worked out as shown in the table. Unless the table states a fixed rate, it can be negative, and you may get back less than you put in. No return is guaranteed.
+
+Your investment stays in the coin or currency shown as the amount. Each percentage is applied to that amount, and you are paid back in the same coin or currency. If its own price falls, what you get back is worth less, even after a good result.
+
+If a published result turns out to be wrong, we correct it and keep the first figure on record.
 
 ## 4. Fees and costs
 
@@ -201,7 +207,7 @@ You cannot leave in the first {{min_months}} months. After that, leaving early i
 
 ## 6. At the end
 
-On the end date we add the amount you put in, plus the gain or less the loss, to the balance of your account. You can then ask for a withdrawal. The investment is not renewed unless you ask for it.
+On the end date we add the amount you put in, plus the gain or less the loss, to the balance of your account. You can then ask for a withdrawal, which can have its own fee. The investment is not renewed unless you ask for it.
 
 ## 7. Delays
 

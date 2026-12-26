@@ -5,7 +5,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { all, one, run, now, plans, setting, setSetting, audit } from './db.js';
-import { ASSETS, fail, atomic, move, balance, toAtomic, fromAtomic } from './ledger.js';
+import { ASSETS, isCash, fail, atomic, move, balance, toAtomic, fromAtomic } from './ledger.js';
 import { ready, staff, superAdmin, log, tell, symbol, units, twoPerson, UUID } from './money.js';
 import { links } from './links.js';
 import { freshPrice } from './market.js';
@@ -13,13 +13,14 @@ import { micro, once } from './invest.js';
 import { today, addDays, addMonths, daysBetween, months } from './dates.js';
 import { date } from './html.js';
 import { sealFile, openFile } from './security.js';
+import { mimeOf } from './files.js';
 import { report } from './health.js';
 import { askJson } from './ai.js';
 import { PROVIDERS } from './defaults.js';
 
 const M = 1000000n;
 export const PAYOUTS = Object.keys(ASSETS).filter((a) => a.startsWith('USDT:'));
-export const PLEDGES = Object.keys(ASSETS).filter((a) => !a.startsWith('USDT:'));
+export const PLEDGES = Object.keys(ASSETS).filter((a) => !isCash(a) && !a.startsWith('USDT:'));
 /** Millionths of a dollar as text and as money. */
 export const usd = (n) => { const v = BigInt(n), c = (v < 0n ? -v : v); const cents = (c + 5000n) / 10000n; return `${v < 0n ? '-' : ''}$${(cents / 100n).toLocaleString('en-US')}.${String(cents % 100n).padStart(2, '0')}`; };
 const num = (n) => Number(n) / 1e6;
@@ -41,7 +42,6 @@ const PAPERS = {
 export const papersFor = (customerId) => PAPERS[one('SELECT kind FROM customers WHERE id=?', customerId).kind];
 export const files = (id) => all('SELECT id,kind,mime,bytes,created FROM money_loan_files WHERE loan_id=? ORDER BY created', id);
 export const missingPapers = (l) => { const have = new Set(files(l.id).map((f) => f.kind)); return Object.entries(papersFor(l.customer_id)).filter(([k]) => k !== 'debts' && !have.has(k)).map(([, t]) => t); };
-const mimeOf = (b) => (b.subarray(0, 5).toString() === '%PDF-' ? 'application/pdf' : b[0] === 255 && b[1] === 216 && b[2] === 255 ? 'image/jpeg' : b.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) ? 'image/png' : null);
 const owned = (customer, id) => { const l = loan(id); if (!l || l.customer_id !== customer) fail('Loan not found.', 404); return l; };
 const editable = (l) => ['draft', 'changes'].includes(l.status);
 const about = (f) => JSON.stringify([f.id, f.loan_id, f.kind, f.mime]);
@@ -49,7 +49,7 @@ export function addFile(customer, id, kind, buf) {
   const l = owned(customer, id);
   if (!editable(l)) fail('This application is no longer open for changes.', 409);
   if (!Object.hasOwn(papersFor(customer), kind)) fail('Choose a document from the list.');
-  const mime = Buffer.isBuffer(buf) && buf.length > 100 && buf.length <= MAX_FILE && mimeOf(buf);
+  const mime = Buffer.isBuffer(buf) && buf.length <= MAX_FILE && mimeOf(buf);
   if (!mime) fail('Use a PDF, JPEG or PNG file of up to 8 MB.');
   if (files(id).length >= 20) fail('An application can have up to 20 files. Remove one first.');
   const f = { id: randomUUID(), loan_id: id, kind, mime };
