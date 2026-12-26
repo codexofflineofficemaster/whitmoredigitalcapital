@@ -15,6 +15,7 @@ import { crmSchema } from './sandbox-crm-schema.js';
 import { reversalSchema } from './sandbox-reversal-schema.js';
 import { nowpaymentsTestSchema } from './nowpayments-test-schema.js';
 import { moneySchema } from './money-schema.js';
+import { complianceSchema } from './compliance-schema.js';
 
 export const db = new DatabaseSync(process.env.DB_FILE || path.join(DATA_DIR, 'whitmore.db'));
 db.exec(`
@@ -182,3 +183,5 @@ try {
   if (done < STEPS.length) db.exec(`PRAGMA user_version=${STEPS.length}`);
   db.exec('COMMIT');
 } catch (e) { db.exec('ROLLBACK'); throw e; }
+// Not a numbered step: every part of it checks what is already there.
+complianceSchema(db);
