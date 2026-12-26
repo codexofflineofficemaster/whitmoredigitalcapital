@@ -20,6 +20,6 @@ export async function identity() {
     for (const k of kyc.requiredKinds(c)) kyc.storeEvidence(id, c.id, k, PICTURE);
     return kyc.submitCase(id, c.id);
   };
-  const approve = (reviewer, id, answers) => { const c = apply(id, answers); kyc.decideCase(reviewer, c.id, 'approved', checksFor(id), 'Approved for a test'); return c.id; };
+  const approve = (reviewer, id, answers) => { const c = apply(id, answers); kyc.decideCase(reviewer, c.id, 'approved', checksFor(id), 'Approved for a test', 'low'); return c.id; };
   return { kyc, lists, loadLists, checksFor, apply, approve };
 }

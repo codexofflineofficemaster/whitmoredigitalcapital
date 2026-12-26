@@ -25,10 +25,13 @@ export function fromAtomic(asset, value) {
   const n = BigInt(value), places = ASSETS[asset], s = (n < 0n ? -n : n).toString().padStart(places + 1, '0'), part = s.slice(-places).replace(/0+$/, '');
   return `${n < 0n ? '-' : ''}${s.slice(0, -places)}${part && `.${part}`}`;
 }
+let trying = false;
 export function atomic(work) {
   db.exec('BEGIN IMMEDIATE');
-  try { const r = work(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; }
+  try { const r = work(); db.exec(trying ? 'ROLLBACK' : 'COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; }
 }
+/** Runs a step to see if it would work, and keeps nothing of it, not even its emails. The step must use atomic() once. */
+export function rehearse(work) { trying = true; try { return work(); } finally { trying = false; } }
 /** owner null is the company's side. Its 'outside' account stands for crypto that came in or went out. */
 function account(owner, asset, bucket) {
   const old = one('SELECT id FROM money_accounts WHERE owner_id IS ? AND asset=? AND bucket=?', owner, asset, bucket);
@@ -61,13 +64,17 @@ export function holdings(owner) {
 }
 /** Checks the whole ledger against itself, the open withdrawals and the credited deposits. Returns the problems found. */
 export function checkBooks() {
-  const bad = [], journals = new Map(), held = new Map(), add = (m, k, n) => m.set(k, (m.get(k) || 0n) + n);
+  const bad = [], journals = new Map(), held = new Map(), add = (m, k, n) => m.set(k, (m.get(k) || 0n) + n), kept = new Map(), pledged = new Map();
   for (const e of all('SELECT e.*,a.asset FROM money_entries e JOIN money_accounts a ON a.id=e.account_id')) add(journals, `${e.journal_id} ${e.asset}`, BigInt(e.delta));
   for (const [k, n] of journals) if (n !== 0n) bad.push(`Entry ${k} does not balance.`);
   for (const j of all('SELECT id FROM money_journal WHERE posted=0 OR id NOT IN (SELECT journal_id FROM money_entries)')) bad.push(`Entry ${j.id} is incomplete.`);
-  for (const a of all('SELECT * FROM money_accounts WHERE owner_id IS NOT NULL')) { const n = sum(a.id); if (n < 0n) bad.push(`Customer ${a.owner_id} has less than zero ${a.asset}.`); if (a.bucket === 'held') add(held, `${a.owner_id} ${a.asset}`, n); }
+  for (const a of all('SELECT * FROM money_accounts WHERE owner_id IS NOT NULL')) { const n = sum(a.id); if (n < 0n) bad.push(`Customer ${a.owner_id} has less than zero ${a.asset}.`); if (a.bucket === 'held') add(held, `${a.owner_id} ${a.asset}`, n); if (a.bucket === 'invested') add(kept, `${a.owner_id} ${a.asset}`, n); if (a.bucket === 'pledged') add(pledged, `${a.owner_id} ${a.asset}`, n); }
   for (const p of all("SELECT * FROM money_payouts WHERE status IN ('held','approved')")) add(held, `${p.customer_id} ${p.asset}`, -BigInt(p.atomic_amount));
   for (const [k, n] of held) if (n !== 0n) bad.push(`The amount on hold for customer ${k} does not match the open withdrawals.`);
+  for (const x of all("SELECT * FROM money_investments WHERE status IN ('signing','active')")) add(kept, `${x.customer_id} ${x.asset}`, -BigInt(x.value));
+  for (const [k, n] of kept) if (n !== 0n) bad.push(`The amount invested for customer ${k} does not match their open investments.`);
+  for (const x of all('SELECT * FROM money_loans')) add(pledged, `${x.customer_id} ${x.pledge_asset}`, -BigInt(x.pledged));
+  for (const [k, n] of pledged) if (n !== 0n) bad.push(`The crypto pledged by customer ${k} does not match their loans.`);
   for (const d of all("SELECT d.id FROM money_deposits d WHERE credit='credited' AND NOT EXISTS(SELECT 1 FROM money_entries e JOIN money_accounts a ON a.id=e.account_id WHERE e.journal_id=d.journal_id AND a.owner_id=d.customer_id AND a.asset=d.asset AND a.bucket='available' AND e.delta=d.credited_atomic)")) bad.push(`Deposit ${d.id} does not match its entry.`);
   for (const p of all("SELECT id FROM money_payouts WHERE status='sent' AND NOT EXISTS(SELECT 1 FROM money_journal j WHERE j.key=money_payouts.id||':sent')")) bad.push(`Withdrawal ${p.id} has no entry.`);
   return bad;

@@ -81,6 +81,8 @@ export function cleared(id) {
   const c = one('SELECT verified,totp,disabled FROM customers WHERE id=?', id), k = currentCase(id);
   return !!(c?.verified && c.totp && !c.disabled && k?.status === 'approved' && caseValidity(k.id).valid_until > now() && !matched(id));
 }
+/** For every step that brings money in, invests it or lends it. Taking your own money out and repaying a loan stay possible without it. */
+export const identified = (id) => { if (!cleared(id)) fail('Finish your identity check first. You find it in the menu of your account.', 403); };
 
 // ---- Movements of money
 export const limits = () => ({ large: Number(setting('check_large')) || 10000, day: Number(setting('check_day')) || 20000, count: Number(setting('check_count')) || 5 });

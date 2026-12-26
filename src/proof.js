@@ -5,6 +5,7 @@
  */
 import { all, one, run, now, setting, setSetting, audit, plans } from './db.js';
 import { checkClaims } from './claims.js';
+import { links } from './links.js';
 
 export const fail = (message) => { throw Object.assign(new Error(message), { status: 400 }); };
 const OPINIONS = ['Clean (unqualified)', 'Qualified', 'Adverse', 'No opinion given'];
@@ -65,6 +66,8 @@ function percent(top, bottom) {
 export const figures = (d) => { const s = cents(d.start), c = cents(d.change), k = cents(d.costs); return { gross: percent(c, s), fees: percent(k, s), net: percent(c - k, s) }; };
 /** The current result of each month of a plan, oldest first. A month with no published result is left out, not counted as zero. */
 export const planResults = (plan) => chains('result').filter((x) => x.data.plan === plan).map((x) => ({ id: x.id, plan, month: x.data.month, start: x.data.start, change: x.data.change, costs: x.data.costs, ...figures(x.data) })).sort((a, b) => a.month.localeCompare(b.month));
+// Investments follow the published results. Hiding the pages does not change that, because customers' money depends on it.
+links.results = planResults; links.resultsOn = true;
 export const reserveLines = (text) => String(text).split('\n').filter((l) => l.trim()).map((l) => { const [coin, held, owed] = l.split('|').map((x) => x.trim()); return { coin, held, owed }; });
 /** Held as a share of owed, cut (never rounded up) to two places, so that 99.999% never reads as 100%. */
 export function cover({ held, owed }) {

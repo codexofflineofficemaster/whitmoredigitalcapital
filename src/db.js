@@ -16,6 +16,7 @@ import { reversalSchema } from './sandbox-reversal-schema.js';
 import { nowpaymentsTestSchema } from './nowpayments-test-schema.js';
 import { moneySchema } from './money-schema.js';
 import { complianceSchema } from './compliance-schema.js';
+import { productsSchema } from './products-schema.js';
 
 export const db = new DatabaseSync(process.env.DB_FILE || path.join(DATA_DIR, 'whitmore.db'));
 db.exec(`
@@ -180,7 +181,7 @@ try {
   STEPS.slice(done).forEach((step) => step());
   if (done < STEPS.length) db.exec(`PRAGMA user_version=${STEPS.length}`);
   // Real deposits, withdrawals and their ledger. Safe to repeat, so it runs at every start and does not depend on the step count.
-  moneySchema(db);
+  moneySchema(db); productsSchema(db);
   run('INSERT OR IGNORE INTO templates VALUES(?,?,?)', 'money', TEMPLATES.money.subject, TEMPLATES.money.body);
   db.exec('COMMIT');
 } catch (e) { db.exec('ROLLBACK'); throw e; }

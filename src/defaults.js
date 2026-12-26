@@ -25,7 +25,7 @@ export const SETTINGS = {
   job_chat_provider: 'anthropic', job_chat_mode: 'auto',
   admin_2fa: '1',
   check_large: '10000', check_day: '20000', check_count: '5', proof_on: '1',
-  nowpayments_test_mode: 'off', nowpayments_sandbox_key: '', nowpayments_key: '', nowpayments_ipn: '', nowpayments_min: '', money_on: '0', money_two_person: '1',
+  nowpayments_test_mode: 'off', nowpayments_sandbox_key: '', nowpayments_key: '', nowpayments_ipn: '', nowpayments_min: '', money_on: '0', invest_on: '0', loans_on: '0', loan_ai: '', money_two_person: '1',
   telegram_token: '', telegram_bot: '', telegram_offset: '', telegram_public: '1', telegram_ask: '1',
   whatsapp_phone: '', whatsapp_account: '', whatsapp_token: '', whatsapp_secret: '', whatsapp_verify: '', whatsapp_number: '', whatsapp_hook: '', whatsapp_public: '1', whatsapp_ask: '0',
 };
@@ -34,7 +34,7 @@ export const JOBS = { chat: 'Live chat, Telegram and WhatsApp', support: 'Email 
 export const MODES = { auto: 'Auto', semi: 'Semi-auto', manual: 'Manual' };
 export const PERMS = {
   tickets: 'Tickets and chat', remove: 'Delete tickets and chats', customers: 'Customers', plans: 'Plans and loans', content: 'Pages and articles', email: 'Email designs and outbox',
-  kyc_review: 'Identity and compliance reviewer (opens identity documents)', proof: 'Compliance and proof pages', sandbox_money: 'Simulated funds review', money: 'Deposits and withdrawals (real money)',
+  kyc_review: 'Identity and compliance reviewer (opens identity documents)', proof: 'Compliance and proof pages', sandbox_money: 'Simulated funds review', money: 'Deposits, withdrawals and investments (real money)', loans: 'Loan applications, documents and payouts (real money)',
   contacts: 'Newsletters and contacts', ai: 'AI settings', settings: 'Company, email server, messaging apps and countries', audit: 'Activity log',
 };
 
