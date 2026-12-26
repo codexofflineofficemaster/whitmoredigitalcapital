@@ -142,10 +142,12 @@ ${card('Versions', h`<ul class="list">${l.map((v) => h`<li><a href="${url}/v/${v
 ${s && card('Signing record', h`${D.intact(d) ? note('good', 'Checked now: the document and the signing record are exactly as they were signed.') : note('bad', 'Warning: the document or the signing record no longer matches what was signed. Do not rely on it. Look at your backups.')}${facts(recordRows(d, s))}`)}
 ${card('History', h`<ul class="list">${D.historyOf(d.id).map((e) => h`<li><b>${e.action}</b><span>${when(e.created)}, ${e.who}${e.ip && `, ${e.ip}`}</span></li>`)}</ul>`)}
 ${open && h`<div class="grid2">${card('Withdraw', h`<form method="post" action="/admin/documents/${d.id}/withdraw" class="form">${field('Reason, for your records', 'reason', { optional: true, attrs: 'maxlength="500"' })}<button class="btn danger">Withdraw this document</button></form>`)}${D.canSign(d) && card('Reminder', h`<p>${d.reminders ? `${d.reminders} sent, last on ${date(d.reminded_at)}.` : 'None sent yet.'}</p><form method="post" action="/admin/documents/${d.id}/remind"><button class="btn">Send a reminder now</button></form>`)}</div>`}
+${D.canResend(d) && card('Send it again', h`<p>Sends the same text to the customer as a new copy.${d.key && ' Do this only if the investment or loan is still waiting for it.'}</p><form method="post" action="/admin/documents/${d.id}/again"><button class="btn">Send again</button></form>`)}
 ${card('The document', paper(d.body))}`, msg, h`<a class="btn plain" href="/admin/documents/${d.id}/file">${icon('down')}${s ? 'Download signed copy' : 'Download'}</a>`);
   };
   admin.get('/documents/:id', ok, (req, res) => res.status(D.document(req.params.id) ? 200 : 404).send(docPage(req)));
   admin.get('/documents/:id/file', ok, tryTo(async (req, res) => { const d = D.document(req.params.id) || D.fail('Document not found', 404); audit(req.admin, 'Downloaded a document', `${d.title}, ${d.id}`); await sendFile(res, d); }, docPage));
   admin.post('/documents/:id/withdraw', ok, tryTo((req, res) => { D.withdrawDocument(req.admin, req.params.id, req.body.reason); res.redirect(`/admin/documents/${req.params.id}?ok=1`); }, docPage));
+  admin.post('/documents/:id/again', ok, tryTo((req, res) => res.redirect(`/admin/documents/${D.resendDocument(req.admin, req.params.id).id}?ok=1`), docPage));
   admin.post('/documents/:id/remind', ok, limit('doc-remind', 100, 60, (r) => r.admin.id), tryTo((req, res) => { D.remindOne(req.admin, req.params.id); res.redirect(`/admin/documents/${req.params.id}?ok=1`); }, docPage));
 }

@@ -185,11 +185,11 @@ You ask us to place the amount above in the plan above for the whole term. The [
 
 ## 2. When it starts
 
-The investment starts once this agreement is signed and the full amount is available in your account. If that has not happened by the start date, we may move the dates or cancel, and the amount stays in your account.
+The amount is set aside when you choose the plan, and the investment starts as shown in the table once you sign. If you do not sign within 14 days, it is cancelled and the amount goes back to your available balance. If the table shows a later start, you can cancel until that day.
 
 ## 3. Your result
 
-Your result is worked out as shown in the table. Unless the table states a fixed rate, it can be negative, and you may get back less than you put in. No return is guaranteed.
+Your result is worked out as shown in the table. Unless the table states a fixed rate, it can be negative, and you may get back less than you put in. No return is guaranteed. If a published result turns out to be wrong, we correct it and keep the first figure on record.
 
 ## 4. Fees and costs
 
@@ -244,17 +244,17 @@ We pay out the loan once you have signed this agreement, a member of our team ha
 We compare the value of the pledged crypto with what you owe.
 
 - **Warning.** If the value falls to {{loan_warn}}% of what you owe, we send you a warning. You then have {{loan_hours}} hours to add crypto or repay part of the loan.
-- **Sale.** If the value falls to {{loan_sale}}% of what you owe, we may sell enough of the pledged crypto to repay the loan. In a fast fall this can happen before the {{loan_hours}} hours have passed.
+- **Sale.** If the value falls to {{loan_sale}}% of what you owe, we may sell enough of the pledged crypto to repay the loan. In a fast fall this can happen before the {{loan_hours}} hours have passed. We may also sell if the value is still at or below {{loan_warn}}% when the {{loan_hours}} hours are over.
 
 After a sale, anything left over is yours. If the sale does not cover the debt, you still owe the rest.
 
 ## 5. Late or missed payments
 
-If you miss a payment we will contact you and give you a chance to put it right. If you do not, we may sell pledged crypto to cover what is due. We do not add a charge that is not shown in this agreement.
+If you miss a payment we will contact you and give you a chance to put it right. If the loan has ended and is still unpaid 7 days later, we may sell pledged crypto to cover what is due. We do not add a charge that is not shown in this agreement.
 
 ## 6. Paying early
 
-You may repay all or part of the loan early. Interest is charged only for the days you had the money.
+You may repay all or part of the loan early. Interest is charged only for the days you had the money. The fee is not paid back.
 
 ## 7. When it is repaid
 

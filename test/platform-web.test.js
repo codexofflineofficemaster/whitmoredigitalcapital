@@ -121,7 +121,7 @@ test('NOWPayments provider test page requires staff and keeps test addresses and
   assert.equal((await request(route)).status,302);
   assert.equal((await request('/admin/platform-status',staff)).status,403);
   const statusPage=await (await request('/admin/platform-status',boss)).text();
-  assert.match(statusPage,/Customer deposits, withdrawals and investment services remain closed/);
+  assert.match(statusPage,/Investments and loans are not open/);
   assert.match(statusPage,/Unexpired administrator setup links: \d+/);
   assert.match(statusPage,/Release checklist/);
   assert.match(statusPage,/Launch and support/);

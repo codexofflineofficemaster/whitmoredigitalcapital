@@ -6,6 +6,7 @@ import { pub } from './public.js';
 import { chat } from './chat.js';
 import { account } from './account.js';
 import { hooks } from './whatsapp.js';
+import { moneyHook } from './money-web.js';
 import { admin } from './admin.js';
 import { page, hero } from './views.js';
 import { humanOn, CLOUDFLARE } from './human.js';
@@ -23,8 +24,8 @@ app.use((req, res, next) => {
 app.use(compression());
 app.use(express.static(new URL('../public', import.meta.url).pathname, { maxAge: PROD ? '1h' : 0, setHeaders: (res, p) => { if (p.includes('/fonts/')) res.set('Cache-Control', 'public, max-age=31536000, immutable'); if (p.endsWith('sw.js') || (p.endsWith('.js') && !res.req.query.v)) res.set('Cache-Control', 'no-cache'); } }));
 app.get('/healthz', (_q, res) => res.send('ok'));
-// Signed by Meta over the exact bytes, so this comes before anything reads the body.
-app.use('/hooks', limit('hooks', 3000, 1), hooks);
+// Signed by Meta and by the payment provider over the exact bytes, so this comes before anything reads the body.
+app.use('/hooks', limit('hooks', 3000, 1), hooks, moneyHook);
 app.use(express.urlencoded({ extended: false, limit: '3mb', parameterLimit: 2000 }), express.json({ limit: '50kb' }));
 app.use((req, _res, next) => { req.body ??= {}; next(); });
 app.use((req, res, next) => { if (/^\/(admin|account|chat|login|reset|verify)/.test(req.path)) res.set('Cache-Control', 'no-store'); next(); });

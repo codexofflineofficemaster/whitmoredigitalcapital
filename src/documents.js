@@ -4,6 +4,7 @@
  * For other parts of the app:
  *   issueFor('investment' | 'loan' | 'signup', customerId, vars, key)  sends what that step needs. The same key sends nothing twice.
  *   signedFor('investment' | 'loan', key)   true once nothing sent for that key is waiting, declined or withdrawn.
+ *   dropFor('investment' | 'loan', key, why) withdraws what is still unsigned, when the investment or loan is cancelled.
  *   outstanding(customerId)                 sign-up documents this customer still has to sign.
  *   onSigned('investment' | 'loan', fn)     fn({ customerId, key }) after the last signature for a key. signedFor stays the source of truth.
  */
@@ -140,7 +141,7 @@ export function sendDocument(admin, customerId, slug, vars = {}) {
   });
 }
 /** Sends everything set to go out by itself at a step. Returns the documents for this key, old or new. */
-export function issueFor(event, customerId, vars = {}, key = null) {
+export function issueFor(event, customerId, vars = {}, key = null, { quiet = false } = {}) {
   if (!Object.hasOwn(EVENTS, event) || event === 'none') fail('Unknown step');
   if (event !== 'signup' && !key) fail('A key is needed, such as the investment or loan number');
   const k = event === 'signup' ? null : String(key);
@@ -152,7 +153,7 @@ export function issueFor(event, customerId, vars = {}, key = null) {
       if (old && state(old) !== 'expired') { docs.push(old); continue; }
       const d = place(c, t, vars, { key: k, who: 'Automatic' }); docs.push(d); fresh.push(d);
     }
-    announce(c, fresh);
+    if (!quiet) announce(c, fresh);
     return docs;
   });
 }
@@ -242,6 +243,23 @@ export function withdrawDocument(admin, id, reason) {
     if (!['sent', 'viewed'].includes(d.status)) fail('Only a document that is still waiting can be withdrawn.', 409);
     run("UPDATE documents SET status='withdrawn',reason=?,updated=? WHERE id=?", String(reason || '').trim().slice(0, 500) || null, now(), d.id); log(d.id, admin.name, 'Withdrawn');
     audit(admin, 'Withdrew a document', `${d.title}, customer ${d.customer_id}`);
+  });
+}
+export function dropFor(event, key, why) {
+  for (const d of all(`SELECT id FROM documents WHERE event=? AND key=? AND ${OPEN}`, event, String(key))) { run("UPDATE documents SET status='withdrawn',reason=?,updated=? WHERE id=?", why, now(), d.id); log(d.id, 'Automatic', 'Withdrawn'); }
+}
+/** The same text again, for someone who changed their mind or ran out of time. */
+export const canResend = (d) => !!d.customer_id && ['declined', 'withdrawn', 'expired'].includes(state(d)) && !one('SELECT 1 FROM documents WHERE customer_id=? AND slug=? AND key IS ? AND rowid>(SELECT rowid FROM documents WHERE id=?)', d.customer_id, d.slug, d.key, d.id);
+export function resendDocument(admin, id) {
+  return atomic(() => {
+    const d = document(id) || fail('Document not found', 404);
+    if (!canResend(d)) fail('This document cannot be sent again. Look for a newer copy.', 409);
+    const c = person(d.customer_id), fresh = randomUUID(), at = now(), days = template(d.slug).days;
+    if (c.name !== d.signer || c.email !== d.email) fail('The name or email of this customer has changed since. Send a new document instead.', 409);
+    run(`INSERT INTO documents(id,customer_id,version_id,slug,version,title,body,digest,signer,email,company,needs_sign,event,key,sent_by,status,due_at,created,updated)
+      SELECT ?,customer_id,version_id,slug,version,title,body,digest,signer,email,company,needs_sign,event,key,?,'sent',?,?,? FROM documents WHERE id=?`, fresh, admin.name, days ? new Date(Date.now() + days * 864e5).toISOString() : null, at, at, id);
+    log(fresh, admin.name, 'Sent again'); const x = document(fresh); announce(c, [x]); audit(admin, 'Sent a document again', `${d.title}, customer ${c.id}`);
+    return x;
   });
 }
 

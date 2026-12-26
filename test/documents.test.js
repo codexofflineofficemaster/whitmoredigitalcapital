@@ -179,3 +179,25 @@ test('the information download has the documents, and closing keeps only signed 
   const next = customer('Mo Next'); assert.equal(D.libraryOf(next).length, 0);
   const s = session('admin', staff('super').id), r = await go(`/admin/documents?q=${encodeURIComponent(email)}`, s); assert.match(r.text, /Lu Close/); assert.match((await go(`/admin/documents/${x.id}`, s)).text, /account closed/);
 });
+
+test('investments and loans: sign-up documents first, then the agreement, and the money starts on signature', async () => {
+  const { connectPapers } = await import('../src/papers.js'), { links } = await import('../src/links.js'), v = await import('../src/invest.js'), { atomic, move, balance } = await import('../src/ledger.js');
+  connectPapers(); for (const [k, x] of [['nowpayments_key', 'k'], ['money_on', '1'], ['invest_on', '1']]) setSetting(k, x);
+  run("UPDATE plans SET data=json_set(data,'$.rate','5') WHERE slug='fixed-6'"); run('INSERT OR REPLACE INTO feeds(key,data,fetched) VALUES(?,?,?)', 'prices', JSON.stringify({ USDT: 1, BTC: 50000 }), now());
+  const A = 'USDT:tron', id = customer('Nia Real', { totp: sec.newTotpSecret() }); atomic(() => move('deposit', 'test', randomUUID(), A, 2000000000n, [null, 'outside'], [id, 'available']));
+  const join = () => v.join(id, { kind: 'fixed', slug: 'fixed-6', asset: A, amount: '600', id: randomUUID() });
+  assert.throws(join, /Account agreement, Risk disclosure/); for (const d of D.waitingFor(id)) signNow(id, d);
+  const before = mails(id).length, x = join(); assert.equal(x.status, 'signing'); assert.equal(mails(id).length, before + 1, 'one email, not two');
+  const [d] = D.waitingFor(id); assert.match(d.body, /600 USDT/); assert.match(d.body, /5% a year/);
+  signNow(id, d); assert.equal(v.investment(x.id).status, 'active', 'it starts at once');
+  const y = join(), [e] = D.waitingFor(id); v.cancelInvestment(id, y.id); assert.equal(D.document(e.id).status, 'withdrawn'); assert.equal(balance(id, A), 1400000000n);
+  // Declined by mistake: the team sends the same text again for the same investment.
+  const z = join(), [f] = D.waitingFor(id); D.declineDocument(cust(id), f.id, 'Oops', '::1'); assert.equal(links.signed('investment', z.id), false);
+  const g = D.resendDocument({ id: 1, name: 'Sam' }, f.id); assert.throws(() => D.resendDocument({ id: 1, name: 'Sam' }, f.id), /newer copy/); signNow(id, g); assert.equal(v.investment(z.id).status, 'active');
+});
+
+test('the investment page leads to the agreement while it waits', async () => {
+  const v = await import('../src/invest.js'), x = one("SELECT * FROM money_investments LIMIT 1"); assert.ok(x); const s = session('customer', x.customer_id);
+  const y = v.join(x.customer_id, { kind: 'fixed', slug: 'fixed-6', asset: x.asset, amount: '500', id: randomUUID() }), r = await go(`/account/invest/${y.id}`, s);
+  assert.equal(r.status, 200); assert.match(r.text, /Open the agreement/); assert.match((await go('/account/documents', s)).text, /Investment agreement/);
+});
