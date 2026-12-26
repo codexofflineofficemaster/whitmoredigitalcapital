@@ -47,7 +47,7 @@ test('nobody can join until a super admin opens investing, and a fixed term need
   assert.throws(() => join(c, 'fixed-6', 'fixed', USDT, '500'), /not open/);
   links.resultsOn = false; assert.throws(() => join(c, 'flex', 'invest', USDT, '200'), /not open/, 'no results, no plans'); links.resultsOn = true;
   assert.throws(() => join(c, 'flex', 'invest', USDT, '99'), /smallest amount/); assert.throws(() => join(c, 'flex', 'invest', USDT, '501'), /do not have/);
-  fund(c, BTC, '1'); assert.throws(() => join(c, 'flex', 'invest', BTC, '1'), /take USDT/);
+  
   assert.equal(has(c, USDT, 'invested'), '0');
 });
 

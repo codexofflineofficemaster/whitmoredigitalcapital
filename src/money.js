@@ -7,23 +7,25 @@ import crypto from 'node:crypto';
 import { all, one, run, now, setting, setSetting, audit } from './db.js';
 import { PROD, SITE_URL } from './env.js';
 import { sandboxEnabled } from './platform-ledger.js';
-import { ASSETS, fail, atomic, move, balance, holdings, toAtomic, fromAtomic } from './ledger.js';
+import { ASSETS, isCash, fail, atomic, move, balance, holdings, toAtomic, fromAtomic } from './ledger.js';
 import { CODES, call, minimums } from './nowpayments.js';
 import { decimal } from './nowpayments-test.js';
 import { validAddress } from './addresses.js';
 import { usdPrice, fx } from './market.js';
+import { readBank, bankLabel, saveBank, hasReceipt, saveReceipt, receiptOf } from './bank.js';
 import { sendTemplate, link } from './mail.js';
 import { report } from './health.js';
 import { checkTotp, unseal } from './security.js';
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PAYMENT_ID = /^[1-9]\d{0,29}$/;
-const NETWORK = { bitcoin: 'Bitcoin', ethereum: 'Ethereum (ERC-20)', tron: 'Tron (TRC-20)', solana: 'Solana', litecoin: 'Litecoin', dogecoin: 'Dogecoin', bsc: 'BNB Smart Chain (BEP-20)' };
+const NETWORK = { bitcoin: 'Bitcoin', ethereum: 'Ethereum (ERC-20)', tron: 'Tron (TRC-20)', solana: 'Solana', litecoin: 'Litecoin', dogecoin: 'Dogecoin', bsc: 'BNB Smart Chain (BEP-20)', bitcoincash: 'Bitcoin Cash', cardano: 'Cardano', avalanche: 'Avalanche C-Chain', cash: 'Balance' };
 /** The value in US dollars, or null without a current price. A dollar coin counts as one dollar. */
 export const dollars = (asset, n) => { const p = symbol(asset) === 'USDT' ? 1 : usdPrice(symbol(asset)); return p === null ? null : Number(fromAtomic(asset, n)) * p; };
 export const symbol = (asset) => asset.split(':')[0];
 export const network = (asset) => ({ 'ETH:ethereum': 'Ethereum', 'TRX:tron': 'Tron' })[asset] || NETWORK[asset.split(':')[1]];
-export const assetName = (asset) => `${symbol(asset)} on ${network(asset)}`;
+export const networkName = (net) => NETWORK[net] || net;
+export const assetName = (asset) => (isCash(asset) ? `${symbol(asset)} balance` : `${symbol(asset)} on ${network(asset)}`);
 export const units = (asset, n) => `${fromAtomic(asset, n)} ${symbol(asset)}`;
 
 // ---- Who can use it
@@ -220,19 +222,43 @@ export function settleReview(admin, id, action) {
 const PAYOUT = 'SELECT p.*,c.name,c.email FROM money_payouts p JOIN customers c ON c.id=p.customer_id';
 export const payout = (id) => one(`${PAYOUT} WHERE p.id=?`, id);
 export const payouts = (customer) => all(`${PAYOUT} WHERE p.customer_id=? ORDER BY p.created DESC LIMIT 100`, customer);
-export function requestWithdrawal(customer, asset, amount, address, id) {
+/** What staff say a payment on this network costs us, in US dollars. It is added to the fee. */
+export const networkCost = (net) => Number(JSON.parse(setting('network_costs') || '{}')[net]) || 0;
+export const NETWORKS = [...new Set(Object.keys(ASSETS).filter((a) => !isCash(a)).map((a) => a.split(':')[1]))];
+/** The fee for one withdrawal, in the currency that is withdrawn: a percentage plus a fixed amount in US dollars. Rounded up. */
+export function withdrawalFee(asset, n) {
+  const kind = isCash(asset) ? 'bank' : 'crypto', part = Number(setting(`${kind}_fee`)) || 0, fixed = (Number(setting(`${kind}_fee_usd`)) || 0) + (kind === 'crypto' ? networkCost(asset.split(':')[1]) : 0);
+  let fee = (n * BigInt(Math.round(part * 1e4)) + 999999n) / 1000000n;
+  if (fixed) { const p = usdPrice(symbol(asset)); if (p === null) fail(`There is no current price for ${symbol(asset)}, so the fee cannot be worked out. Try again in a few minutes.`, 503); const d = Math.min(8, ASSETS[asset]); fee += toAtomic(asset, (Math.ceil(fixed / p * 10 ** d) / 10 ** d).toFixed(d)); }
+  return fee;
+}
+/** What a customer sees before they confirm. */
+export function previewWithdrawal(asset, amount) {
+  const n = toAtomic(asset, String(amount || '').trim()), fee = withdrawalFee(asset, n);
+  if (fee >= n) fail(`The fee for this withdrawal is ${units(asset, fee)}. Withdraw more than that.`);
+  return { n, fee, gets: n - fee };
+}
+export const getsOf = (p) => BigInt(p.atomic_amount) - BigInt(p.fee);
+export const isBank = (p) => isCash(p.asset);
+const target = (p) => (isBank(p) ? `your bank account (${p.address})` : `this ${network(p.asset)} address:\n\n${p.address}\n\n`);
+/** The amount includes the fee. `shown` is the fee the customer agreed to, and `bank` the details for a bank transfer. */
+export function requestWithdrawal(customer, asset, amount, address, id, { bank, shown } = {}) {
   ready(customer);
   if (!UUID.test(String(id))) fail('Please start the withdrawal again.');
-  const to = String(address || '').trim(), n = toAtomic(asset, String(amount || '').trim());
-  if (!validAddress(asset.split(':')[1], to)) fail(`That is not a valid ${network(asset)} address. Copy it again from your wallet.`);
+  const cashOut = Object.hasOwn(ASSETS, String(asset)) && isCash(asset), details = cashOut ? readBank(bank || {}) : null;
+  if (cashOut && setting('bank_on') !== '1') fail('Bank withdrawals are switched off at the moment.', 503);
+  const to = cashOut ? bankLabel(details) : String(address || '').trim(), { n, fee } = previewWithdrawal(asset, amount);
+  if (shown !== undefined && fee * 100n > BigInt(shown) * 102n) fail('The fee has changed. Look at it again and confirm.', 409);
+  if (!cashOut && !validAddress(asset.split(':')[1], to)) fail(`That is not a valid ${network(asset)} address. Copy it again from your wallet.`);
   return atomic(() => {
     const old = payout(id);
     if (old) return old.customer_id === customer && old.address === to && old.asset === asset && old.atomic_amount === String(n) ? old : fail('Please start the withdrawal again.', 409);
     if (balance(customer, asset) < n) fail(`You do not have ${units(asset, n)} available.`);
     move('hold', id, `${id}:hold`, asset, n, [customer, 'available'], [customer, 'held']);
-    run('INSERT INTO money_payouts(id,customer_id,asset,atomic_amount,address,created,updated) VALUES(?,?,?,?,?,?,?)', id, customer, asset, String(n), to, now(), now());
+    run('INSERT INTO money_payouts(id,customer_id,asset,atomic_amount,fee,address,created,updated) VALUES(?,?,?,?,?,?,?,?)', id, customer, asset, String(n), String(fee), to, now(), now());
+    if (details) saveBank(id, details);
     log(id, `customer:${customer}`, 'requested');
-    tell(customer, 'We have your withdrawal request', `You asked us to send **${units(asset, n)}** to this ${network(asset)} address:\n\n${to}\n\nThe amount is on hold while our team checks the request. If this was not you, cancel it in your wallet and change your password.`);
+    tell(customer, 'We have your withdrawal request', `You asked us to send **${units(asset, n - fee)}** to ${target(payout(id))}${cashOut ? '. ' : ''}${fee > 0n ? `The fee is ${units(asset, fee)}. ` : ''}The amount is on hold while our team checks the request. If this was not you, cancel it in your wallet and change your password.`);
     return payout(id);
   });
 }
@@ -260,10 +286,12 @@ export function reviewWithdrawal(admin, id, action, detail = '') {
     } else if (action === 'complete') {
       if (p.status !== 'approved') fail('Approve the withdrawal before marking it completed.', 409);
       if (twoPerson() && p.approved_by === admin) fail('A different team member must mark it completed. A super admin can change this rule below.');
-      if (!/^[A-Za-z0-9_-]{8,128}$/.test(text)) fail('Enter the transaction ID from your wallet.');
-      move('withdrawal', id, `${id}:sent`, p.asset, p.atomic_amount, [p.customer_id, 'held'], [null, 'outside']);
+      if (!(isBank(p) ? /^[A-Za-z0-9_-]{3,128}$/ : /^[A-Za-z0-9_-]{8,128}$/).test(text)) fail(isBank(p) ? 'Enter the reference of the bank transfer, with letters, digits and dashes only.' : 'Enter the transaction ID from your wallet.');
+      if (isBank(p) && !hasReceipt(id)) fail('Upload the transfer receipt first.');
+      move('withdrawal', id, `${id}:sent`, p.asset, getsOf(p), [p.customer_id, 'held'], [null, 'outside']);
+      if (BigInt(p.fee) > 0n) move('withdrawal_fee', id, `${id}:fee`, p.asset, p.fee, [p.customer_id, 'held'], [null, 'fees']);
       run("UPDATE money_payouts SET status='sent',finished_by=?,tx_ref=?,updated=? WHERE id=?", admin, text, now(), id);
-      tell(p.customer_id, 'Your withdrawal has been sent', `We sent **${amount}** to this ${network(p.asset)} address:\n\n${p.address}\n\nTransaction ID: ${text}`);
+      tell(p.customer_id, 'Your withdrawal has been sent', `We sent **${units(p.asset, getsOf(p))}** to ${target(p)}${isBank(p) ? `. Reference: ${text}. The receipt is in your wallet. Banks can take a few working days.` : `Transaction ID: ${text}`}`);
     } else if (action === 'reject') {
       if (!['held', 'approved'].includes(p.status)) fail('This withdrawal is already finished.', 409);
       if (text.length < 3) fail('Write a short reason. The customer will see it.');
@@ -274,6 +302,24 @@ export function reviewWithdrawal(admin, id, action, detail = '') {
     log(id, `admin:${admin}`, done); audit(who, `Withdrawal ${done}`, `${id}: ${amount}`);
     return payout(id);
   });
+}
+
+/** Staff add the bank's receipt before they complete a bank withdrawal. It can be replaced until then. */
+export function addReceipt(admin, id, buf) {
+  const who = staff(admin);
+  return atomic(() => {
+    const p = payout(id);
+    if (!p || !isBank(p)) fail('Withdrawal not found.', 404);
+    if (p.status !== 'approved') fail('A receipt can be added after the approval and before the withdrawal is completed.', 409);
+    saveReceipt(admin, id, buf); log(id, `admin:${admin}`, 'added the transfer receipt'); audit(who, 'Added a transfer receipt', id);
+  });
+}
+/** Customers see the receipt once the withdrawal is completed. */
+export function readReceipt(id, { customer, admin }) {
+  if (admin) staff(admin);
+  const p = payout(id);
+  if (!p || (!admin && (p.customer_id !== customer || p.status !== 'sent'))) fail('Receipt not found.', 404);
+  return receiptOf(id);
 }
 
 // ---- What the customer holds
@@ -287,7 +333,8 @@ export function overview(customer, currency) {
   const sum = (k) => total(assets.map((x) => [x.asset, x[k]]));
   return { currency: cur, rate: rate || 1, assets, total: sum('all'), available: sum('available'), held: sum('held'), invested: sum('invested'), pledged: sum('pledged') };
 }
-export const KIND = { deposit: 'Deposit', withdrawal: 'Withdrawal sent', hold: 'Withdrawal on hold', release: 'Withdrawal returned',
+export const KIND = { deposit: 'Deposit', withdrawal: 'Withdrawal sent', withdrawal_fee: 'Withdrawal fee', hold: 'Withdrawal on hold', release: 'Withdrawal returned',
+  convert_out: 'Converted from', convert_in: 'Converted to',
   invest: 'Moved into an investment', invest_back: 'Investment cancelled', invest_paid: 'Investment paid out', return: 'Investment result', correction: 'Corrected result',
   pledge: 'Pledged for a loan', unpledge: 'Pledge returned', loan: 'Loan paid out', loan_fee: 'Loan arrangement fee', repay: 'Loan repayment', pledge_sold: 'Pledged crypto sold', loan_left: 'Left over after a sale', interest: 'Loan interest' };
 /** One line for each posted movement of the customer's money, newest first. */
@@ -317,6 +364,19 @@ export async function connect(admin, { key = '', ipn = '' }) {
   audit(who, 'Changed the NOWPayments connection', [k && 'API key saved', secret && 'IPN secret saved'].filter(Boolean).join(', '));
 }
 export function disconnect(admin) { const who = superAdmin(admin); for (const k of ['nowpayments_key', 'nowpayments_ipn', 'nowpayments_min']) setSetting(k, ''); setSetting('money_on', '0'); audit(who, 'Removed the NOWPayments connection'); }
+/** What each withdrawal costs. */
+export function saveFees(admin, b) {
+  const who = superAdmin(admin), keys = ['crypto_fee', 'crypto_fee_usd', 'bank_fee', 'bank_fee_usd'], v = Object.fromEntries(keys.map((k) => [k, String(b[k] ?? '').trim()]));
+  if (keys.some((k) => !/^\d{1,3}(\.\d{1,2})?$/.test(v[k]) || Number(v[k]) > (k.endsWith('usd') ? 500 : 20))) fail('Use fees between 0 and 20%, and fixed amounts between $0 and $500, with at most two decimals.');
+  const provider = String(b.provider_cost ?? setting('provider_cost')).trim();
+  if (!/^\d(\.\d{1,2})?$/.test(provider)) fail('Enter what NOWPayments charges as a percentage below 10.');
+  const costs = Object.fromEntries(NETWORKS.map((n) => [n, String(b[`net_${n}`] ?? '0').trim() || '0']));
+  if (Object.values(costs).some((c) => !/^\d{1,3}(\.\d{1,2})?$/.test(c))) fail('Enter each network cost in US dollars, with at most two decimals.');
+  setSetting('provider_cost', String(Number(provider)));
+  setSetting('network_costs', JSON.stringify(Object.fromEntries(Object.entries(costs).map(([n, c]) => [n, Number(c)]))));
+  for (const k of keys) setSetting(k, String(Number(v[k]))); setSetting('bank_on', b.bank_on === '1' ? '1' : '0');
+  audit(who, 'Changed withdrawal fees', `Crypto ${v.crypto_fee}% + $${v.crypto_fee_usd}, bank ${v.bank_fee}% + $${v.bank_fee_usd}, bank withdrawals ${b.bank_on === '1' ? 'on' : 'off'}`);
+}
 export function saveRules(admin, { two_person, on }) {
   const who = superAdmin(admin);
   if (on === '1' && !connected()) fail('Connect NOWPayments before switching deposits on.');
