@@ -10,4 +10,8 @@ export const links = {
   /** Sends the agreement for an investment or a loan. Runs inside a transaction. Returns true when the customer has something to sign. */
   paper: (_event, _customerId, _words, _key) => false,
   signed: (_event, _key) => true,
+  /** The investment or loan was cancelled, so its agreement must no longer be signed. */
+  dropPaper: (_event, _key, _why) => {},
+  /** Refuses with a reason when the customer has not signed the sign-up documents. Call it outside a transaction. */
+  cleared: (_customerId) => {},
 };

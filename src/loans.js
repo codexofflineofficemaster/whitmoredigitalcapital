@@ -98,6 +98,7 @@ export function submitApplication(customer, id) {
   ready(customer, true); const l = owned(customer, id), gaps = missingPapers(l);
   if (!editable(l)) fail('This application has already been sent.', 409);
   if (!loansOpen()) fail('Loan applications are closed at the moment.', 503);
+  links.cleared(customer);
   if (gaps.length) fail(`Add these documents first: ${gaps.join('; ')}.`);
   atomic(() => {
     run("UPDATE money_loans SET status='submitted',ai=NULL,updated=? WHERE id=?", now(), id); log(id, `customer:${customer}`, 'sent the application');
@@ -109,7 +110,7 @@ export function submitApplication(customer, id) {
 export const withdrawApplication = (customer, id) => atomic(() => {
   const l = owned(customer, id);
   if (!['draft', 'submitted', 'changes', 'approved', 'pledged'].includes(l.status)) fail('This loan can no longer be withdrawn.', 409);
-  unpledge(l); run("UPDATE money_loans SET status='withdrawn',pledged='0',updated=? WHERE id=?", now(), id); log(id, `customer:${customer}`, 'withdrew the application');
+  unpledge(l); run("UPDATE money_loans SET status='withdrawn',pledged='0',updated=? WHERE id=?", now(), id); log(id, `customer:${customer}`, 'withdrew the application'); links.dropPaper('loan', id, 'The loan was withdrawn');
 });
 /** A declined customer can ask once for a different person to look at the file. */
 export const askAgain = (customer, id) => atomic(() => {
@@ -353,7 +354,7 @@ export function loansDue() {
     atomic(() => {
       const l = loan(id), url = `/account/loans/${id}`;
       if (l.status !== 'active') {
-        if (l.status === 'approved' && addDays(l.decided.slice(0, 10), 14) < today()) { run("UPDATE money_loans SET status='withdrawn',updated=? WHERE id=?", now(), id); log(id, 'system', 'the offer ended after 14 days'); tell(l.customer_id, 'Your loan offer has ended', 'You did not pledge crypto within 14 days, so the offer closed. You can apply again at any time.', '/account/loans'); }
+        if (l.status === 'approved' && addDays(l.decided.slice(0, 10), 14) < today()) { run("UPDATE money_loans SET status='withdrawn',updated=? WHERE id=?", now(), id); log(id, 'system', 'the offer ended after 14 days'); links.dropPaper('loan', id, 'The offer ended'); tell(l.customer_id, 'Your loan offer has ended', 'You did not pledge crypto within 14 days, so the offer closed. You can apply again at any time.', '/account/loans'); }
         return;
       }
       check(l);

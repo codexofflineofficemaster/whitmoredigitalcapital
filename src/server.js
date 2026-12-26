@@ -10,6 +10,8 @@ import { forget } from './whatsapp.js';
 import { resume } from './channels.js';
 import { sendDue } from './newsletter.js';
 import { weeklyGuide } from './guides.js';
+import { remindDue } from './documents.js';
+import { connectPapers } from './papers.js';
 import { refreshDue, minimumsDue } from './money.js';
 import { investDue } from './invest.js';
 import { loansDue } from './loans.js';
@@ -18,6 +20,7 @@ import { requestsDue } from './company.js';
 import { submitChanges } from './seo.js';
 import { openTicket, addMessage, answer } from './tickets.js';
 
+connectPapers();
 const every = (ms, f) => setInterval(() => Promise.resolve(f()).catch((e) => console.error(e.message)), ms);
 every(5e3, flushOutbox);
 every(60e3, () => pollInbox({ openTicket, addMessage, answer }));
@@ -32,6 +35,7 @@ every(36e5, closeQuiet);
 every(36e5, checkDue);
 every(36e5, forget);
 every(36e5, weeklyGuide);
+every(36e5, remindDue);
 every(6 * 36e5, submitChanges); setTimeout(submitChanges, 60e3);
 every(36e5, () => { run('DELETE FROM sessions WHERE expires<?', Date.now()); run('DELETE FROM tokens WHERE expires<?', Date.now()); });
 // Each job starts with the app, then repeats. A failed source keeps its last good answer.

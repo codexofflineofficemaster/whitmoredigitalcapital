@@ -23,7 +23,7 @@ export const SETTINGS = {
   job_marketing_provider: 'anthropic', job_marketing_mode: 'manual', job_research_provider: 'anthropic', rates_weekly: '0', ai_notes: '',
   guide_weekly: '0', guide_topics: '', guide_next: '0', alert_email: '', push_public: '', push_private: '',
   job_chat_provider: 'anthropic', job_chat_mode: 'auto',
-  admin_2fa: '1',
+  admin_2fa: '1', doc_remind_days: '3',
   nowpayments_test_mode: 'off', nowpayments_sandbox_key: '', nowpayments_key: '', nowpayments_ipn: '', nowpayments_min: '', money_on: '0', invest_on: '0', convert_on: '1', convert_fee: '0', bank_on: '1', crypto_fee: '0', crypto_fee_usd: '1', bank_fee: '1.4', bank_fee_usd: '20', network_costs: '{"bitcoin":0.5,"ethereum":0.05,"ethereum_token":0.25,"tron":0.1,"tron_token":2,"solana":0.05,"bsc":0.01,"litecoin":0.01,"dogecoin":0.05,"bitcoincash":0.01,"cardano":0.1,"avalanche":0.01}', provider_cost: '1', loans_on: '0', loan_ai: '', money_two_person: '1',
   telegram_token: '', telegram_bot: '', telegram_offset: '', telegram_public: '1', telegram_ask: '1',
   whatsapp_phone: '', whatsapp_account: '', whatsapp_token: '', whatsapp_secret: '', whatsapp_verify: '', whatsapp_number: '', whatsapp_hook: '', whatsapp_public: '1', whatsapp_ask: '0',
@@ -32,7 +32,7 @@ export const PROVIDERS = { anthropic: 'Anthropic', openai: 'OpenAI', deepseek: '
 export const JOBS = { chat: 'Live chat, Telegram and WhatsApp', support: 'Email and support tickets', sales: 'Sales questions', marketing: 'Marketing articles' };
 export const MODES = { auto: 'Auto', semi: 'Semi-auto', manual: 'Manual' };
 export const PERMS = {
-  tickets: 'Tickets and chat', remove: 'Delete tickets and chats', customers: 'Customers', plans: 'Plans and loans', content: 'Pages and articles', email: 'Email designs and outbox',
+  tickets: 'Tickets and chat', remove: 'Delete tickets and chats', customers: 'Customers', documents: 'Customer documents and templates', plans: 'Plans and loans', content: 'Pages and articles', email: 'Email designs and outbox',
   kyc_review: 'Designated legal identity reviewer (sensitive evidence)', sandbox_money: 'Simulated funds review', money: 'Deposits, withdrawals and investments (real money)', loans: 'Loan applications, documents and payouts (real money)',
   contacts: 'Newsletters and contacts', ai: 'AI settings', settings: 'Company, email server, messaging apps and countries', audit: 'Activity log',
 };
@@ -83,6 +83,7 @@ export const TEMPLATES = {
   newsletter: { subject: 'Confirm your subscription', body: 'Hello,\n\nPlease confirm that you want the Whitmore Digital Capital newsletter.\n\n[Yes, subscribe me]({{link}})\n\nThe link works for 30 days. If you did not ask for this, ignore this message and you will not hear from us again.' },
   received: { subject: '[{{ref}}] We have your message', body: 'Hello {{name}},\n\nThank you for writing. Your message is with our team, and your reference is **{{ref}}**.\n\nReply to this email to add anything else.' },
   alert: { subject: 'New {{kind}} ticket {{ref}}', body: 'A new {{kind}} message has arrived by {{channel}}.\n\n[Open {{ref}}]({{link}})' },
+  document: { subject: '{{subject}}', body: 'Hello {{name}},\n\n{{message}}\n\n[Open my documents]({{link}})\n\nYou will be asked to log in first. We never ask you to sign by email.' },
   money: { subject: '{{subject}}', body: 'Hello {{name}},\n\n{{message}}\n\n[Open my wallet]({{link}})\n\nIf you did not expect this message, contact us from your account.' },
   reply: { subject: '[{{ref}}] {{subject}}', body: '{{message}}\n\n{{signature}}\n\nYour reference is {{ref}}. Reply to this email to continue.' },
 };
