@@ -32,7 +32,7 @@ const fund = (c, asset, amount) => atomic(() => move('deposit', 'test', randomUU
 const has = (c, asset, bucket) => m.units(asset, balance(c.id, asset, bucket)).split(' ')[0];
 const price = () => run('INSERT OR REPLACE INTO feeds(key,data,fetched) VALUES(?,?,?)', 'prices', JSON.stringify({ BTC: 50000, USDT: 1 }), now());
 const join = (c, slug, kind, asset, amount, id = randomUUID()) => v.join(c.id, { kind, slug, asset, amount, id });
-let published = {}; links.results = (slug) => published[slug] || [];
+let published = {}; links.resultsOn = true; links.results = (slug) => published[slug] || [];
 let server, base;
 const go = (url, cookie, body) => fetch(base + url, { method: body ? 'POST' : 'GET', redirect: 'manual', headers: { cookie, ...(body ? { origin: base } : {}) }, body: body && new URLSearchParams(body) });
 before(async () => { server = app.listen(0, '127.0.0.1'); await new Promise((r) => server.once('listening', r)); base = `http://127.0.0.1:${server.address().port}`; goTo('2027-01-10'); price(); setSetting('nowpayments_key', 'k'); setSetting('money_on', '1'); });
@@ -45,6 +45,7 @@ test('nobody can join until a super admin opens investing, and a fixed term need
   assert.equal((await go('/admin/investments', session('admin', ann), { on: '1' })).status, 403);
   assert.equal((await go('/admin/investments', session('admin', boss), { on: '1' })).status, 303);
   assert.throws(() => join(c, 'fixed-6', 'fixed', USDT, '500'), /not open/);
+  links.resultsOn = false; assert.throws(() => join(c, 'flex', 'invest', USDT, '200'), /not open/, 'no results, no plans'); links.resultsOn = true;
   assert.throws(() => join(c, 'flex', 'invest', USDT, '99'), /smallest amount/); assert.throws(() => join(c, 'flex', 'invest', USDT, '501'), /do not have/);
   fund(c, BTC, '1'); assert.throws(() => join(c, 'flex', 'invest', BTC, '1'), /take USDT/);
   assert.equal(has(c, USDT, 'invested'), '0');

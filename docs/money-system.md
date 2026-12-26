@@ -65,4 +65,4 @@ All figures come from ledger entries, with the price and exchange rate kept with
 
 ## Connecting the other parts (`src/links.js`)
 
-`links.results` gives the published plan results, and `links.paper` / `links.signed` connect the agreements. **Until `links.results` is connected, plans take money but receive no monthly results, so keep investing switched off.** Until agreements are connected, investments and loans go ahead without a signature.
+`links.results` gives the published plan results, and `links.paper` / `links.signed` connect the agreements. Whoever connects them also sets `links.resultsOn` and `links.papersOn`. Investment plans stay closed until results are connected. Until agreements are connected, fixed terms and loans go ahead without a signature, and the admin pages say so.

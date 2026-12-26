@@ -16,7 +16,7 @@ export const fits = (kind, asset) => kind === 'fixed' || symbol(asset) === 'USDT
 export const investOpen = () => setting('invest_on') === '1';
 export const planLength = (p) => p.months ?? (parseInt(p.term, 10) || 0);
 /** What a customer can join today. A fixed term needs a published rate. */
-export const offers = (kind) => (investOpen() ? plans(kind).filter((p) => planLength(p) > 0 && (kind !== 'fixed' || Number(p.rate) > 0)) : []);
+export const offers = (kind) => (investOpen() && (kind === 'fixed' || links.resultsOn) ? plans(kind).filter((p) => planLength(p) > 0 && (kind !== 'fixed' || Number(p.rate) > 0)) : []);
 export const investment = (id) => one('SELECT * FROM money_investments WHERE id=?', id);
 export const investments = (customer) => all("SELECT * FROM money_investments WHERE customer_id=? ORDER BY status IN ('ended','cancelled'),created DESC", customer);
 export const results = (id) => all('SELECT * FROM money_results WHERE investment_id=? ORDER BY month,id', id);
