@@ -14,6 +14,7 @@ Object.assign(process.env, { DATA_DIR: DIR, NODE_ENV: 'test', APP_SECRET: 'test-
 const { app } = await import('../src/app.js');
 const { db, run, one, all, now, setting, setSetting } = await import('../src/db.js');
 const { sha, hashPassword } = await import('../src/security.js');
+const { safetySchema } = await import('../src/safety-schema.js');
 const fraud = await import('../src/fraud.js');
 const { move, atomic, toAtomic } = await import('../src/ledger.js');
 const money = await import('../src/money.js');
@@ -125,6 +126,13 @@ test('patterns across accounts, limits that can be changed, and old login record
 });
 
 test('support hours: time zones, clock changes, holidays and plain sentences', async () => {
+  // A new database starts with the opening hours.
+  assert.deepEqual(hours.week(), [['Monday to Saturday', 'Open 24 hours'], ['Sunday', 'Closed']]);
+  assert.equal(hours.nowText(new Date('2026-12-23T09:00:00Z')), 'Our team is available now.');
+  assert.equal(hours.nowText(new Date('2026-12-27T18:00:00Z')), 'Our team is away now and is back tomorrow at 00:00 (Chicago time).');
+  assert.match((await go('/contact')).text, /Monday to Saturday<\/dt><dd>Open 24 hours<\/dd><\/div><div><dt>Sunday<\/dt><dd>Closed/);
+  assert.equal((await go('/admin/hours', C.boss, { do: 'clear' })).status, 303);
+  safetySchema(db); assert.equal(setting('support_hours'), '', 'a later start does not bring removed hours back');
   assert.equal(hours.nowText(), ''); assert.ok(!(await go('/contact')).text.includes('When we answer'), 'nothing is shown before hours are set');
   const f = { tz: 'Europe/London', closed: '2026-12-28' }; for (const d of [1, 2, 3, 4, 5]) Object.assign(f, { [`on${d}`]: '1', [`from${d}`]: '09:00', [`to${d}`]: '17:00' });
   assert.equal((await go('/admin/hours', C.ann, f)).status, 403);
@@ -137,6 +145,20 @@ test('support hours: time zones, clock changes, holidays and plain sentences', a
   assert.deepEqual(hours.week(), [['Monday to Friday', '09:00 to 17:00'], ['Saturday to Sunday', 'Closed']]);
   assert.match((await go('/contact')).text, /When we answer[\s\S]*Monday to Friday/);
   assert.equal(hours.workdaysAfter('2026-12-24T10:00:00Z', 2), '2026-12-29T23:59:59.000Z', 'Friday 25 and Tuesday 29');
+});
+test('support around the clock reads as 24 hours, not as a time range', async () => {
+  const keep = setting('support_hours'), at = new Date('2026-12-26T12:00:00Z');
+  assert.equal((await go('/admin/hours', C.boss, { tz: 'America/New_York', always: '1', closed: '' })).status, 303);
+  assert.ok(hours.always()); assert.deepEqual(hours.week(), [['Every day', 'Open 24 hours']]);
+  for (let h = 0; h < 48; h++) assert.equal(hours.nowText(new Date(+at + h * 36e5)), 'Our team is available now, 24 hours a day.');
+  const page = (await go('/contact')).text; assert.match(page, /Every day<\/dt><dd>Open 24 hours/); assert.ok(!page.includes('New York time'));
+  assert.match((await go('/es/contact')).text, /Todos los días<\/dt><dd>Abierto las 24 horas/);
+  assert.match((await go('/admin/hours', C.boss)).text, /name="always" value="1" checked/);
+  assert.equal((await go('/admin/hours', C.boss, { tz: 'UTC', always: '1', closed: '2026-12-28' })).status, 303);
+  assert.equal(hours.nowText(at), 'Our team is available now.'); assert.equal(hours.nowText(new Date('2026-12-28T12:00:00Z')), 'Our team is away now and is back tomorrow at 00:00 (UTC).');
+  assert.equal((await go('/admin/hours', C.boss, { tz: 'UTC', on6: '1', from6: '09:00', to6: '00:00' })).status, 303, 'until midnight');
+  assert.equal(hours.state(at).until.toISOString(), '2026-12-27T00:00:00.000Z'); assert.equal(hours.nowText(new Date('2026-12-27T00:00:00Z')).slice(0, 21), 'Our team is away now ');
+  setSetting('support_hours', keep);
 });
 test('the chat says when the team is back', () => {
   const id = Number(run("INSERT INTO tickets(id,subject,category,channel,status,email,name,created,updated) VALUES(9001,'x','support','chat','open','','Visitor',?,?)", now(), now()).lastInsertRowid);

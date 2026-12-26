@@ -21,4 +21,7 @@ CREATE TABLE IF NOT EXISTS incident_updates(id INTEGER PRIMARY KEY, incident_id 
 CREATE TABLE IF NOT EXISTS backup_runs(id INTEGER PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('copy','test')), status TEXT NOT NULL CHECK(status IN ('running','ok','failed')),
   name TEXT, bytes INTEGER, sha TEXT, detail TEXT, started TEXT NOT NULL, ended TEXT);
 `);
+  // The opening hours: around the clock, except on Sundays. They go in only when nobody has saved or removed hours in the admin.
+  const days = Object.fromEntries([1, 2, 3, 4, 5, 6].map((d) => [d, ['00:00', '24:00']]));
+  db.prepare("INSERT OR IGNORE INTO settings(key,value) VALUES('support_hours',?)").run(JSON.stringify({ tz: 'America/Chicago', days, closed: [] }));
 }
