@@ -125,7 +125,7 @@ pub.post('/newsletter', limit('newsletter', 6, 60), limit('newsletter-mail', 3, 
   if (!(await isHuman(req))) return said(req, res, 'Please try again', 'We could not confirm that you are a person. Go back, wait for the check to finish and press Subscribe again.', 400);
   // The link says which kind of website brought them, because it may be opened days later on another device.
   const until = Date.now() + 30 * 864e5, c = sourceOf(req).channel;
-  sendTemplate('newsletter', e, { link: link(`/newsletter/confirm?e=${encodeURIComponent(e)}&t=${until}&c=${c}&s=${sign(`news:${e}:${until}:${c}`)}`) });
+  sendTemplate('newsletter', e, { link: link(`/newsletter/confirm?e=${encodeURIComponent(e)}&t=${until}&c=${c}&s=${sign(`news:${e}:${until}:${c}`)}`) }, req.lang);
   said(req, res, 'One more step', `We are sending an email to ${e}. Press the button in it to confirm. If it does not arrive, check your spam folder.`);
 });
 pub.all('/newsletter/confirm', (req, res) => {

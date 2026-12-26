@@ -62,7 +62,7 @@ account.post('/register', limit('register', 8, 60), async (req, res) => {
   const id = Number(run('INSERT INTO customers(email,password,kind,name,company,country,currency,created,accepted) VALUES(?,?,?,?,?,?,?,?,?)', email, pw, b.kind === 'company' ? 'company' : 'person', b.name.trim().slice(0, 80), b.kind === 'company' ? b.company.trim().slice(0, 120) : null, b.country, b.currency, now(), `${when(now())}, version of ${setting('legal_date')}`).lastInsertRowid);
   openedAccount({ id, email }, sourceOf(req), heardOf(b.heard));
   screenSoon(id);
-  sendTemplate('verify', email, { name: b.name, link: link(`/verify?t=${makeToken('verify', id, 864e5)}`) });
+  sendTemplate('verify', email, { name: b.name, link: link(`/verify?t=${makeToken('verify', id, 864e5)}`) }, req.lang);
   noteEvent('register', id, req);
   startSession(res, 'customer', id, 'full');
   res.redirect('/account');
@@ -109,7 +109,7 @@ account.get('/forgot', (req, res) => res.send(box(req, 'Reset your password', fo
 account.post('/forgot', limit('forgot', 5, 60), async (req, res) => {
   if (!(await isHuman(req))) return res.status(400).send(box(req, 'Reset your password', forgot(), note('bad', NOT_HUMAN)));
   const u = one('SELECT * FROM customers WHERE email=? AND disabled=0', String(req.body.email || '').toLowerCase().trim());
-  if (u) sendTemplate('reset', u.email, { name: u.name, link: link(`/reset?t=${makeToken('reset', u.id, 36e5)}`) });
+  if (u) sendTemplate('reset', u.email, { name: u.name, link: link(`/reset?t=${makeToken('reset', u.id, 36e5)}`) }, req.lang || undefined);
   res.send(box(req, 'Check your email', h`<p>If that address has an account, a reset link is on its way.</p>`));
 });
 const reset = () => h`<form method="post" class="form">${field('New password', 'password', { type: 'password', hint: 'At least 12 characters', attrs: PW })}${humanBox()}<button class="btn">Save password</button></form>`;
