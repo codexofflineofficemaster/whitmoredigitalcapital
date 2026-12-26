@@ -25,7 +25,7 @@ process.chdir(dir);
 if(existsSync('.env'))throw Error('Remove .env from the sandbox data directory.');
 for(const name of Object.keys(process.env))if(!['HOME','PATH','LANG','TZ'].includes(name))delete process.env[name];
 Object.assign(process.env,{NODE_ENV:'development',HOST:'127.0.0.1',PORT:String(port),SITE_URL:origin,
-  DATA_DIR:dir,DB_FILE:file,APP_SECRET:appKey,WHITMORE_SANDBOX:'1',WHITMORE_KYC_ENABLED:'1',WHITMORE_KYC_KEY:kycKey});
+  DATA_DIR:dir,DB_FILE:file,APP_SECRET:appKey,WHITMORE_SANDBOX:'1',WHITMORE_KYC_KEY:kycKey});
 const {app}=await import('../src/app.js');
 const {one,run,now}=await import('../src/db.js');
 const {invite}=await import('../src/admin.js');

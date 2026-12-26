@@ -1,12 +1,8 @@
-import express from 'express';
-import QRCode from 'qrcode';
 import { h } from './html.js';
 import { card } from './panel.js';
-import { note, asset } from './views.js';
-import { audit, setting, one } from './db.js';
+import { setting, one } from './db.js';
 import { releaseReview } from './release-review.js';
-import { SITE_URL } from './env.js';
-import { limit, need } from './auth.js';
+import { need } from './auth.js';
 import { sandboxEnabled } from './platform-ledger.js';
 import { testEnvironment } from './nowpayments-test.js';
 import { verificationCustomer, verificationAdmin } from './verification-web.js';

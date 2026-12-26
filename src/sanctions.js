@@ -137,11 +137,13 @@ function load() {
   if (index) return index;
   const names = [], by = new Map(), joined = new Map(), wallets = new Map();
   for (const e of db.prepare('SELECT id,names,wallets FROM sanctions_entries').iterate()) {
-    for (const n of JSON.parse(e.names)) { const w = words(n); if (!w.length) continue; const at = names.push([e.id, w, n]) - 1; for (const x of w) (by.get(x) || by.set(x, []).get(x)).push(at); const j = [...w].sort().join(''); (joined.get(j) || joined.set(j, []).get(j)).push(at); }
+    for (const n of JSON.parse(e.names)) { const w = words(n); if (!w.length) continue; const at = names.push([e.id, w, n]) - 1; for (const x of w) (by.get(x) || by.set(x, []).get(x)).push(at); for (const j of new Set([w.join(''), [...w].sort().join('')])) (joined.get(j) || joined.set(j, []).get(j)).push(at); }
     for (const a of JSON.parse(e.wallets)) (wallets.get(a) || wallets.set(a, []).get(a)).push(e.id);
   }
   return (index = { names, by, joined, wallets });
 }
+/** The words of a name run together in every order. Longer names only as given and in alphabetical order. */
+const orders = (w) => (w.length > 4 ? [w.join(''), [...w].sort().join('')] : w.length < 2 ? w : w.flatMap((x, i) => orders(w.toSpliced(i, 1)).map((rest) => x + rest)));
 const LIKE = 0.9, HIT = 0.88;
 /**
  * Listed names close to this one. Word order does not matter and missing middle names do not hide a match.
@@ -165,9 +167,8 @@ export function searchNames(name, { born = null, kind = null } = {}) {
     if (full < 2 && !(full === 1 && query.length === 1 && listed.length === 1)) continue;
     keep(at, sum / small - Math.min(0.06, 0.02 * Math.abs(query.length - listed.length)));
   }
-  // "Abdul Rahman" and "Abdulrahman" are the same letters in different words.
-  for (const at of joined.get([...query].sort().join('')) || []) keep(at, 1);
-  const whole = query.join(''); if (whole.length > 6) for (const at of joined.get(whole) || []) keep(at, 0.99);
+  // "Abdul Rahman" and "Abdulrahman" are the same letters in different words, in any order.
+  for (const j of orders(query)) if (j.length > 6) for (const at of joined.get(j) || []) keep(at, 1);
   return [...found].filter(([, x]) => x.score >= HIT).map(([id, x]) => {
     const e = one('SELECT * FROM sanctions_entries WHERE id=?', id), listedYears = JSON.parse(e.born);
     const other = born && listedYears.length > 0 && !listedYears.some((y) => Math.abs(y - born) <= 1);

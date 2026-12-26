@@ -6,6 +6,7 @@ import { page, hero, note, field, area, select, asset, trustMenu } from './views
 import { PAGES, crumbs, related } from './pages.js';
 import { need, limit } from './auth.js';
 import { plans } from './db.js';
+import { showFile } from './verification-web.js';
 import * as p from './proof.js';
 
 const go = (url, text) => h`<a href="${url}" rel="noopener nofollow" target="_blank">${text}</a>`;
@@ -59,12 +60,11 @@ export function syncProof() {
 }
 export const proofPages = Router();
 const render = (req, path, drafts) => page(req, { title: p.PAGE[path].title, desc: p.PAGE[path].desc, index: !drafts, schema: [crumbs(['Home', '/'], [p.PAGE[path].title, path])], body: VIEW[path](drafts) });
-const sendFile = (res, f) => res.set({ 'Content-Type': f.mime, 'X-Content-Type-Options': 'nosniff', 'Content-Disposition': 'inline', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox" }).send(Buffer.from(f.body));
 for (const path of Object.keys(p.PAGE)) proofPages.get(path, (req, res, next) => (p.pageLive(path) ? res.send(render(req, path, false)) : next()));
 proofPages.get('/proof/file/:id', (req, res, next) => {
   const x = p.item(req.params.id), staff = req.admin?.can('proof');
   if (!x?.mime || !(staff || (p.proofOn() && x.status === 'published'))) return next();
-  res.set('Cache-Control', staff ? 'no-store' : 'public, max-age=3600'); return sendFile(res, p.file(x.id));
+  return showFile(res, p.file(x.id), `whitmore-${x.kind}-${x.id}`, staff ? 'no-store' : 'public, max-age=3600');
 });
 
 export function proofAdmin(admin, show) {

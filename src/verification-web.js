@@ -15,8 +15,12 @@ import { sources, refreshLists, searchNames, searchWallet, SOURCES } from './san
 
 const url = '/account/verification';
 const EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'application/pdf': 'pdf' };
-/** Opens in its own tab with nothing allowed to run. The type is the one we found in the file, never one the sender claimed. */
-const sendFile = (res, e) => res.set({ 'Content-Type': e.mime, 'Content-Disposition': `inline; filename="${e.kind}.${EXT[e.mime]}"`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox" }).send(e.body);
+/**
+ * Opens a file in its own tab with nothing allowed to run. The type is the one we found in the file, never one the sender claimed.
+ * Browsers refuse to show a PDF in a sandboxed page, and keep it apart from the site in their own viewer.
+ */
+export const showFile = (res, f, name, cache = 'no-store') => res.set({ 'Content-Type': f.mime, 'Content-Disposition': `inline; filename="${name}.${EXT[f.mime]}"`, 'Cache-Control': cache, 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': f.mime === 'application/pdf' ? "default-src 'none'; style-src 'unsafe-inline'; object-src 'self'; frame-ancestors 'none'" : "default-src 'none'; style-src 'unsafe-inline'; sandbox" }).send(Buffer.from(f.body));
+const sendFile = (res, e) => showFile(res, e, e.kind);
 const jsonError = (res, e) => { if (!(e.status >= 400 && e.status < 500)) throw e; return res.status(e.status).json({ error: e.message }); };
 const STATE = { draft: 'Not sent yet', submitted: 'Being checked by our team', changes: 'We need something from you', approved: 'Complete', rejected: 'Not accepted' };
 const NEED = { funds: 'Optional. It helps with larger amounts: a payslip, sale contract or exchange history.', address: 'A bank statement, utility bill or tax letter from the last three months.', id_front: 'All four corners visible, nothing covered.' };
