@@ -11,6 +11,8 @@ import { resume } from './channels.js';
 import { sendDue } from './newsletter.js';
 import { weeklyGuide } from './guides.js';
 import { refreshDue, minimumsDue } from './money.js';
+import { investDue } from './invest.js';
+import { requestsDue } from './company.js';
 import { submitChanges } from './seo.js';
 import { openTicket, addMessage, answer } from './tickets.js';
 
@@ -19,6 +21,8 @@ every(5e3, flushOutbox);
 every(60e3, () => pollInbox({ openTicket, addMessage, answer }));
 every(60e3, sendDue);
 every(60e3, refreshDue);
+every(60e3, investDue);
+every(36e5, requestsDue);
 every(36e5, minimumsDue);
 every(36e5, closeQuiet);
 every(36e5, checkDue);
