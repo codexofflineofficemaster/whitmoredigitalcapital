@@ -16,6 +16,7 @@ import { humanBox, isHuman, NOT_HUMAN } from './human.js';
 import { openCountries } from './pages.js';
 import { personalData, closeAccount, hasRetainedRecords } from './privacy.js';
 import { platformCustomer } from './platform-web.js';
+import { screenSoon } from './compliance.js';
 import { moneyCustomer } from './money-web.js';
 import { practice } from './money.js';
 
@@ -45,6 +46,7 @@ account.post('/register', limit('register', 8, 60), async (req, res) => {
   const pw = await hashPassword(b.password);
   if (one('SELECT 1 FROM customers WHERE email=?', email)) return res.status(400).send(box(req, 'Create an account', regForm(b), note('bad', 'We could not create that account. If you already have one, log in or reset your password.')));
   const id = Number(run('INSERT INTO customers(email,password,kind,name,company,country,currency,created,accepted) VALUES(?,?,?,?,?,?,?,?,?)', email, pw, b.kind === 'company' ? 'company' : 'person', b.name.trim().slice(0, 80), b.kind === 'company' ? b.company.trim().slice(0, 120) : null, b.country, b.currency, now(), `${when(now())}, version of ${setting('legal_date')}`).lastInsertRowid);
+  screenSoon(id);
   sendTemplate('verify', email, { name: b.name, link: link(`/verify?t=${makeToken('verify', id, 864e5)}`) });
   startSession(res, 'customer', id, 'full');
   res.redirect('/account');
@@ -102,7 +104,7 @@ account.post('/reset', limit('reset', 10, 60), async (req, res) => {
 const tabs = (req, title, body, msg, actions = '') => {
   const c = req.customer, m = ['/account/messages', 'Messages', 'chat'];
   return panel(req, { title, body, msg, actions, kind: 'client', logout: '/logout', exact: ['/account'], user: { name: c.company || c.name, note: c.email },
-    groups: [['', [['/account', 'Overview', 'home']]], ['Money', [['/account/invest', 'Investments', 'plans'], ['/account/loans', 'Loans', 'loan'], ['/account/wallet', 'Wallet', 'wallet']]], ['Research', [['/account/markets', 'Markets', 'chart'], ['/learn', 'Guides', 'book']]], ['Account', [m, ['/account/verification', 'Identity verification', 'shield'], ...(practice(c) ? [['/account/sandbox', 'Practice area', 'wallet']] : []), ['/account/settings', 'Settings', 'gear'], ['/', 'Back to the website', 'page']]]],
+    groups: [['', [['/account', 'Overview', 'home']]], ['Money', [['/account/invest', 'Investments', 'plans'], ['/account/loans', 'Loans', 'loan'], ['/account/wallet', 'Wallet', 'wallet']]], ['Research', [['/account/markets', 'Markets', 'chart'], ['/learn', 'Guides', 'book']]], ['Account', [m, ['/account/verification', 'Identity check', 'shield'], ...(practice(c) ? [['/account/sandbox', 'Practice area', 'wallet']] : []), ['/account/settings', 'Settings', 'gear'], ['/', 'Back to the website', 'page']]]],
     tabs: [['/account', 'Home', 'home'], ['/account/invest', 'Invest', 'plans'], ['/account/loans', 'Loans', 'loan'], ['/account/wallet', 'Wallet', 'wallet'], ['/account/markets', 'Markets', 'chart']] });
 };
 account.use('/account', needCustomer);

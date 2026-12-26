@@ -14,6 +14,7 @@ import { validAddress } from './addresses.js';
 import { usdPrice, fx } from './market.js';
 import { sendTemplate, link } from './mail.js';
 import { report } from './health.js';
+import { cleared, checkTransaction, transactionClear } from './compliance.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PAYMENT_ID = /^[1-9]\d{0,29}$/;
@@ -29,11 +30,13 @@ export const moneyOpen = (c) => !!c && (depositsOpen() || !!one('SELECT 1 FROM m
 /** The practice area with made-up money is for development only. It never appears beside real balances on the live website. */
 export const practice = (c) => sandboxEnabled() && !!c && !PROD;
 export const accountReady = (c) => !!(c.kind === 'person' && c.verified && c.totp && !c.disabled);
-function ready(id) {
+/** Anyone can take their own money out. Adding money needs a current identity check as well. */
+function ready(id, adding = false) {
   const c = one('SELECT * FROM customers WHERE id=?', id);
   if (!moneyOpen(c)) fail('This is not open yet.', 404);
   if (c.kind !== 'person') fail('Company accounts are not ready yet.');
   if (!accountReady(c)) fail('Confirm your email and turn on two-step login first.');
+  if (adding && !cleared(id)) fail('Finish your identity check first. Then you can add crypto.');
   return c;
 }
 function staff(id) {
@@ -80,7 +83,7 @@ function read(d, data) {
   return { id, status: data.payment_status, paid: exact(d.asset, data.actually_paid ?? '0') };
 }
 export async function createDeposit(customer, asset, usd, id) {
-  ready(customer);
+  ready(customer, true);
   if (!depositsOpen()) fail('Deposits are not switched on yet.', 503);
   if (!UUID.test(String(id)) || !Object.hasOwn(CODES, asset)) fail('Choose a coin from the list.');
   if (typeof usd !== 'string' || !/^(0|[1-9]\d{0,6})(\.\d{1,2})?$/.test(usd) || !Number(usd)) fail('Enter an amount in US dollars, for example 25 or 1.50.');
@@ -111,10 +114,14 @@ export async function createDeposit(customer, asset, usd, id) {
   return deposit(id);
 }
 /** Credit what arrived, once. The ledger key is the provider's payment number, so a repeated report changes nothing. */
+/** What an amount is worth in US dollars now, or null when there is no price. */
+const inUsd = (asset, n) => { const p = usdPrice(symbol(asset)); return p === null || p === undefined ? null : Number(fromAtomic(asset, n)) * p; };
 function credit(d, n, actor) {
   const journal = move('deposit', d.id, `nowpayments:${d.provider_id}:credit`, d.asset, n, [null, 'outside'], [d.customer_id, 'available']);
   run("UPDATE money_deposits SET credit='credited',credited_atomic=?,journal_id=?,reason=NULL,updated=? WHERE id=?", n, journal, now(), d.id);
   log(d.id, actor, `credited ${units(d.asset, n)}`);
+  // The crypto is already here, so a check can raise a flag for the team but never stops this entry.
+  try { checkTransaction({ customer: d.customer_id, kind: 'deposit', ref: d.id, asset: d.asset, usd: inUsd(d.asset, n) ?? Number(d.price_usd) }); } catch (e) { report('sanctions', e); }
   tell(d.customer_id, 'Your deposit has arrived', `We added **${units(d.asset, n)}** to your account.`);
 }
 /** Takes in one checked answer from the provider. Runs inside a transaction. */
@@ -206,6 +213,9 @@ export function settleReview(admin, id, action) {
 const PAYOUT = 'SELECT p.*,c.name,c.email FROM money_payouts p JOIN customers c ON c.id=p.customer_id';
 export const payout = (id) => one(`${PAYOUT} WHERE p.id=?`, id);
 export const payouts = (customer) => all(`${PAYOUT} WHERE p.customer_id=? ORDER BY p.created DESC LIMIT 100`, customer);
+const checkPayout = (p) => checkTransaction({ customer: p.customer_id, kind: 'withdrawal', ref: p.id, asset: p.asset, usd: inUsd(p.asset, p.atomic_amount), address: p.address });
+/** Whether the team may pay this withdrawal: it passed the checks, or a compliance reviewer let it go ahead. */
+export const payable = (p) => { checkPayout(p); return transactionClear(p.id); };
 export function requestWithdrawal(customer, asset, amount, address, id) {
   ready(customer);
   if (!UUID.test(String(id))) fail('Please start the withdrawal again.');
@@ -218,6 +228,7 @@ export function requestWithdrawal(customer, asset, amount, address, id) {
     move('hold', id, `${id}:hold`, asset, n, [customer, 'available'], [customer, 'held']);
     run('INSERT INTO money_payouts(id,customer_id,asset,atomic_amount,address,created,updated) VALUES(?,?,?,?,?,?,?)', id, customer, asset, String(n), to, now(), now());
     log(id, `customer:${customer}`, 'requested');
+    checkPayout(payout(id));
     tell(customer, 'We have your withdrawal request', `You asked us to send **${units(asset, n)}** to this ${network(asset)} address:\n\n${to}\n\nThe amount is on hold while our team checks the request. If this was not you, cancel it in your wallet and change your password.`);
     return payout(id);
   });
@@ -239,6 +250,7 @@ export function reviewWithdrawal(admin, id, action, detail = '') {
     const p = payout(id);
     if (!p) fail('Withdrawal not found.', 404);
     const amount = units(p.asset, p.atomic_amount);
+    if (['approve', 'complete'].includes(action) && ['held', 'approved'].includes(p.status) && !payable(p)) fail('A compliance reviewer has to look at this withdrawal first. Do not send it yet.', 409);
     if (action === 'approve') {
       if (p.status !== 'held') fail('This withdrawal is not waiting for approval.', 409);
       if (one('SELECT disabled FROM customers WHERE id=?', p.customer_id).disabled) fail('This customer account is blocked.');

@@ -16,6 +16,9 @@ export const NAV = [
   ['Trust', [['/about', 'About Whitmore', 'What we are building'], ['/opening', 'What opens, and when', 'The stages so far'], ['/transparency', 'Transparency', 'What we will publish'], ['/custody', 'Custody', 'Who holds your crypto'], ['/security', 'Security', 'How accounts are protected'], ['/avoid-scams', 'Avoid scams', 'Is it really us?'], ['/risk', 'The risks', 'How you could lose money'], ['/fees', 'Fees', 'All on one page'], ['/assets', 'Planned coins', 'And how we choose'], ['/how-we-use-ai', 'How we use AI', 'And where it stops'], ['/who-can-join', 'Who can join', 'Countries and rules'], ['/identity-checks', 'Identity checks', 'What to have ready']]],
 ];
 const GROUP = new Map(NAV.flatMap(([t, u]) => (typeof u === 'string' ? [] : u.map(([l]) => [l, t]))));
+const TRUST = NAV.find(([t]) => t === 'Trust'), FIXED_TRUST = [...TRUST[1]];
+/** Adds pages to the Trust menu, after the first entry. Called again whenever one of them appears or goes. */
+export function trustMenu(list) { TRUST[1] = [FIXED_TRUST[0], ...list, ...FIXED_TRUST.slice(1)]; for (const [l] of list) GROUP.set(l, 'Trust'); }
 const FOOT = [
   ['Invest and borrow', [['/investment-options', 'Ways to invest'], ['/invest', 'Investment plans'], ['/fixed-term', 'Fixed-term plan'], ['/compare', 'Compare plans'], ['/loans', 'Loans'], ['/how-borrowing-works', 'How borrowing works'], ['/companies', 'For companies'], ['/fees', 'Fees']]],
   ['Learn', [['/learn', 'Guides'], ['/glossary', 'Glossary'], ['/tools', 'Calculators'], ['/markets', 'Crypto prices'], ['/news', 'Crypto news'], ['/tax', 'Tax and records']]],

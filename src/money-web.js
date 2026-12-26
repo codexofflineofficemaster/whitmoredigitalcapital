@@ -12,6 +12,7 @@ import { checkTotp, unseal } from './security.js';
 import { fromAtomic, checkBooks } from './ledger.js';
 import { CODES } from './nowpayments.js';
 import * as m from './money.js';
+import { cleared } from './compliance.js';
 
 export const cash = (n, cur) => new Intl.NumberFormat('en-US', { style: 'currency', currency: cur, maximumFractionDigits: n > 0 && n < 0.1 ? 4 : 2, minimumFractionDigits: 2 }).format(n);
 const usd = (n) => cash(Math.ceil(n * 100) / 100, 'USD').replace(/(\.\d\d)\d+$/, '$1');
@@ -40,6 +41,7 @@ export function moneyCustomer(account, tabs) {
   const act = (screen, work) => async (req, res) => {
     try { res.redirect(303, await work(req)); } catch (e) { if (!e.status) throw e; res.status(e.status).send(await screen(req, note('bad', e.message))); }
   };
+  const unchecked = (req) => !cleared(req.customer.id) && card('Finish your identity check', h`<p>We check who every customer is before they add money. It takes about 10 minutes.</p><p><a class="btn" href="/account/verification">Go to the identity check</a></p>`);
   const blocked = (req) => (req.customer.kind !== 'person' ? card('Company account', h`<p>Company accounts will need two approvers for every payment. That part is not ready yet.</p>`)
     : !m.accountReady(req.customer) && card('Finish your account first', h`<p>Confirm your email and turn on two-step login. Then you can deposit and withdraw.</p><p><a class="btn" href="/account/settings">Settings</a></p>`));
   const back = h`<a class="btn plain" href="${url}">Back to wallet</a>`;
@@ -61,7 +63,7 @@ ${card('Stay safe', h`<p>We never ask for a recovery phrase or a private key. <a
 
   // The cheapest first. A coin NOWPayments does not offer on this account is left out.
   const coins = () => { const { list } = m.smallest(), got = Object.keys(CODES).filter((a) => list[a] || !Object.keys(list).length); return got.map((a) => [a, list[a]?.usd]).sort((a, b) => (a[1] ?? 1e9) - (b[1] ?? 1e9)); };
-  const depositForm = (req, msg = '') => tabs(req, 'Deposit', h`${REAL}${blocked(req) || (!m.depositsOpen() ? card('Deposits are switched off', h`<p>You cannot add crypto right now. You can still withdraw.</p>`)
+  const depositForm = (req, msg = '') => tabs(req, 'Deposit', h`${REAL}${blocked(req) || unchecked(req) || (!m.depositsOpen() ? card('Deposits are switched off', h`<p>You cannot add crypto right now. You can still withdraw.</p>`)
     : card('Add crypto to your account', h`<form method="post" class="form"><input type="hidden" name="id" value="${randomUUID()}">${select('Coin and network', 'asset', coins().map(([a, least]) => [a, `${m.assetName(a)}${least ? `, from about ${usd(least)}` : ''}`]), req.body?.asset, 'Your wallet must send on the same network.')}${field('Amount in US dollars', 'usd', { value: req.body?.usd, attrs: 'inputmode="decimal" maxlength="10"', hint: 'We show you the exact amount of crypto next.' })}<button class="btn">Continue</button></form>`))}`, msg, back);
   account.get(`${url}/deposit`, open, (req, res) => res.send(depositForm(req)));
   account.post(`${url}/deposit`, open, limit('deposit', 12, 60, (r) => r.customer.id), act(depositForm, async ({ customer, body: b }) => `${url}/deposit/${(await m.createDeposit(customer.id, b.asset, b.usd?.trim(), b.id)).id}`));
@@ -100,6 +102,7 @@ ${card('Details', h`<dl><dt>Amount</dt><dd>$${d.price_usd} in ${m.assetName(d.as
   account.post(`${url}/withdraw/:id/cancel`, open, limit('withdraw-cancel', 20, 60, (r) => r.customer.id), act(home, (req) => { m.cancelWithdrawal(req.customer.id, req.params.id); return url; }));
 }
 
+const HOLD = h`<p class="note warn">Do not send this yet. <a href="/admin/compliance">A compliance reviewer</a> has to look at it first.</p>`;
 export function moneyAdmin(admin, show) {
   const url = '/admin/money', perm = need('money');
   const who = (r) => h`<b>${r.name}</b><br><small>${r.email}</small>`;
@@ -112,8 +115,8 @@ export function moneyAdmin(admin, show) {
     const head = (r) => h`<p><strong>${m.units(r.asset, r.atomic_amount)}</strong> on ${m.network(r.asset)}<br>To <code>${r.address}</code></p><p>${who(r)}<br><small>Asked ${when(r.created)}</small></p>`;
     return show(req, 'Deposits and withdrawals', h`<p class="note"><b>This is real money.</b> ${m.depositsOpen() ? 'Deposits are on: anyone who registers can send crypto.' : 'Deposits are off.'}</p>
 ${bad.length > 0 && h`<div class="note bad" role="alert"><p>The books do not match. Stop paying withdrawals until this is explained.</p><ul>${bad.map((x) => h`<li>${x}</li>`)}</ul></div>`}
-${card('1. Withdrawals to approve', list(q.approve, (r) => h`${head(r)}${step(r.id, 'approve', 'Approve')}${reject(r.id)}${trail(r.id)}`, 'Nothing is waiting for approval.'))}
-${card('2. Withdrawals to pay', h`<p>Send each one from the company wallet, outside this software. Then paste the transaction ID and press Completed.</p>${list(q.pay, (r) => h`${head(r)}${m.twoPerson() && r.approved_by === me ? h`<p class="note">You approved this one, so another team member must mark it completed.</p>` : step(r.id, 'complete', 'Completed', field('Transaction ID', 'detail', { attrs: 'maxlength="128" autocomplete="off" spellcheck="false"' }))}${reject(r.id)}${trail(r.id)}`, 'Nothing is waiting to be paid.')}`)}
+${card('1. Withdrawals to approve', list(q.approve, (r) => h`${head(r)}${m.payable(r) ? step(r.id, 'approve', 'Approve') : HOLD}${reject(r.id)}${trail(r.id)}`, 'Nothing is waiting for approval.'))}
+${card('2. Withdrawals to pay', h`<p>Send each one from the company wallet, outside this software. Then paste the transaction ID and press Completed.</p>${list(q.pay, (r) => h`${head(r)}${!m.payable(r) ? HOLD : m.twoPerson() && r.approved_by === me ? h`<p class="note">You approved this one, so another team member must mark it completed.</p>` : step(r.id, 'complete', 'Completed', field('Transaction ID', 'detail', { attrs: 'maxlength="128" autocomplete="off" spellcheck="false"' }))}${reject(r.id)}${trail(r.id)}`, 'Nothing is waiting to be paid.')}`)}
 ${q.review.length > 0 && card('Deposits that need a person', list(q.review, (d) => h`<p><strong>$${d.price_usd} in ${m.assetName(d.asset)}</strong><br>${d.alert || d.reason || 'The provider did not confirm this request. Look for the order number in the NOWPayments dashboard.'}</p><p>Order <code>${d.id}</code>${d.provider_id && h`<br>NOWPayments payment <code>${d.provider_id}</code>`}${d.paid_atomic && h`<br>Arrived: ${m.units(d.asset, d.paid_atomic)}`}</p><p>${who(d)}</p><form method="post" action="${url}/deposits/${d.id}" class="row">${d.alert ? h`<button class="btn small" name="action" value="seen">I have dealt with this</button>` : h`${d.credit === 'review' && d.paid_atomic && d.paid_atomic !== '0' && h`<button class="btn small" name="action" value="credit">Add ${m.units(d.asset, d.paid_atomic)} to the account</button>`}<button class="btn small plain" name="action" value="close">Close without adding money</button>`}</form>${trail(d.id)}`, ''))}
 ${card('Latest deposits', q.deposits.length ? table(['Customer', 'Amount', 'State', 'Started'], q.deposits.map((d) => [who(d), d.credited_atomic ? m.units(d.asset, d.credited_atomic) : `$${d.price_usd} in ${m.symbol(d.asset)}`, d.credit === 'credited' ? 'Added' : d.credit === 'review' ? 'Needs a person' : d.credit === 'closed' ? 'Closed' : d.status === 'waiting' ? 'Waiting for payment' : DEP[d.status], when(d.created)])) : h`<p class="empty">No deposits yet.</p>`, { more: h`<small>${bad.length ? 'Books do not match' : 'Books match'}</small>` })}
 ${card('Finished withdrawals', q.finished.length ? table(['Customer', 'Amount', 'Result', 'Transaction or reason'], q.finished.map((r) => [who(r), m.units(r.asset, r.atomic_amount), { sent: 'Completed', rejected: 'Rejected', cancelled: 'Cancelled by customer' }[r.status], r.tx_ref || r.reason || ''])) : h`<p class="empty">None yet.</p>`)}

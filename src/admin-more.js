@@ -116,7 +116,7 @@ ${x.id && h`<fieldset class="panel"><legend>Send it</legend>${field('Send later,
   });
 
   // ---- My own account
-  const mePage = (req, msg) => show(req, 'My account', h`<p>${req.admin.name}, ${req.admin.email}, ${req.admin.role === 'super' ? 'super admin' : 'admin'}. Two-step login is on.</p><h2>Change my password</h2><form method="post" class="form">${field('Current password', 'old', { type: 'password', attrs: 'autocomplete="current-password"' })}${field('New password', 'password', { type: 'password', hint: 'At least 12 characters', attrs: PW })}<button class="btn">Change password</button></form><p>To move two-step login to a new phone, ask another super admin for a new setup link. If you are the only one, run the command in the setup guide on the server.</p>`, msg);
+  const mePage = (req, msg) => show(req, 'My account', h`<p>${req.admin.name}, ${req.admin.email}, ${req.admin.role === 'super' ? 'super admin' : 'admin'}. Two-step login is on.</p><h2>Change my password</h2><form method="post" class="form">${field('Current password', 'old', { type: 'password', attrs: 'autocomplete="current-password"' })}${field('New password', 'password', { type: 'password', hint: 'At least 12 characters', attrs: PW })}<button class="btn">Change password</button></form><p>${req.admin.role === 'super' && !req.admin.perms.includes('kyc_review') && h`</p><h2>Identity checks</h2><p>Even a super admin cannot open identity documents without this permission. Add it only if you will do the checks yourself.</p><form method="post" action="/admin/me/reviewer" class="form">${field('Current password', 'old', { type: 'password', attrs: 'autocomplete="current-password"' })}<button class="btn">Let me do identity checks</button></form><p>`}To move two-step login to a new phone, ask another super admin for a new setup link. If you are the only one, run the command in the setup guide on the server.</p>`, msg);
   admin.get('/me', (req, res) => res.send(mePage(req)));
   admin.post('/me', limit('mepw', 8, 15), async (req, res) => {
     const err = (await checkPassword(req.body.old || '', req.admin.password)) ? badPw(req.body.password) : 'Your current password is not right.';
@@ -124,6 +124,12 @@ ${x.id && h`<fieldset class="panel"><legend>Send it</legend>${field('Send later,
     run('UPDATE admins SET password=? WHERE id=?', await hashPassword(req.body.password), req.admin.id);
     endAll('admin', req.admin.id); endSession(req, res, 'admin'); startSession(res, 'admin', req.admin.id, 'full'); audit(req.admin, 'Changed own password');
     res.send(mePage(req, note('good', 'Password changed. Other devices are logged out.')));
+  });
+
+  admin.post('/me/reviewer', need('super'), limit('mepw', 8, 15), async (req, res) => {
+    if (!(await checkPassword(req.body.old || '', req.admin.password))) return res.status(400).send(mePage(req, note('bad', 'Your current password is not right.')));
+    run('UPDATE admins SET perms=? WHERE id=?', JSON.stringify([...new Set([...req.admin.perms, 'kyc_review'])]), req.admin.id); audit(req.admin, 'Gave themselves the identity reviewer permission');
+    res.redirect('/admin/verification');
   });
 
   // ---- System health

@@ -4,7 +4,8 @@ for (const form of document.querySelectorAll('[data-evidence-upload]')) {
   form.addEventListener('submit',async event=>{
     event.preventDefault();
     const file=input.files[0];
-    if(!file||file.size>5*1024*1024){status.textContent='Choose a JPEG or PNG image up to 5 MB.';return;}
+    const max=Number(form.dataset.max||10);
+    if(!file||file.size>max*1024*1024){status.textContent=`Choose a file up to ${max} MB.`;return;}
     button.disabled=true;status.textContent='Uploading…';
     try {
       const response=await fetch(form.action,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:file,credentials:'same-origin',redirect:'error'});
