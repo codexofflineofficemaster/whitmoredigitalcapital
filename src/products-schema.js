@@ -23,6 +23,17 @@ CREATE TABLE IF NOT EXISTS money_results(
   result_id TEXT NOT NULL, net TEXT NOT NULL, delta TEXT NOT NULL, value TEXT NOT NULL, created TEXT NOT NULL, UNIQUE(investment_id,month,result_id)
 );
 ${frozen('money_results')}
+CREATE TABLE IF NOT EXISTS money_conversions(
+  id TEXT PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE RESTRICT, from_asset TEXT NOT NULL, to_asset TEXT NOT NULL,
+  gave TEXT NOT NULL, got TEXT NOT NULL, fee TEXT NOT NULL, created TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS i_money_conversions ON money_conversions(customer_id,created);
+${frozen('money_conversions')}
+CREATE TABLE IF NOT EXISTS money_banks(payout_id TEXT PRIMARY KEY REFERENCES money_payouts(id) ON DELETE RESTRICT, box TEXT NOT NULL);
+${frozen('money_banks')}
+CREATE TABLE IF NOT EXISTS money_receipts(payout_id TEXT PRIMARY KEY REFERENCES money_payouts(id) ON DELETE RESTRICT, mime TEXT NOT NULL, box BLOB NOT NULL, by_admin INTEGER NOT NULL REFERENCES admins(id) ON DELETE RESTRICT, created TEXT NOT NULL);
+CREATE TRIGGER IF NOT EXISTS money_receipt_fixed BEFORE UPDATE ON money_receipts WHEN (SELECT status FROM money_payouts WHERE id=OLD.payout_id)<>'approved' BEGIN SELECT RAISE(ABORT,'immutable record'); END;
+CREATE TRIGGER IF NOT EXISTS money_receipt_kept BEFORE DELETE ON money_receipts BEGIN SELECT RAISE(ABORT,'immutable record'); END;
 -- The last prices and exchange rates of each day, so a balance can be valued on that day later.
 CREATE TABLE IF NOT EXISTS money_days(day TEXT PRIMARY KEY, prices TEXT NOT NULL, per_usd TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS money_notices(key TEXT PRIMARY KEY, created TEXT NOT NULL);

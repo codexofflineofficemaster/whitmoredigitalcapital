@@ -8,6 +8,7 @@ import { queue } from './mail.js';
 import { SITE_URL } from './env.js';
 import { report } from './health.js';
 import { searchNames, searchWallet, listsReady, refreshLists, plainName, sources, SOURCES } from './sanctions.js';
+import { sign } from './security.js';
 import { currentCase, caseDetails, caseValidity, expireCases, legalReviewer } from './verification.js';
 
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
@@ -92,14 +93,30 @@ export function saveLimits(admin, b) {
   ['check_large', 'check_day', 'check_count'].forEach((k, i) => setSetting(k, v[i]));
   audit(who, 'Changed transaction check levels', `One: $${v[0]}, one day: $${v[1]}, number a day: ${v[2]}`);
 }
+// ---- Bank accounts that money is sent to
+/** The account number is encrypted elsewhere. Here it is only a fingerprint, which is enough to see that two customers use the same one. */
+const accountKey = (p) => `bank:${sign(`account|${String(p.account).replace(/\W/g, '').toUpperCase()}|${String(p.swift || p.code || '').replace(/\W/g, '').toUpperCase().slice(0, 8)}`)}`;
+export const isAccountKey = (a) => String(a || '').startsWith('bank:');
+const payeeMatches = (p) => [[p.holder, 'account holder'], [p.bank, 'bank']].flatMap(([name, what]) => { const x = searchNames(name)[0]; return x ? [`The ${what} "${name}" may be ${x.listed}, on the ${SOURCES[x.source]?.name || x.source} list (${x.ref}).`] : []; });
+/** Whether the holder is the customer, their company or a name they gave us. Word order and missing middle names do not matter. */
+function ownAccount(customer, holder) {
+  const words = (s) => plainName(s).split(' ').filter(Boolean), h = words(holder);
+  return subjects(customer).some((s) => { const w = words(s.name), [few, many] = w.length < h.length ? [w, h] : [h, w]; return few.length > 0 && (few.length > 1 || many.length === 1) && few.every((x) => many.includes(x)); });
+}
 export const transactionCheck = (ref) => { const x = one('SELECT * FROM tx_checks WHERE ref=?', String(ref)); return x && { ...x, reasons: JSON.parse(x.reasons) }; };
 /**
  * Records one check for one movement and says whether it can go on. Asking again with the same ref returns the first answer.
  * It only reads and adds a row, so it can run inside another transaction.
  */
-export function checkTransaction({ customer, kind, ref, asset = '', usd = null, address = null }) {
+export function checkTransaction({ customer, kind, ref, asset = '', usd = null, address = null, payee = null }) {
   const old = transactionCheck(ref);
-  if (old) return old;
+  if (payee) address = accountKey(payee);
+  if (old) {
+    // A bank or its customer can be listed after the first look, so a payment that is not decided yet is compared again.
+    const late = payee && old.state === 'clear' ? payeeMatches(payee) : [];
+    if (late.length) { run("UPDATE tx_checks SET state='review',reasons=? WHERE ref=?", JSON.stringify(late), old.ref); alertTeam('A payment needs to be looked at.'); }
+    return late.length ? transactionCheck(ref) : old;
+  }
   const why = [], l = limits(), day = new Date(Date.now() - 864e5).toISOString(), k = currentCase(customer);
   const same = one("SELECT count(*) n,coalesce(sum(usd),0) usd FROM tx_checks WHERE customer_id=? AND kind=? AND created>? AND state<>'refused'", customer, kind, day);
   const cash = (n) => `$${Math.round(n).toLocaleString('en-US')}`;
@@ -117,7 +134,8 @@ export function checkTransaction({ customer, kind, ref, asset = '', usd = null, 
   if (kind === 'withdrawal') {
     const paidIn = one("SELECT coalesce(sum(usd),0) usd FROM tx_checks WHERE customer_id=? AND kind='deposit' AND created>?", customer, day).usd;
     if (usd >= 1000 && paidIn > 0 && usd >= paidIn * 0.8) why.push('Most of what was paid in during the last 24 hours is leaving again.');
-    if (address && one('SELECT 1 FROM tx_checks WHERE address=? AND customer_id<>?', address, customer)) why.push('Another customer has used the same address.');
+    if (address && one('SELECT 1 FROM tx_checks WHERE address=? AND customer_id<>?', address, customer)) why.push(`Another customer has used the same ${payee ? 'bank account' : 'address'}.`);
+    if (payee) why.push(...payeeMatches(payee), ...(ownAccount(customer, payee.holder) ? [] : [`The bank account belongs to ${payee.holder}, which is not a name on this customer account.`]));
   }
   if (why.length) state = 'review';
   if (matched(customer, "'true'")) { state = 'blocked'; why.unshift('A sanctions match on this customer was confirmed.'); }

@@ -10,6 +10,7 @@ import { one, setting } from './db.js';
 import { fromAtomic, balance } from './ledger.js';
 import { PROVIDERS, countryName } from './defaults.js';
 import { STEPS, step } from './company.js';
+import { sendFile } from './files.js';
 import { askNote } from './company-web.js';
 import { links } from './links.js';
 import { months, today, addDays } from './dates.js';
@@ -59,7 +60,7 @@ ${card('What happens next', h`<ol><li>You add your documents and send the applic
   const save = (req) => `${url}/${l.saveApplication(req.customer.id, req.body, req.loan?.id || req.body.id).id}`;
   account.get(`${url}/apply/:slug`, open, offer, (req, res) => res.send(form(req)));
   account.post(`${url}/apply/:slug`, open, offer, slow, act(form, save));
-  account.get(`${url}/file/:file`, open, slow, (req, res) => sendFile(res, () => l.readFile(req.params.file, { customer: req.customer.id })));
+  account.get(`${url}/file/:file`, open, slow, (req, res) => sendFile(res, (f) => `loan-${f.kind}`, () => l.readFile(req.params.file, { customer: req.customer.id })));
   account.get(`${url}/:id/change`, open, own, (req, res) => res.send(form(req)));
   account.post(`${url}/:id/change`, open, own, slow, act(form, save));
 
@@ -99,11 +100,6 @@ ${['approved', 'pledged'].includes(x.status) ? card('Your terms', h`${terms(x, s
   account.post(`${url}/:id/pledge`, open, own, slow, act(detail, (r) => { const amount = String(r.body.amount || '').trim(); return step(r.customer, 'loan_pledge', { id: r.loan.id, amount }, `Pledge ${amount} ${m.symbol(r.loan.pledge_asset)} for the ${name(r)}`, r.body.key, here(r)); }));
   account.post(`${url}/:id/repay`, open, own, slow, act(detail, (r) => { const amount = r.body.all === '1' ? 'all' : String(r.body.amount || '').trim(); return step(r.customer, 'loan_repay', { id: r.loan.id, asset: r.body.asset, amount }, `Repay ${amount === 'all' ? 'everything' : `${amount} USDT`} of the ${name(r)}`, r.body.key, here(r)); }));
 }
-/** Always a download with a fixed name, so a file can never run as a page of ours. */
-function sendFile(res, read) {
-  try { const f = read(); res.set({ 'Content-Type': f.mime, 'Content-Disposition': `attachment; filename="loan-${f.kind}.${{ 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png' }[f.mime]}"`, 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'none'; sandbox" }).send(f.body); } catch (e) { if (!e.status) throw e; res.status(e.status).send(e.message); }
-}
-
 export function loanAdmin(admin, show) {
   const url = '/admin/loans', perm = need('loans'), who = (r) => h`<b>${r.company || r.name}</b><br><small>${r.email}</small>`, slow = limit('loan-desk', 200, 60, (r) => r.admin.id);
   const rows = (list, last, empty) => (list.length ? h`<ul class="list">${list.map((x) => h`<li><div><a href="${url}/${x.id}"><b>${l.usd(x.amount || x.asked)}</b>, ${x.plan_name}</a><br><small>${x.company || x.name}, ${x.email}</small></div><span>${last(x)}</span></li>`)}</ul>` : h`<p class="empty">${empty}</p>`);
@@ -136,7 +132,7 @@ ${card('What happened', h`<ul class="list">${m.events(x.id).map((e) => h`<li><di
   const found = (req, _res, next) => (l.loan(req.params.id) && l.loan(req.params.id).status !== 'draft' ? next() : next('route'));
   admin.get('/loans', perm, (req, res) => res.send(screen(req)));
   admin.post('/loans/rules', need('super'), slow, act(screen, (r) => l.saveLoanRules(r.admin.id, r.body)));
-  admin.get('/loans/file/:file', perm, slow, (req, res) => sendFile(res, () => l.readFile(req.params.file, { admin: req.admin.id })));
+  admin.get('/loans/file/:file', perm, slow, (req, res) => sendFile(res, (f) => `loan-${f.kind}`, () => l.readFile(req.params.file, { admin: req.admin.id })));
   admin.get('/loans/:id', perm, found, (req, res) => res.send(detail(req)));
   admin.post('/loans/:id/decide', perm, found, slow, act(detail, (r) => l.decide(r.admin.id, r.params.id, r.body.action, r.body)));
   admin.post('/loans/:id/summary', perm, found, limit('loan-ai', 20, 60, (r) => r.admin.id), act(detail, (r) => l.summarise(r.params.id)));

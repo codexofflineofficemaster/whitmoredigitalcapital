@@ -1,10 +1,11 @@
 /**
  * Investment plans and fixed terms on the real ledger.
+ * The money stays in the currency that the customer chose, and each percentage is applied to that amount.
  * A plan's return is only ever its published monthly result after costs, up or down. A month without a result stays open: it is never treated as zero.
  * A fixed term pays the rate that was published on the day the customer joined.
  */
 import { all, one, run, now, plans, setting, setSetting, audit } from './db.js';
-import { fail, atomic, move, balance, toAtomic } from './ledger.js';
+import { isCash, fail, atomic, move, balance, toAtomic } from './ledger.js';
 import { ready, superAdmin, log, tell, symbol, units, network, UUID, dollars } from './money.js';
 import { identified } from './compliance.js';
 import { links } from './links.js';
@@ -12,8 +13,6 @@ import { today, addDays, addMonths, nextMonth, daysBetween, months } from './dat
 import { date } from './html.js';
 import { report } from './health.js';
 
-/** Plan results are counted in US dollars, so plans hold dollar coins. Otherwise a price change would be counted twice. Fixed terms take any coin. */
-export const fits = (kind, asset) => kind === 'fixed' || symbol(asset) === 'USDT';
 export const investOpen = () => setting('invest_on') === '1';
 export const planLength = (p) => p.months ?? (parseInt(p.term, 10) || 0);
 /** What a customer can join today. A fixed term needs a published rate. */
@@ -56,7 +55,6 @@ export function join(customer, { kind, slug, asset, amount, id }) {
   const p = ['invest', 'fixed'].includes(kind) && offers(kind).find((x) => x.slug === slug);
   if (!p) fail('That plan is not open. Choose another one.');
   const n = toAtomic(asset, String(amount || '').trim());
-  if (!fits(kind, asset)) fail('Investment plans take USDT, because their results are counted in US dollars.');
   const usd = dollars(asset, n);
   if (usd === null) fail(`There is no current price for ${symbol(asset)}, so we cannot check the smallest amount. Try again in a few minutes.`, 503);
   if (usd < p.minimum) fail(`The smallest amount for ${p.name} is $${p.minimum.toLocaleString('en-US')}. This is worth about $${usd.toFixed(2)}.`);
@@ -69,7 +67,7 @@ export function join(customer, { kind, slug, asset, amount, id }) {
       id, customer, kind, p.slug, p.name, planLength(p), kind === 'fixed' ? String(p.rate) : null, kind === 'fixed' ? p.exit : null, asset, String(n), usd.toFixed(2), String(n), now(), now());
     log(id, `customer:${customer}`, 'joined');
     const words = {
-      plan: p.name, amount: `${units(asset, n)} on ${network(asset)}`, term: months(planLength(p)),
+      plan: p.name, amount: `${units(asset, n)}${isCash(asset) ? '' : ` on ${network(asset)}`}`, term: months(planLength(p)),
       start: kind === 'fixed' ? 'The day you sign' : 'The first day of the month after you sign', end: `${months(planLength(p))} after the start`,
       fee: kind === 'fixed' ? 'None. Leaving early costs part of the return' : `${setting('management_fee')}% a year, taken before each monthly result is published`,
       result: kind === 'fixed' ? `${p.rate}% a year, paid at the end` : 'The published monthly result after costs, which can be negative',

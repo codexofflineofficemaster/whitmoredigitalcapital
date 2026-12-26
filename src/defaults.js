@@ -25,7 +25,7 @@ export const SETTINGS = {
   job_chat_provider: 'anthropic', job_chat_mode: 'auto',
   admin_2fa: '1',
   check_large: '10000', check_day: '20000', check_count: '5', proof_on: '1',
-  nowpayments_test_mode: 'off', nowpayments_sandbox_key: '', nowpayments_key: '', nowpayments_ipn: '', nowpayments_min: '', money_on: '0', invest_on: '0', loans_on: '0', loan_ai: '', money_two_person: '1',
+  nowpayments_test_mode: 'off', nowpayments_sandbox_key: '', nowpayments_key: '', nowpayments_ipn: '', nowpayments_min: '', money_on: '0', invest_on: '0', convert_on: '1', convert_fee: '0', bank_on: '1', crypto_fee: '0', crypto_fee_usd: '1', bank_fee: '1.4', bank_fee_usd: '20', network_costs: '{}', provider_cost: '1', loans_on: '0', loan_ai: '', money_two_person: '1',
   telegram_token: '', telegram_bot: '', telegram_offset: '', telegram_public: '1', telegram_ask: '1',
   whatsapp_phone: '', whatsapp_account: '', whatsapp_token: '', whatsapp_secret: '', whatsapp_verify: '', whatsapp_number: '', whatsapp_hook: '', whatsapp_public: '1', whatsapp_ask: '0',
 };

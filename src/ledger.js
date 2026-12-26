@@ -4,13 +4,17 @@
  */
 import { randomUUID, createHash } from 'node:crypto';
 import { db, one, all, run, now } from './db.js';
-import { usdPrice, fx } from './market.js';
+import { usdPrice, fx, CASH } from './market.js';
+export { CASH };
 
-/** Decimal places for each coin on each network. The network matters: the same coin can differ between them. */
+/** Decimal places for each coin on each network. The network matters: the same coin can differ between them. Money balances such as USD:cash exist only inside an account. */
 export const ASSETS = Object.freeze({
   'BTC:bitcoin': 8, 'ETH:ethereum': 18, 'LTC:litecoin': 8, 'DOGE:dogecoin': 8, 'SOL:solana': 9, 'TRX:tron': 6, 'BNB:bsc': 18,
   'USDT:tron': 6, 'USDT:ethereum': 6, 'USDT:solana': 6, 'USDT:bsc': 18,
+  'USDC:ethereum': 6, 'USDC:solana': 6, 'DAI:ethereum': 18, 'BCH:bitcoincash': 8, 'ADA:cardano': 6, 'AVAX:avalanche': 18, 'LINK:ethereum': 18,
+  ...Object.fromEntries(CASH.map((c) => [`${c}:cash`, 2])),
 });
+export const isCash = (asset) => asset.endsWith(':cash');
 export const fail = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
 export function toAtomic(asset, amount) {
   if (!Object.hasOwn(ASSETS, asset)) fail('Choose a coin from the list.');

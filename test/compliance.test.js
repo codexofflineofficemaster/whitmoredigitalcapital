@@ -111,6 +111,16 @@ test('payments: ordinary ones pass, unusual ones wait, listed addresses are neve
   loadLists({ eu: [{ ref: 'E1', names: ['Somebody Listed'], wallets: ['0x1111111111111111111111111111111111111111'] }] }); assert.equal(c.transactionClear('one'), false); loadLists();
 });
 
+test('bank payments: another name, a shared account or a listed holder waits, and converting needs an identity check', async () => {
+  const id = customer('Paying Person'), other = customer('Paying Person'); approve(legal, id); approve(legal, other);
+  const payee = (more) => ({ holder: 'Exampleson Testa', bank: 'Invented Savings', country: 'France', account: 'FR76 3000 1', swift: 'INVEFRPP', ...more }), pay = (more, who = id, ref = randomUUID()) => c.checkTransaction({ customer: who, kind: 'withdrawal', ref, asset: 'EUR:cash', usd: 50, payee: payee(more) });
+  const own = pay({}, id, 'bank-1'); assert.equal(own.state, 'clear'); assert.ok(c.isAccountKey(own.address) && !own.address.includes('3000'));
+  assert.match(pay({ holder: 'Orla Brindlewick', account: 'FR11' }).reasons.join(), /not a name on this customer/); assert.match(pay({ account: 'fr7630001' }, other).reasons.join(), /same bank account/);
+  // Listed after the first look: the payment that was clear now waits.
+  loadLists({ eu: [{ ref: 'B1', kind: 'other', names: ['Invented Savings'] }] }); const late = pay({}, id, 'bank-1'); assert.equal(late.state, 'review'); assert.match(late.reasons.join(), /The bank "Invented Savings" may be/); assert.equal(c.transactionClear('bank-1'), false); loadLists();
+  assert.throws(() => c.identified(customer('Nobody Yet')), /identity check/);
+});
+
 const PDF = Buffer.from(`%PDF-1.4\n${'x'.repeat(60)}\n%%EOF`);
 const plan = () => plans('invest')[0].slug;
 const result = (month, change, more = {}) => ({ plan: plan(), month, start: '100,000', change, costs: '250', note: '', ...more });
