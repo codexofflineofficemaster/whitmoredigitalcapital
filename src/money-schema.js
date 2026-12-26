@@ -22,6 +22,11 @@ CREATE TRIGGER IF NOT EXISTS money_entries_closed BEFORE INSERT ON money_entries
 ${frozen('money_accounts')}
 ${frozen('money_journal', 'WHEN OLD.posted=1')}
 ${frozen('money_entries')}
+-- What a coin was worth when each entry was made, for statements and tax records. An entry made without a current price has no row.
+CREATE TABLE IF NOT EXISTS money_prices(journal_id TEXT PRIMARY KEY REFERENCES money_journal(id) ON DELETE RESTRICT, usd TEXT NOT NULL, fx_day TEXT);
+CREATE TABLE IF NOT EXISTS money_fx(day TEXT PRIMARY KEY, per_usd TEXT NOT NULL);
+${frozen('money_prices')}
+${frozen('money_fx')}
 CREATE TABLE IF NOT EXISTS money_deposits(
   id TEXT PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE RESTRICT,
   parent_id TEXT REFERENCES money_deposits(id) ON DELETE RESTRICT,
