@@ -23,7 +23,7 @@ export const SETTINGS = {
   job_marketing_provider: 'anthropic', job_marketing_mode: 'manual', job_research_provider: 'anthropic', rates_weekly: '0', ai_notes: '',
   guide_weekly: '0', guide_topics: '', guide_next: '0', alert_email: '', push_public: '', push_private: '',
   job_chat_provider: 'anthropic', job_chat_mode: 'auto',
-  admin_2fa: '1',
+  admin_2fa: '1', doc_remind_days: '3',
   nowpayments_test_mode: 'off', nowpayments_sandbox_key: '',
   telegram_token: '', telegram_bot: '', telegram_offset: '', telegram_public: '1', telegram_ask: '1',
   whatsapp_phone: '', whatsapp_account: '', whatsapp_token: '', whatsapp_secret: '', whatsapp_verify: '', whatsapp_number: '', whatsapp_hook: '', whatsapp_public: '1', whatsapp_ask: '0',
@@ -32,7 +32,7 @@ export const PROVIDERS = { anthropic: 'Anthropic', openai: 'OpenAI', deepseek: '
 export const JOBS = { chat: 'Live chat, Telegram and WhatsApp', support: 'Email and support tickets', sales: 'Sales questions', marketing: 'Marketing articles' };
 export const MODES = { auto: 'Auto', semi: 'Semi-auto', manual: 'Manual' };
 export const PERMS = {
-  tickets: 'Tickets and chat', remove: 'Delete tickets and chats', customers: 'Customers', plans: 'Plans and loans', content: 'Pages and articles', email: 'Email designs and outbox',
+  tickets: 'Tickets and chat', remove: 'Delete tickets and chats', customers: 'Customers', documents: 'Customer documents and templates', plans: 'Plans and loans', content: 'Pages and articles', email: 'Email designs and outbox',
   kyc_review: 'Designated legal identity reviewer (sensitive evidence)', sandbox_money: 'Simulated funds review',
   contacts: 'Newsletters and contacts', ai: 'AI settings', settings: 'Company, email server, messaging apps and countries', audit: 'Activity log',
 };
@@ -83,6 +83,7 @@ export const TEMPLATES = {
   newsletter: { subject: 'Confirm your subscription', body: 'Hello,\n\nPlease confirm that you want the Whitmore Digital Capital newsletter.\n\n[Yes, subscribe me]({{link}})\n\nThe link works for 30 days. If you did not ask for this, ignore this message and you will not hear from us again.' },
   received: { subject: '[{{ref}}] We have your message', body: 'Hello {{name}},\n\nThank you for writing. Your message is with our team, and your reference is **{{ref}}**.\n\nReply to this email to add anything else.' },
   alert: { subject: 'New {{kind}} ticket {{ref}}', body: 'A new {{kind}} message has arrived by {{channel}}.\n\n[Open {{ref}}]({{link}})' },
+  document: { subject: '{{subject}}', body: 'Hello {{name}},\n\n{{message}}\n\n[Open my documents]({{link}})\n\nYou will be asked to log in first. We never ask you to sign by email.' },
   reply: { subject: '[{{ref}}] {{subject}}', body: '{{message}}\n\n{{signature}}\n\nYour reference is {{ref}}. Reply to this email to continue.' },
 };
 

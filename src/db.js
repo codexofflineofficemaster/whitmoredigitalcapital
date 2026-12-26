@@ -14,6 +14,7 @@ import { termSchema } from './sandbox-product-terms-schema.js';
 import { crmSchema } from './sandbox-crm-schema.js';
 import { reversalSchema } from './sandbox-reversal-schema.js';
 import { nowpaymentsTestSchema } from './nowpayments-test-schema.js';
+import { documentStore } from './document-schema.js';
 
 export const db = new DatabaseSync(process.env.DB_FILE || path.join(DATA_DIR, 'whitmore.db'));
 db.exec(`
@@ -177,5 +178,6 @@ try {
   const done = one('PRAGMA user_version').user_version;
   STEPS.slice(done).forEach((step) => step());
   if (done < STEPS.length) db.exec(`PRAGMA user_version=${STEPS.length}`);
+  documentStore(db); run('INSERT OR IGNORE INTO templates VALUES(?,?,?)', 'document', TEMPLATES.document.subject, TEMPLATES.document.body);
   db.exec('COMMIT');
 } catch (e) { db.exec('ROLLBACK'); throw e; }

@@ -19,6 +19,7 @@ import { card } from './panel.js';
 import { icon } from './art.js';
 import { market, fx, news } from './market.js';
 import { headlines, line } from './marketpages.js';
+import { documentsCard } from './documents-web.js';
 
 const cash = (n, cur) => new Intl.NumberFormat('en-US', { style: 'currency', currency: cur, maximumFractionDigits: n > 0 && n < 10 ? 4 : 2, minimumFractionDigits: 2 }).format(n);
 /** Prices in the customer's home currency when today's exchange rate is known, and in US dollars when it is not. */
@@ -44,7 +45,7 @@ export function dashboard(account, tabs) {
 ${sandboxEnabled()?sandboxSummary(c.id):card('', h`<small>Total balance</small><p class="sum">${cash(0, c.currency)}<i>${btc ? '0 BTC' : ''}</i></p><dl class="split3"><div><dt>Investment plans</dt><dd>${cash(0, c.currency)}</dd></div><div><dt>Fixed terms</dt><dd>${cash(0, c.currency)}</dd></div><div><dt>Loans to repay</dt><dd>${cash(0, c.currency)}</dd></div></dl><div class="row">${off('down', 'Deposit')}${off('plans', 'Invest')}${off('loan', 'Borrow')}${off('up', 'Withdraw')}</div>${later}`, { cls: 'dark balance' })}
 ${card('Markets', chart(m), { more: h`<a href="/account/markets">All prices</a>` })}
 ${stories.length > 0 && card('Crypto news', h`${headlines(stories)}<p class="fine">Headlines link to the publishers' own websites.</p>`, { more: h`<a href="/news">More news</a>` })}</div>
-<div>${card('Get your account ready', h`<progress class="progress" max="${steps.length}" value="${done}">${done} of ${steps.length}</progress><ul class="ready">${steps.map(([d, t, x, u]) => h`<li class="${d ? 'done' : ''}"><span class="tick">${icon('check')}</span><div><b>${!d && u ? h`<a href="${u}">${t}</a>` : t}</b><small>${x}</small></div>${!d && t.startsWith('Confirm your email') && h`<form method="post" action="/account/verify"><button class="linkish">Send again</button></form>`}</li>`)}</ul>`, { more: h`<small>${done} of ${steps.length} done</small>` })}
+<div>${documentsCard(c.id)}${card('Get your account ready', h`<progress class="progress" max="${steps.length}" value="${done}">${done} of ${steps.length}</progress><ul class="ready">${steps.map(([d, t, x, u]) => h`<li class="${d ? 'done' : ''}"><span class="tick">${icon('check')}</span><div><b>${!d && u ? h`<a href="${u}">${t}</a>` : t}</b><small>${x}</small></div>${!d && t.startsWith('Confirm your email') && h`<form method="post" action="/account/verify"><button class="linkish">Send again</button></form>`}</li>`)}</ul>`, { more: h`<small>${done} of ${steps.length} done</small>` })}
 ${m.coins.length > 0 && card('Watchlist', watch({ ...m, coins: m.coins.slice(0, 5) }), { more: h`<a href="/account/markets">See all</a>` })}
 ${card('Messages', chats.length ? h`<ul class="list">${chats.map((t) => h`<li><a href="/account/messages/${t.id}">${t.subject}</a><span>${t.status === 'waiting' ? 'We have answered' : 'Waiting for us'}</span></li>`)}</ul>` : h`<p>No open conversations. <a href="/account/messages">Ask a question</a></p>`, { more: chats.length > 0 && h`<a href="/account/messages">All</a>` })}</div></div>`));
   });

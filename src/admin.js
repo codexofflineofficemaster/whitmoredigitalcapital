@@ -24,6 +24,7 @@ import { messaging } from './messaging.js';
 import { CHANNELS, LIVE, blocked, channelName, outside, aiBarred } from './channels.js';
 import { personalData, closeAccount, hasRetainedRecords } from './privacy.js';
 import { platformAdmin } from './platform-web.js';
+import { documentAdmin, customerDocumentsCard } from './documents-web.js';
 import { sandboxEnabled } from './platform-ledger.js';
 import { history, sendReply, addMessage, answer, ref, mayDelete, deleteTickets } from './tickets.js';
 import { ofTicket, ofCustomer, addNote, dropNote, notesCard } from './people.js';
@@ -36,7 +37,7 @@ export const admin = Router();
 const bare = (_req, title, body, msg) => gate(title, body, msg);
 // Heading, then: address, name, permission, icon.
 const MENU = [['', [['/admin', 'Overview', null, 'home']]],
-  ['Support', [['/admin/chat', 'Live chat', 'tickets', 'chat'], ['/admin/tickets', 'Tickets', 'tickets', 'ticket'], ['/admin/replies', 'Saved replies', 'tickets', 'reply'], ['/admin/apps', 'Messaging apps', 'settings', 'send'], ['/admin/customers', 'Customers', 'customers', 'people']]],
+  ['Support', [['/admin/chat', 'Live chat', 'tickets', 'chat'], ['/admin/tickets', 'Tickets', 'tickets', 'ticket'], ['/admin/replies', 'Saved replies', 'tickets', 'reply'], ['/admin/apps', 'Messaging apps', 'settings', 'send'], ['/admin/customers', 'Customers', 'customers', 'people'], ['/admin/documents', 'Documents', 'documents', 'page']]],
   ['Compliance and finance', [['/admin/platform-status', 'Platform availability', 'super', 'list'], ['/admin/verification', 'Identity review', 'kyc_review', 'shield'], ...(PROD || sandboxEnabled() ? [['/admin/sandbox/nowpayments', 'Payment gateway (test)', PROD ? 'super' : 'sandbox_money', 'wallet']] : []), ...(sandboxEnabled() ? [['/admin/sandbox', 'Sandbox finance', 'sandbox_money', 'wallet'], ['/admin/sandbox/company', 'Company rehearsal', 'kyc_review', 'shield']] : [])]],
   ['Products', [['/admin/plans', 'Plans and loans', 'plans', 'plans'], ['/admin/rates', 'Competitors', 'plans', 'scale']]],
   ['Website', [['/admin/pages', 'Pages', 'content', 'page'], ['/admin/articles', 'Articles', 'content', 'book'], ['/admin/market', 'Prices and news', 'content', 'chart']]],
@@ -101,6 +102,7 @@ admin.use((req, res, next) => { if (!req.admin && req.path === '/chat') setCooki
 staffChat(admin);
 messaging(admin, (...a) => show(...a));
 adminMore(admin, { show, table, stopped });
+documentAdmin(admin, { show, table, stopped });
 platformAdmin(admin, show);
 admin.post('/logout', (req, res) => { endSession(req, res, 'admin'); res.redirect('/admin/login'); });
 
@@ -211,7 +213,7 @@ admin.get('/customers/:id', need('customers'), (req, res) => {
   if (!c) return res.status(404).send(show(req, 'Customer not found', ''));
   const t = all('SELECT * FROM tickets WHERE customer_id=? ORDER BY id DESC', c.id);
   res.send(show(req, c.company || c.name, h`<dl class="facts"><div><dt>Contact</dt><dd>${c.name}, ${c.email}</dd></div><div><dt>Account</dt><dd>${c.kind === 'company' ? 'Company' : 'Individual'}</dd></div><div><dt>Country</dt><dd>${countryName(c.country)}</dd></div><div><dt>Home currency</dt><dd>${c.currency}</dd></div><div><dt>Email</dt><dd>${c.verified ? 'Confirmed' : 'Not confirmed'}</dd></div><div><dt>Two-step login</dt><dd>${c.totp ? 'On' : 'Off'}</dd></div><div><dt>Accepted terms</dt><dd>${c.accepted || when(c.created)}</dd></div></dl>
-<form method="post" class="row"><button class="btn ${c.disabled ? '' : 'danger'}" name="do" value="${c.disabled ? 'enable' : 'disable'}">${c.disabled ? 'Allow log in again' : 'Block this account'}</button>${c.totp && h`<button class="btn plain" name="do" value="no2fa">Remove two-step login</button>`}</form><p class="row">${req.admin.can('tickets') && h`<a href="/admin/write?to=${c.id}">Write to them</a>`}<a href="/admin/customers/${c.id}/data">Download their information</a></p>${card(`Notes about ${c.name}`, notesCard(ofCustomer(c), `/admin/customers/${c.id}/notes`, req.admin))}<h2>Tickets</h2>${table(['Reference', 'Subject', 'Status'], t.map((x) => [ref(x.id), req.admin.can('tickets') ? h`<a href="/admin/tickets/${x.id}">${x.subject}</a>` : x.subject, ST[x.status]]), 'No tickets yet.')}<h2>Close this account</h2><p>Deletes the account and its messages for good. Complaints are kept. Do this only when the customer asked and you have checked that it is them.</p><form method="post" class="form">${field('Type their email address to confirm', 'confirm', { type: 'email', attrs: 'autocomplete="off"' })}<button class="btn danger" name="do" value="close">Close and delete</button></form>`));
+<form method="post" class="row"><button class="btn ${c.disabled ? '' : 'danger'}" name="do" value="${c.disabled ? 'enable' : 'disable'}">${c.disabled ? 'Allow log in again' : 'Block this account'}</button>${c.totp && h`<button class="btn plain" name="do" value="no2fa">Remove two-step login</button>`}</form><p class="row">${req.admin.can('tickets') && h`<a href="/admin/write?to=${c.id}">Write to them</a>`}<a href="/admin/customers/${c.id}/data">Download their information</a></p>${card(`Notes about ${c.name}`, notesCard(ofCustomer(c), `/admin/customers/${c.id}/notes`, req.admin))}${customerDocumentsCard(c, req.admin)}<h2>Tickets</h2>${table(['Reference', 'Subject', 'Status'], t.map((x) => [ref(x.id), req.admin.can('tickets') ? h`<a href="/admin/tickets/${x.id}">${x.subject}</a>` : x.subject, ST[x.status]]), 'No tickets yet.')}<h2>Close this account</h2><p>Deletes the account and its messages for good. Complaints and signed documents are kept. Do this only when the customer asked and you have checked that it is them.</p><form method="post" class="form">${field('Type their email address to confirm', 'confirm', { type: 'email', attrs: 'autocomplete="off"' })}<button class="btn danger" name="do" value="close">Close and delete</button></form>`));
 });
 admin.get('/customers/:id/data', need('customers'), (req, res) => {
   const id = Number(req.params.id) || 0;
@@ -354,7 +356,7 @@ admin.post('/contacts', need('contacts'), (req, res) => {
 });
 
 // ---- Email designs and outbox
-const TN = { verify: 'Confirm email', reset: 'Reset password', invite: 'Admin invitation', received: 'Message received', reply: 'Ticket reply', newsletter: 'Confirm newsletter', alert: 'New ticket, to your team' };
+const TN = { verify: 'Confirm email', reset: 'Reset password', invite: 'Admin invitation', received: 'Message received', reply: 'Ticket reply', newsletter: 'Confirm newsletter', alert: 'New ticket, to your team', document: 'Documents to sign, reminders and signed copies' };
 const emailPage = (req, msg) => show(req, 'Email', h`<h2>Designs</h2><p>Words in double braces, such as <code>{{name}}</code>, are filled in when the email is sent.</p>${all('SELECT * FROM templates').map((t) => h`<details class="edit"><summary><b>${TN[t.key]}</b></summary><form method="post" class="form"><input type="hidden" name="key" value="${t.key}">${field('Subject', 'subject', { value: t.subject })}${area('Message', 'body', t.body, { rows: 9 })}<div class="row"><button class="btn">Save</button><a href="/admin/email/preview/${t.key}" target="_blank">Preview the saved design</a></div></form></details>`)}<h2>Outbox</h2>${table(['To', 'Subject', 'State', 'Created'], all('SELECT * FROM outbox ORDER BY id DESC LIMIT 100').map((m) => [m.recipient, m.subject, m.status === 'sent' ? 'Sent' : m.status === 'skipped' ? 'Not sent, they unsubscribed' : m.status === 'failed' ? `Failed: ${m.error}` : m.error ? `Trying again. ${m.error}` : setting('smtp_host') ? 'Sending' : 'Waiting for email server', when(m.created)]), 'No emails yet.')}<form method="post" action="/admin/email/retry"><button class="btn small plain">Retry failed emails</button></form>`, msg);
 admin.get('/email', need('email'), (req, res) => res.send(emailPage(req)));
 admin.get('/email/preview/:key', need('email'), (req, res) => { const t = one('SELECT * FROM templates WHERE key=?', req.params.key); res.set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'").send(design((t?.body || '').replace(/\{\{link\}\}/g, 'https://example.com').replace(/\{\{(\w+)\}\}/g, '[$1]'))); });
