@@ -80,7 +80,6 @@ export function platformAdmin(admin,show) {
     if(!req.admin?.totp||setting('admin_2fa')==='0')return res.status(403).send('Two-step login required.');
     const sandbox=sandboxEnabled();
     const modules=[
-      ['Deposits and withdrawals','/admin/money'],
       ['Crypto wallet and reconciliation','/admin/sandbox'],
       ['Investment and loan review','/admin/sandbox/products'],
       ['Documents and agreements','/admin/sandbox/documents'],
@@ -94,7 +93,7 @@ export function platformAdmin(admin,show) {
       ${card('Payment gateway',h`<p>Official NOWPayments test API: ${testEnvironment()?h`<a href="/admin/sandbox/nowpayments">Configure or run provider tests</a>`:'Unavailable on this instance'}. Live payment collection is disabled.</p>`)}
       ${card('Identity verification',h`<p>${v.verificationEnabled()?h`Fictional evidence only. <a href="/admin/verification">Designated legal reviewers</a>.`:'Not open. Real identity evidence must not be uploaded.'}</p>`)}
       ${card('Development modules',h`<ul class="list">${modules.map(([name,url])=>h`<li><strong>${name}</strong><p>${sandbox?h`<a href="${url}">Open internal rehearsal</a> (fictional records only)`:'Not open on this site. Internal development workflow only.'}</p></li>`)}</ul>`)}
-      ${card('Customer access',h`<p>Customer deposits, withdrawals and investment services remain closed. Provider tests do not update any customer balances.</p>`) }
+      ${card('Customer access',h`<p>Customer deposits, withdrawals and investment services are switched on under <a href="/admin/money">Deposits and withdrawals</a>. Investments and loans are not open.</p>`)}
     `));
   });
   const url='/verification';

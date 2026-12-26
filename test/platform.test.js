@@ -35,9 +35,9 @@ function approveFictionalIdentity(id){
 
 
 test('append-only schema migration preserves all eleven historic steps',()=>{
-  assert.equal(STEPS.length,22);
+  assert.equal(STEPS.length,21);
   assert.equal(sha(STEPS.slice(0,11).map(String).join()).slice(0,16),'64aee830de57773b');
-  assert.equal(one('PRAGMA user_version').user_version,22);
+  assert.equal(one('PRAGMA user_version').user_version,21);
   assert.equal(one('PRAGMA foreign_keys').foreign_keys,1);
 });
 
@@ -347,12 +347,12 @@ test('test statements isolate customer records, reconciliation identifies except
  assert.throws(()=>run("UPDATE sandbox_jobs SET result='other' WHERE id=?",job),/immutable/);
  delete process.env.WHITMORE_SANDBOX;
 });
-test('production runs the sandbox only when its switch is set, and only for listed test accounts',async()=>{
+test('production runs the sandbox only when its switch is set, and never shows practice money to customers',async()=>{
  const {execFileSync}=await import('node:child_process');
  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'wdc-prod-block-'));
  try{
-  const result=execFileSync(process.execPath,['--input-type=module','-e',"import {sandboxEnabled} from './src/platform-ledger.js';import {verificationEnabled} from './src/verification.js';import {moneyOpen} from './src/money.js';import {setSetting} from './src/db.js';const on=[sandboxEnabled(),verificationEnabled()],c={email:'tester@example.test'},before=moneyOpen(c);setSetting('money_testers','Tester@example.test');const listed=moneyOpen(c),other=moneyOpen({email:'visitor@example.test'});process.env.WHITMORE_SANDBOX='0';console.log(JSON.stringify([...on,before,listed,other,sandboxEnabled(),moneyOpen(c)]));"],{cwd:process.cwd(),env:{...process.env,NODE_ENV:'production',DATA_DIR:tmp,DB_FILE:path.join(tmp,'test.db'),APP_SECRET:'x'.repeat(40),WHITMORE_SANDBOX:'1',WHITMORE_KYC_ENABLED:'1',WHITMORE_KYC_KEY:'e'.repeat(64)},encoding:'utf8'});
-  assert.deepEqual(JSON.parse(result),[true,true,false,true,false,false,false]);
+  const result=execFileSync(process.execPath,['--input-type=module','-e',"import {sandboxEnabled} from './src/platform-ledger.js';import {verificationEnabled} from './src/verification.js';import {practice} from './src/money.js';console.log(JSON.stringify([sandboxEnabled(),verificationEnabled(),practice({id:1,email:'visitor@example.test'})]));"],{cwd:process.cwd(),env:{...process.env,NODE_ENV:'production',DATA_DIR:tmp,DB_FILE:path.join(tmp,'test.db'),APP_SECRET:'x'.repeat(40),WHITMORE_SANDBOX:'1',WHITMORE_KYC_ENABLED:'1',WHITMORE_KYC_KEY:'e'.repeat(64)},encoding:'utf8'});
+  assert.deepEqual(JSON.parse(result),[true,true,false]);
  }finally{fs.rmSync(tmp,{recursive:true,force:true});}
 });
 

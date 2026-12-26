@@ -54,13 +54,6 @@ function reconcileInside(){
   if(j?.posted!==1)exceptions.push({kind:'settlement_missing_journal',reference:r.id});
  }
  for(const i of all("SELECT i.request_id,i.state FROM sandbox_wallet_intents i LEFT JOIN sandbox_wallet_reversals v ON v.request_id=i.request_id WHERE i.state IN ('exception','expired','payout_failed','post_settlement_exception') AND (v.status IS NULL OR v.status<>'completed')"))exceptions.push({kind:'fixture_'+i.state,reference:i.request_id});
- for(const d of all("SELECT id,credit,credited_atomic,journal_id,alert,status FROM money_deposits")){
-  if(d.credit==='review'||d.alert||(d.status==='unverified'&&d.credit!=='closed'))exceptions.push({kind:d.alert?'deposit_alert':d.status==='unverified'?'deposit_unverified':'deposit_review',reference:d.id});
-  if(d.credit==='credited'){
-   const line=one("SELECT e.delta FROM sandbox_entries e JOIN sandbox_journal j ON j.id=e.journal_id JOIN sandbox_accounts a ON a.id=e.account_id WHERE j.id=? AND j.posted=1 AND j.reference=? AND a.bucket='available'",d.journal_id,d.id);
-   if(line?.delta!==d.credited_atomic)exceptions.push({kind:'deposit_credit_mismatch',reference:d.id});
-  }
- }
  return {notice:'SANDBOX INTERNAL RECONCILIATION ONLY — NOT A CUSTODY OR RESERVE AUDIT',generated:now(),assets:[...assetSums].map(([asset,total])=>({asset,atomic_sum:total.toString()})),exceptions,ok:exceptions.length===0};
 }
 export function reconcile(){enabled();return atomic(reconcileInside);}

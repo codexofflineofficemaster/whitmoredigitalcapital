@@ -7,41 +7,36 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'wdc-money-'));
-Object.assign(process.env, { NODE_ENV: 'test', SITE_URL: 'https://money.example.test', APP_SECRET: 'test-only-secret-not-for-use-outside-unit-tests-123456', WHITMORE_SANDBOX: '1', WHITMORE_KYC_ENABLED: '1', WHITMORE_KYC_KEY: 'c'.repeat(64) });
-delete process.env.NOWPAYMENTS_SANDBOX_API_KEY;
+Object.assign(process.env, { NODE_ENV: 'test', SITE_URL: 'https://money.example.test', APP_SECRET: 'test-only-secret-not-for-use-outside-unit-tests-123456', WHITMORE_SANDBOX: '0' });
 const { app } = await import('../src/app.js');
-const { db, run, one, all, now, setSetting } = await import('../src/db.js');
+const { db, run, one, all, now, setting, setSetting } = await import('../src/db.js');
 const { sha, seal, newTotpSecret, totpNow } = await import('../src/security.js');
 const m = await import('../src/money.js');
-const np = await import('../src/nowpayments-test.js');
-const v = await import('../src/verification.js');
-const { reconcile } = await import('../src/sandbox-reports.js');
+const { checkBooks } = await import('../src/ledger.js');
 const { validAddress } = await import('../src/addresses.js');
 
 const SECRET = 'test-ipn-secret-123';
 const admin = (name, perms, role = 'admin') => Number(run('INSERT INTO admins(email,name,role,perms,totp,created) VALUES(?,?,?,?,?,?)', `${name}@example.test`, name, role, JSON.stringify(perms), 'test', now()).lastInsertRowid);
 const session = (kind, id) => { const t = randomUUID(); run('INSERT INTO sessions VALUES(?,?,?,?,?)', sha(t), kind, id, 'full', Date.now() + 6e5); return `wdc_${kind}=${t}`; };
-const boss = admin('boss', [], 'super'), ann = admin('ann', ['sandbox_money']), ben = admin('ben', ['sandbox_money']), support = admin('support', ['tickets']), legal = admin('legal', ['kyc_review']);
-function customer(name, checked = true) {
+const boss = admin('boss', [], 'super'), ann = admin('ann', ['money']), ben = admin('ben', ['money']), support = admin('support', ['tickets']);
+function customer(name, twoStep = true) {
   const secret = newTotpSecret();
-  const id = Number(run('INSERT INTO customers(email,password,kind,name,country,currency,verified,totp,created) VALUES(?,?,?,?,?,?,?,?,?)', `${name}@example.test`, 'x', 'person', name, 'US', 'EUR', 1, seal(secret), now()).lastInsertRowid);
-  if (checked) {
-    const c = v.startCase(id, 'passport', v.CONSENT_VERSION), photo = Buffer.concat([Buffer.from([255, 216, 255, 224]), Buffer.from('synthetic'), Buffer.from([255, 217])]);
-    for (const k of ['id_front', 'selfie', 'address']) v.storeEvidence(id, c.id, k, photo);
-    v.submitCase(id, c.id); v.decideCase(legal, c.id, 'approved', Object.keys(v.CHECKS), 'Test approval');
-  }
+  const id = Number(run('INSERT INTO customers(email,password,kind,name,country,currency,verified,totp,created) VALUES(?,?,?,?,?,?,?,?,?)', `${name}@example.test`, 'x', 'person', name, 'US', 'EUR', 1, twoStep ? seal(secret) : null, now()).lastInsertRowid);
   return { id, secret, cookie: session('customer', id) };
 }
-np.configure(boss, 'test', 'test-api-key-123');
-m.saveRules(boss, { ipn: SECRET, two_person: '1' });
 
 // ---- The stand-in provider
 const real = globalThis.fetch, payments = new Map();
-let next = 5000000000, down = false, calls = [];
+let next = 5000000000, down = false, refuse = '', calls = [];
+const KEY = 'live-key-for-tests-1';
 globalThis.fetch = async (url, o = {}) => {
-  if (!String(url).startsWith('https://api-sandbox.nowpayments.io/v1')) { assert.match(String(url), /^http:\/\/127\.0\.0\.1/); return real(url, o); }
+  if (!String(url).startsWith('https://api.nowpayments.io/v1')) { assert.match(String(url), /^http:\/\/127\.0\.0\.1/); return real(url, o); }
   calls.push([url, o]);
   if (down) throw new Error('offline');
+  if (o.headers['x-api-key'] !== KEY) return new Response('{"statusCode":403,"code":"INVALID_API_KEY"}', { status: 403 });
+  if (url.endsWith('/currencies')) return new Response('{"currencies":["btc","ltc"]}');
+  if (url.includes('/min-amount')) { const code = new URL(url).searchParams.get('currency_from'); return code === 'usdtbsc' ? new Response('{"statusCode":400,"code":"BAD_CURRENCY"}', { status: 400 }) : new Response(`{"currency_from":"${code}","min_amount":0.0123,"fiat_equivalent":${code === 'btc' ? 12.4 : 0.53}}`); }
+  if (refuse) return new Response(`{"statusCode":400,"code":"${refuse}"}`, { status: 400 });
   if (o.method === 'POST') { const b = JSON.parse(o.body), id = String(next++); payments.set(id, { ...b, payment_id: id, payment_status: 'waiting', pay_address: 'TestAddress1234567890', pay_amount: '0.00250000', actually_paid: '0' }); return text(payments.get(id)); }
   return text(payments.get(url.split('/').at(-1)));
 };
@@ -50,26 +45,44 @@ const text = (p) => new Response(JSON.stringify(p).replace(/"(payment_id|pay_amo
 const change = (d, status, paid, more = {}) => Object.assign(payments.get(m.deposit(d.id).provider_id), { payment_status: status, actually_paid: paid, ...more });
 const sortKeys = (x) => (x && typeof x === 'object' ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, sortKeys(x[k])])) : x);
 const ipn = (p, secret = SECRET) => { const body = JSON.stringify(p); return real(`${base}/hooks/nowpayments`, { method: 'POST', body, headers: { 'content-type': 'application/json', 'x-nowpayments-sig': crypto.createHmac('sha512', secret).update(JSON.stringify(sortKeys(p))).digest('hex') } }); };
-const have = (id, asset = 'BTC:bitcoin') => { const a = m.overview(id, 'USD').assets.find((x) => x.asset === asset); return a ? [a.available, a.held] : ['0', '0']; };
-const journals = () => one('SELECT count(*) n FROM sandbox_journal').n;
+const have = (id, asset = 'BTC:bitcoin') => { const a = m.overview(id, 'USD').assets.find((x) => x.asset === asset); return a ? [String(a.available), String(a.held)] : ['0', '0']; };
+const journals = () => one('SELECT count(*) n FROM money_journal').n;
 
 let server, base;
 const go = (url, cookie, body) => real(base + url, { method: body ? 'POST' : 'GET', redirect: 'manual', headers: { cookie, ...(body ? { origin: base } : {}) }, body: body && new URLSearchParams(body) });
 before(async () => { server = app.listen(0, '127.0.0.1'); await new Promise((r) => server.once('listening', r)); base = `http://127.0.0.1:${server.address().port}`; });
 after(async () => { await new Promise((r) => server.close(r)); globalThis.fetch = real; db.close(); fs.rmSync(process.env.DATA_DIR, { recursive: true, force: true }); });
-beforeEach(() => { calls = []; down = false; });
+beforeEach(() => { calls = []; down = false; refuse = ''; });
 const BTC = '1BoatSLRHtKNngkdXEeobR76b53LETtpyT';
 const fund = async (c, paid = '0.0025') => { const d = await m.createDeposit(c.id, 'BTC:bitcoin', '100', randomUUID()); change(d, 'finished', paid); return m.refreshDeposit(d.id); };
 
+test('the key is saved only when NOWPayments accepts it, and is never shown', async () => {
+  const c = customer('zoe'), top = session('admin', boss), at = '/admin/money';
+  assert.match(await (await go('/account/wallet', c.cookie)).text(), /Whitmore has no deposit address yet/);
+  assert.equal((await go(`${at}/rules`, top, { on: '1', two_person: '1' })).status, 400, 'cannot be on without a key');
+  assert.equal((await go(`${at}/connection`, session('admin', ann), { key: KEY })).status, 403);
+  assert.equal((await go(`${at}/connection`, top, { key: 'a-wrong-key-123' })).status, 502); assert.equal(setting('nowpayments_key'), '');
+  assert.equal((await go(`${at}/connection`, top, { key: KEY, ipn: SECRET })).status, 303);
+  assert.equal((await go(`${at}/rules`, top, { on: '1', two_person: '1' })).status, 303);
+  const page = await (await go(at, top)).text();
+  assert.match(page, /saved and accepted/); assert.match(page, /\$0\.53/); assert.match(page, /\$12\.40/); assert.ok(!page.includes(KEY) && !page.includes(SECRET));
+  assert.ok(!JSON.stringify(all('SELECT * FROM settings')).includes(KEY)); assert.ok(!JSON.stringify(all('SELECT * FROM audit')).includes(KEY));
+  const form = await (await go('/account/wallet/deposit', c.cookie)).text();
+  assert.match(form, /LTC on Litecoin, from about \$0\.53/); assert.ok(!form.includes('USDT on BNB'), 'a coin the account does not have is left out');
+  calls = []; await assert.rejects(m.createDeposit(c.id, 'BTC:bitcoin', '1', randomUUID()), /smallest deposit in BTC on Bitcoin is about \$12\.40/); assert.equal(calls.length, 0);
+  const id = randomUUID(); refuse = 'AMOUNT_MINIMAL_ERROR';
+  await assert.rejects(m.createDeposit(c.id, 'LTC:litecoin', '1', id), /below the smallest amount/); assert.equal(m.deposit(id).status, 'failed');
+});
+
 test('a deposit is credited by itself, once, for exactly what arrived', async () => {
   const c = customer('alice'), id = randomUUID();
-  let r = await go('/account/wallet/deposit', c.cookie, { id, asset: 'BTC:bitcoin', usd: '100', test: 'success' });
+  let r = await go('/account/wallet/deposit', c.cookie, { id, asset: 'BTC:bitcoin', usd: '100' });
   assert.equal(r.status, 303);
   const sent = JSON.parse(calls[0][1].body);
   assert.equal(sent.ipn_callback_url, 'https://money.example.test/hooks/nowpayments');
   assert.equal(sent.order_id, id); assert.equal(sent.price_amount, 100);
   const page = await (await go(`/account/wallet/deposit/${id}`, c.cookie)).text();
-  assert.match(page, /TestAddress1234567890/); assert.match(page, /0\.00250000 BTC/); assert.match(page, /Never send real crypto/);
+  assert.match(page, /TestAddress1234567890/); assert.match(page, /0\.00250000 BTC/); assert.doesNotMatch(page, /test money/i);
   assert.equal((await go(`/account/wallet/deposit/${id}`, customer('nosy').cookie)).status, 404);
   const d = m.deposit(id);
   change(d, 'confirming', '0.00249999'); assert.equal((await ipn({ payment_id: Number(d.provider_id), payment_status: 'finished', fee: { b: 1, a: 2 } })).status, 200);
@@ -79,7 +92,7 @@ test('a deposit is credited by itself, once, for exactly what arrived', async ()
   await Promise.all([ipn(message), ipn(message), m.refreshDeposit(id)]);
   assert.equal((await ipn(message)).status, 200);
   assert.deepEqual(have(c.id), ['249999', '0']);
-  assert.equal(all('SELECT * FROM sandbox_journal WHERE reference=?', id).length, 1);
+  assert.equal(all('SELECT * FROM money_journal WHERE reference=?', id).length, 1);
   assert.equal(all("SELECT * FROM outbox WHERE recipient='alice@example.test' AND subject='Your deposit has arrived'").length, 1);
   // An older answer that turns up late does not undo it.
   change(d, 'confirming', '0'); await m.refreshDeposit(id);
@@ -113,11 +126,11 @@ test('unsigned, altered or unknown messages change nothing', async () => {
 });
 
 test('a wrong amount or second payment waits for a person, who can only credit what the provider reports', async () => {
-  const c = customer('carl'), d = await m.createDeposit(c.id, 'BTC:bitcoin', '100', randomUUID(), 'partially_paid');
+  const c = customer('carl'), d = await m.createDeposit(c.id, 'BTC:bitcoin', '100', randomUUID());
   change(d, 'partially_paid', '0.001'); await m.refreshDeposit(d.id);
   assert.equal(m.deposit(d.id).credit, 'review'); assert.deepEqual(have(c.id), ['0', '0']);
-  assert.ok(reconcile().exceptions.some((x) => x.kind === 'deposit_review' && x.reference === d.id));
-  assert.throws(() => m.settleReview(support, d.id, 'credit'), /permission/);
+  assert.ok(m.queues().review.some((x) => x.id === d.id));
+  assert.throws(() => m.settleReview(support, d.id, 'credit'), /role does not include/);
   assert.match(await (await go('/admin/money', session('admin', ann))).text(), /Add 0\.001 BTC to the account/);
   assert.equal((await go(`/admin/money/deposits/${d.id}`, session('admin', ann), { action: 'credit' })).status, 303);
   assert.deepEqual(have(c.id), ['100000', '0']);
@@ -137,7 +150,7 @@ test('a wrong amount or second payment waits for a person, who can only credit w
 
 test('a lost answer never makes a second payment, and small numbers are read exactly', async () => {
   const c = customer('dora'), id = randomUUID(); down = true;
-  await assert.rejects(m.createDeposit(c.id, 'ETH:ethereum', '100', id)); down = false;
+  await assert.rejects(m.createDeposit(c.id, 'ETH:ethereum', '100', id), /could not be reached/); down = false;
   assert.equal((await m.createDeposit(c.id, 'ETH:ethereum', '100', id)).status, 'unverified');
   assert.equal(calls.length, 1); m.settleReview(ann, id, 'close');
   const d = await m.createDeposit(c.id, 'ETH:ethereum', '99.50', randomUUID()); change(d, 'finished', '1.23456789012345678e-7'); 
@@ -173,7 +186,7 @@ test('a withdrawal is held, approved, paid by hand and completed by a second per
   assert.deepEqual(have(c.id), ['150000', '0']);
   assert.match(await (await go('/account/wallet', c.cookie)).text(), /Withdrawal sent/);
   assert.equal(all("SELECT * FROM outbox WHERE recipient='erin@example.test' AND subject='Your withdrawal has been sent'").length, 1);
-  assert.throws(() => run('UPDATE money_payouts SET address=? WHERE request_id=?', 'x', id), /immutable/);
+  assert.throws(() => run('UPDATE money_payouts SET address=? WHERE id=?', 'x', id), /immutable/);
   const data = await (await go('/account/data', c.cookie)).json(); assert.equal(data.withdrawals.length, 1); assert.equal(data.deposits.length, 1);
 });
 
@@ -189,21 +202,34 @@ test('cancelling and rejecting return the money, and one person can do both step
   m.reviewWithdrawal(ann, id, 'reject', 'Address belongs to an exchange'); assert.deepEqual(have(c.id), ['250000', '0']);
   assert.throws(() => m.saveRules(ann, { two_person: '0' }), /super admin/);
   assert.equal((await go('/admin/money/rules', session('admin', ann), { two_person: '0' })).status, 403);
-  m.saveRules(boss, { two_person: '0' }); id = ask(); m.reviewWithdrawal(ann, id, 'approve'); m.reviewWithdrawal(ann, id, 'complete', 'b'.repeat(64));
-  m.saveRules(boss, { two_person: '1' }); assert.deepEqual(have(c.id), ['150000', '0']);
+  m.saveRules(boss, { on: '1', two_person: '0' }); id = ask(); m.reviewWithdrawal(ann, id, 'approve'); m.reviewWithdrawal(ann, id, 'complete', 'b'.repeat(64));
+  m.saveRules(boss, { on: '1', two_person: '1' }); assert.deepEqual(have(c.id), ['150000', '0']);
   assert.ok(!all('SELECT detail FROM audit').some((x) => x.detail.includes(SECRET)));
 });
 
-test('nobody can use it before the identity check, or when the switch is off', async () => {
+test('deposits are open to every customer with two-step login, and close again without locking anyone out of their money', async () => {
   const c = customer('hana', false);
   assert.match(await (await go('/account/wallet/deposit', c.cookie)).text(), /Finish your account first/);
-  await assert.rejects(m.createDeposit(c.id, 'BTC:bitcoin', '100', randomUUID()), /identity check/);
-  assert.throws(() => m.requestWithdrawal(c.id, 'BTC:bitcoin', '1', BTC, randomUUID()), /identity check/);
-  process.env.WHITMORE_SANDBOX = '0';
+  await assert.rejects(m.createDeposit(c.id, 'BTC:bitcoin', '100', randomUUID()), /two-step login/);
+  assert.throws(() => m.requestWithdrawal(c.id, 'BTC:bitcoin', '1', BTC, randomUUID()), /two-step login/);
+  const holder = customer('ivan'); await fund(holder);
+  const pending = await m.createDeposit(holder.id, 'BTC:bitcoin', '100', randomUUID());
+  m.saveRules(boss, { on: '0', two_person: '1' });
   assert.match(await (await go('/account/wallet', c.cookie)).text(), /Whitmore has no deposit address yet/);
   assert.equal((await go('/account/wallet/deposit', c.cookie)).status, 404);
-  assert.equal((await go('/admin/money', session('admin', boss))).status, 404);
-  process.env.WHITMORE_SANDBOX = '1';
+  assert.match(await (await go('/account/wallet', holder.cookie)).text(), /0\.0025/);
+  await assert.rejects(m.createDeposit(holder.id, 'BTC:bitcoin', '100', randomUUID()), /not switched on/);
+  // Crypto already on its way still arrives.
+  change(pending, 'finished', '0.001'); run('UPDATE money_deposits SET checked=0 WHERE id=?', pending.id); await m.refreshDue();
+  assert.deepEqual(have(holder.id), ['350000', '0']);
+  m.requestWithdrawal(holder.id, 'BTC:bitcoin', '0.001', BTC, randomUUID());
+  m.saveRules(boss, { on: '1', two_person: '1' });
+});
+
+test('real money needs an admin with two-step login', () => {
+  const c = customer('jane'), none = Number(run("INSERT INTO admins(email,name,role,perms,created) VALUES('no2@example.test','no2','super','[]',?)", now()).lastInsertRowid);
+  assert.throws(() => m.saveRules(none, { on: '1' }), /two-step/); assert.ok(c);
+  setSetting('admin_2fa', '0'); assert.throws(() => m.reviewWithdrawal(boss, randomUUID(), 'approve'), /two-step/); setSetting('admin_2fa', '1');
 });
 
 test('the wallet is valued in the home currency, and a missing price is said, not guessed', async () => {
@@ -217,7 +243,9 @@ test('the wallet is valued in the home currency, and a missing price is said, no
 });
 
 test('the books balance after all of this', () => {
-  const r = reconcile(); assert.deepEqual(r.exceptions, []); assert.ok(r.assets.every((a) => a.atomic_sum === '0'));
+  assert.deepEqual(checkBooks(), []);
+  assert.throws(() => run("UPDATE money_entries SET delta='1'"), /immutable/); assert.throws(() => run('DELETE FROM money_journal'), /immutable/);
+  assert.equal(one('SELECT count(*) n FROM sandbox_journal').n, 0);
 });
 
 test('addresses are checked for the network they are for', () => {
