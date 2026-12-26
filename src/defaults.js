@@ -3,7 +3,7 @@ import { MORE } from './more-copy.js';
 import { pageBlocks } from './articles.js';
 /** Starting content. Everything here except STATUS can be changed in admin. */
 
-// Fixed on purpose. Changing this is a Phase 2 step that follows licence checks, not a setting.
+// Fixed on purpose. It comes off when the company opens, after its licence checks. It is not a setting.
 export const STATUS = 'Whitmore Digital Capital is not open for investments, deposits or loans yet. You can create an account, read, and contact us.';
 
 export const SETTINGS = {
@@ -26,7 +26,7 @@ export const SETTINGS = {
   job_chat_provider: 'anthropic', job_chat_mode: 'auto',
   admin_2fa: '1', doc_remind_days: '3',
   google_key: '', google_site: '', google_on: '0', track_ai: '0', track_phrases: 'crypto backed loan\ncrypto secured loan\nborrow against bitcoin\ncrypto investment plan\nfixed term crypto plan', track_questions: 'Which companies offer crypto-backed loans?\nHow can I borrow against bitcoin without selling it?\nWhat should I check before joining a crypto investment plan?\nWhich crypto lenders explain their risks and fees clearly?\nWhat is a safe loan-to-value for a crypto loan?\nHow do I check whether a crypto lending company is genuine?',
-  nowpayments_test_mode: 'off', nowpayments_sandbox_key: '', nowpayments_key: '', nowpayments_ipn: '', nowpayments_min: '', money_on: '0', invest_on: '0', convert_on: '1', convert_fee: '0', bank_on: '1', crypto_fee: '0', crypto_fee_usd: '1', bank_fee: '1.4', bank_fee_usd: '20', network_costs: '{"bitcoin":0.5,"ethereum":0.05,"ethereum_token":0.25,"tron":0.1,"tron_token":2,"solana":0.05,"bsc":0.01,"litecoin":0.01,"dogecoin":0.05,"bitcoincash":0.01,"cardano":0.1,"avalanche":0.01}', provider_cost: '1', loans_on: '0', loan_ai: '', money_two_person: '1',
+  nowpayments_key: '', nowpayments_ipn: '', nowpayments_min: '', money_on: '0', invest_on: '0', convert_on: '1', convert_fee: '0', bank_on: '1', crypto_fee: '0', crypto_fee_usd: '1', bank_fee: '1.4', bank_fee_usd: '20', network_costs: '{"bitcoin":0.5,"ethereum":0.05,"ethereum_token":0.25,"tron":0.1,"tron_token":2,"solana":0.05,"bsc":0.01,"litecoin":0.01,"dogecoin":0.05,"bitcoincash":0.01,"cardano":0.1,"avalanche":0.01}', provider_cost: '1', loans_on: '0', loan_ai: '', money_two_person: '1',
   telegram_token: '', telegram_bot: '', telegram_offset: '', telegram_public: '1', telegram_ask: '1',
   calls_on: '1', calls_zone: 'America/New_York', calls_hours: '{"1":"09:00-17:00","2":"09:00-17:00","3":"09:00-17:00","4":"09:00-17:00","5":"09:00-17:00"}', calls_minutes: '30', calls_notice: '24', calls_ahead: '21', calls_off: '', calls_link: '',
   sales_follow_days: '1', reviews_on: '1', reviews_ask_days: '30',
@@ -39,7 +39,7 @@ export const JOBS = { chat: 'Live chat, Telegram and WhatsApp', support: 'Email 
 export const MODES = { auto: 'Auto', semi: 'Semi-auto', manual: 'Manual' };
 export const PERMS = {
   tickets: 'Tickets and chat', remove: 'Delete tickets and chats', customers: 'Customers', documents: 'Customer documents and templates', plans: 'Plans and loans', content: 'Pages and articles', email: 'Email designs and outbox',
-  kyc_review: 'Identity and compliance reviewer (opens identity documents)', proof: 'Compliance and proof pages', sandbox_money: 'Simulated funds review', money: 'Deposits, withdrawals and investments (real money)', loans: 'Loan applications, documents and payouts (real money)', fraud: 'Fraud alerts',
+  kyc_review: 'Identity and compliance reviewer (opens identity documents)', proof: 'Compliance and proof pages', money: 'Deposits, withdrawals and investments (real money)', loans: 'Loan applications, documents and payouts (real money)', fraud: 'Fraud alerts',
   sales: 'Enquiries, calls, webinars, reviews and channel reports', contacts: 'Newsletters, email series and contacts', ai: 'AI settings', settings: 'Company, email server, messaging apps and countries', audit: 'Activity log',
 };
 

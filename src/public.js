@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { h, md, raw, money, date } from './html.js';
+import { h, raw, money, date } from './html.js';
 import { nowText, week, zoneName, closedDays } from './hours.js';
 import { appLinks, page, hero, field, area, select, note, consent } from './views.js';
 import { brand, seal } from './art.js';

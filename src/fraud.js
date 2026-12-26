@@ -36,7 +36,7 @@ export const RULES = {
 };
 const ago = (ms, from = Date.now()) => new Date(from - ms).toISOString();
 
-// ---- Where money movements are read from. Only these know the money system's tables. Practice money is not watched.
+// ---- Where money movements are read from. Only these know the money system's tables.
 const OUT = 'SELECT id,customer_id,asset,atomic_amount amount,address,status,created FROM money_payouts';
 const withdrawal = (id) => one(`${OUT} WHERE id=?`, id);
 const withdrawals = (since) => all(`${OUT} WHERE created>? ORDER BY created`, since);

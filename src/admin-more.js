@@ -6,7 +6,7 @@ import { asset, field, area, note } from './views.js';
 import { all, one, run, now, setting, audit } from './db.js';
 import { need, limit, endAll, endSession, startSession } from './auth.js';
 import { checkClaims } from './claims.js';
-import { design, canSend, canRead } from './mail.js';
+import { canSend, canRead } from './mail.js';
 import { draftNewsletter } from './ai.js';
 import { audience, blocked, compose, sendNow, sendTest } from './newsletter.js';
 import { startConversation, ref } from './tickets.js';

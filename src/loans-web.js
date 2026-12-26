@@ -105,7 +105,7 @@ export function loanAdmin(admin, show) {
   const rows = (list, last, empty) => (list.length ? h`<ul class="list">${list.map((x) => h`<li><div><a href="${url}/${x.id}"><b>${l.usd(x.amount || x.asked)}</b>, ${x.plan_name}</a><br><small>${x.company || x.name}, ${x.email}</small></div><span>${last(x)}</span></li>`)}</ul>` : h`<p class="empty">${empty}</p>`);
   const screen = (req, msg = '') => {
     const q = l.loanQueue(), lent = q.active.reduce((a, x) => a + BigInt(x.principal), 0n);
-    return show(req, 'Loans', h`<p class="note">${l.loansOpen() ? 'Applications are open for every loan that has an interest rate.' : 'Applications are closed. Running loans carry on.'}</p>${!links.papersOn && h`<p class="note warn">Signed agreements are not connected yet. Customers would borrow without signing.</p>`}
+    return show(req, 'Loans', h`<p class="note">${l.loansOpen() ? 'Applications are open for every loan that has an interest rate.' : 'Applications are closed. Running loans carry on.'}</p>
 ${q.sell.length > 0 && card('Pledged crypto may be sold', rows(q.sell, (x) => x.sell, ''))}
 ${card('1. Applications to decide', rows(q.submitted, (x) => h`Sent ${when(x.updated)}${x.second === 1 && h`<br><b>Second look</b>`}`, 'Nothing is waiting for a decision.'))}
 ${card('2. Loans to pay out', rows(q.pay, (x) => `Pledged ${m.units(x.pledge_asset, x.pledged)}`, 'Nothing is waiting to be paid out.'))}

@@ -44,7 +44,6 @@ const smtpReady = () => !!(setting('smtp_host') && setting('smtp_from'));
 // Two routes at once: conversations go through the Microsoft mailbox so replies come back into the app; notifications and marketing go through the email server (SMTP). Each falls back to the other so nothing is lost while one is missing.
 export const canSend = () => msOn() || smtpReady();
 export const canRead = () => msOn() || !!setting('imap_host');
-export const testSmtp = () => transport().verify();
 /** Sends a real test straight through SMTP, never the mailbox, so a broken SMTP cannot look like it works. */
 export async function sendSmtpTest(to) {
   if (!setting('smtp_host') || !setting('smtp_from')) throw new Error('Fill in the sending server and the "Send from" address, then press Save, before testing.');

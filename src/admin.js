@@ -13,7 +13,7 @@ import { askJson } from './ai.js';
 import { humanOn, humanBox, askCloudflare } from './human.js';
 import { submit } from './seo.js';
 import { CALLBACK, msOn, msAddress, msSave, msStart, msFinish, msDisconnect, isFree } from './microsoft.js';
-import { SITE_URL, PROD } from './env.js';
+import { SITE_URL } from './env.js';
 import { TOPICS, writeGuide, guideTopics } from './guides.js';
 import { panel, gate, card, bars } from './panel.js';
 import { icon } from './art.js';
@@ -32,7 +32,6 @@ import { platformAdmin } from './platform-web.js';
 import { documentAdmin, customerDocumentsCard } from './documents-web.js';
 import { WAITING } from './compliance.js';
 import { proofAdmin } from './proof-web.js';
-import { sandboxEnabled } from './platform-ledger.js';
 import { history, sendReply, addMessage, answer, ref, mayDelete, deleteTickets } from './tickets.js';
 import { ofTicket, ofCustomer, addNote, dropNote, notesCard } from './people.js';
 import { checkRates } from './rates.js';
@@ -45,11 +44,11 @@ const bare = (_req, title, body, msg) => gate(title, body, msg);
 // Heading, then: address, name, permission, icon.
 const MENU = [['', [['/admin', 'Overview', null, 'home']]],
   ['Support', [['/admin/chat', 'Live chat', 'tickets', 'chat'], ['/admin/tickets', 'Tickets', 'tickets', 'ticket'], ['/admin/complaints', 'Complaints', 'tickets', 'scale'], ['/admin/replies', 'Saved replies', 'tickets', 'reply'], ['/admin/hours', 'Support hours', 'settings', 'bell'], ['/admin/apps', 'Messaging apps', 'settings', 'send'], ['/admin/customers', 'Customers', 'customers', 'people'], ['/admin/documents', 'Documents', 'documents', 'page']]],
-  ['Compliance and finance', [['/admin/money', 'Deposits and withdrawals', 'money', 'wallet'], ['/admin/investments', 'Investments', 'money', 'chart'], ['/admin/loans', 'Loans', 'loans', 'loan'], ['/admin/fraud', 'Fraud monitoring', 'fraud', 'shield'], ['/admin/platform-status', 'Platform availability', 'super', 'list'], ['/admin/verification', 'Identity checks', 'kyc_review', 'shield'], ['/admin/compliance', 'Sanctions and payments', 'kyc_review', 'scale'], ['/admin/proof', 'Compliance and proof pages', 'proof', 'check'], ...(PROD || sandboxEnabled() ? [['/admin/sandbox/nowpayments', 'Payment gateway (test)', PROD ? 'super' : 'sandbox_money', 'wallet']] : []), ...(sandboxEnabled() ? [['/admin/sandbox', 'Sandbox finance', 'sandbox_money', 'wallet'], ['/admin/sandbox/company', 'Company rehearsal', 'kyc_review', 'shield']] : [])]],
+  ['Compliance and finance', [['/admin/money', 'Deposits and withdrawals', 'money', 'wallet'], ['/admin/investments', 'Investments', 'money', 'chart'], ['/admin/loans', 'Loans', 'loans', 'loan'], ['/admin/fraud', 'Fraud monitoring', 'fraud', 'shield'], ['/admin/platform-status', 'Platform availability', 'super', 'list'], ['/admin/verification', 'Identity checks', 'kyc_review', 'shield'], ['/admin/compliance', 'Sanctions and payments', 'kyc_review', 'scale'], ['/admin/proof', 'Compliance and proof pages', 'proof', 'check']]],
   ['Sales', [['/admin/sales', 'Enquiries', 'sales', 'target'], ['/admin/calls', 'Calls', 'sales', 'calendar'], ['/admin/webinars', 'Webinars', 'sales', 'video'], ['/admin/reviews', 'Reviews', 'sales', 'star'], ['/admin/channels', 'Channels', 'sales', 'chart']]],
   ['Products', [['/admin/plans', 'Plans and loans', 'plans', 'plans'], ['/admin/rates', 'Competitors', 'plans', 'scale']]],
   ['Website', [['/admin/pages', 'Pages', 'content', 'page'], ['/admin/articles', 'Articles', 'content', 'book'], ['/admin/answers', 'Questions', 'content', 'chat'], ['/admin/countries', 'Countries', 'content', 'scale'], ['/admin/authors', 'Authors and reviewers', 'content', 'people'], ['/admin/market', 'Prices and news', 'content', 'chart']]],
-  ['Marketing', [['/admin/search', 'Search and AI', 'content', 'chart'], ...(sandboxEnabled() ? [['/admin/sandbox/crm', 'Test outreach', 'contacts', 'contacts']] : []), ['/admin/newsletters', 'Newsletters', 'contacts', 'news'], ['/admin/series', 'Email series', 'contacts', 'steps'], ['/admin/contacts', 'Contacts', 'contacts', 'contacts'], ['/admin/email', 'Email', 'email', 'mail']]],
+  ['Marketing', [['/admin/search', 'Search and AI', 'content', 'chart'], ['/admin/newsletters', 'Newsletters', 'contacts', 'news'], ['/admin/series', 'Email series', 'contacts', 'steps'], ['/admin/contacts', 'Contacts', 'contacts', 'contacts'], ['/admin/email', 'Email', 'email', 'mail']]],
   ['System', [['/admin/ai', 'AI', 'ai', 'spark'], ['/admin/settings', 'Settings', 'settings', 'gear'], ['/admin/team', 'Team', 'super', 'shield'], ['/admin/health', 'System health', 'settings', 'pulse'], ['/admin/status', 'Status page', 'settings', 'news'], ['/admin/backups', 'Backups', 'super', 'lock'], ['/admin/activity', 'Activity', 'audit', 'list'], ['/admin/me', 'My account', null, 'me']]]];
 const COUNT = { ...SALES_COUNT, '/admin/verification': "SELECT count(*) n FROM kyc_cases WHERE status='submitted'", '/admin/compliance': WAITING, '/admin/loans': "SELECT count(*) n FROM money_loans WHERE status IN ('submitted','pledged')", '/admin/fraud': "SELECT count(*) n FROM fraud_alerts WHERE status='open'", '/admin/complaints': "SELECT count(*) n FROM tickets t LEFT JOIN complaints c ON c.ticket_id=t.id WHERE t.category='complaint' AND c.answered IS NULL", '/admin/money': "SELECT (SELECT count(*) FROM money_payouts WHERE status IN ('held','approved'))+(SELECT count(*) FROM money_deposits WHERE credit='review' OR alert IS NOT NULL OR (status='unverified' AND credit='none'))+(SELECT count(*) FROM company_approvers WHERE status='accepted') n", '/admin/chat': `SELECT count(*) n FROM tickets WHERE channel IN ${LIVE} AND status<>'closed' AND wants=1`, '/admin/tickets': `SELECT count(*) n FROM tickets WHERE status='open' AND channel NOT IN ${LIVE}` };
 const show = (req, title, body, msg, actions) => panel(req, {
@@ -133,8 +132,7 @@ admin.get('/', (req, res) => {
 ${can('tickets') && card('Waiting longest', table(['Ticket', 'From', 'Last message'], waiting.map((t) => [h`<a href="${t.channel in CHANNELS ? `/admin/chat#${t.id}` : `/admin/tickets/${t.id}`}">${t.subject}</a>`, t.name, when(t.updated)]), 'Nothing is waiting. New questions will appear here.'), { more: h`<a href="/admin/tickets">All tickets</a>` })}</div>
 <div>${can('tickets') && card('Live chat', h`<div id="live-chats">${liveChats()}</div>`, { cls: 'dark', more: h`<a href="/admin/chat">Open the chat app</a>` })}
 ${todo.length > 0 && card('To finish setting up', h`<ul class="todo">${todo.map(([, t, u]) => h`<li><a href="${u}">${t}</a></li>`)}</ul>`)}
-${can('sales') && salesToday(req.admin)}
-${card('Next phase', h`<p>Investing, loan applications and payouts are being built.</p>`)}</div></div>`));
+${can('sales') && salesToday(req.admin)}</div></div>`));
 });
 
 // ---- Tickets

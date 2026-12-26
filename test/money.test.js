@@ -262,7 +262,6 @@ test('the wallet is valued in the home currency, and a missing price is said, no
 test('the books balance after all of this', () => {
   assert.deepEqual(checkBooks(), []);
   assert.throws(() => run("UPDATE money_entries SET delta='1'"), /immutable/); assert.throws(() => run('DELETE FROM money_journal'), /immutable/);
-  assert.equal(one('SELECT count(*) n FROM sandbox_journal').n, 0);
 });
 
 test('addresses are checked for the network they are for', () => {

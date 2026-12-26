@@ -13,7 +13,7 @@ import { isEmail } from './public.js';
 import { cleanName } from './sales.js';
 import { sourceOf, heardOf, HEARD_OPTIONS } from './sources.js';
 import { office, clock, dayName, speak } from './worktime.js';
-import { callsOn, callMinutes, freeTimes, bookCall, moveCall, cancelCall, getCall, callFile, callLink, how as callHow } from './calls.js';
+import { callMinutes, freeTimes, bookCall, moveCall, cancelCall, getCall, callFile, callLink, how as callHow } from './calls.js';
 import * as W from './webinars.js';
 import { HOLD, reviewsOn, myReview, saveReview, published, score } from './reviews.js';
 

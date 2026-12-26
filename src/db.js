@@ -5,15 +5,6 @@ import { seal, unseal } from './security.js';
 import { SETTINGS, PLANS, FIXED, LOANS, BLOCKS, TEMPLATES } from './defaults.js';
 import { loadArticles, loadAnswers } from './articles.js';
 import { platformSchema } from './platform-schema.js';
-import { productSchema } from './sandbox-product-schema.js';
-import { documentSchema } from './sandbox-document-schema.js';
-import { walletSchema } from './sandbox-wallet-schema.js';
-import { operationSchema } from './sandbox-operations-schema.js';
-import { companySchema } from './sandbox-company-schema.js';
-import { termSchema } from './sandbox-product-terms-schema.js';
-import { crmSchema } from './sandbox-crm-schema.js';
-import { reversalSchema } from './sandbox-reversal-schema.js';
-import { nowpaymentsTestSchema } from './nowpayments-test-schema.js';
 import { documentStore } from './document-schema.js';
 import { salesSchema } from './sales-schema.js';
 import { moneySchema } from './money-schema.js';
@@ -66,7 +57,7 @@ export const run = (sql, ...a) => prep(sql).run(...a);
 export const NEXT_TICKET = '(SELECT max((SELECT coalesce(max(id),0) FROM tickets),(SELECT ticket FROM gone))+1)';
 export const now = () => new Date().toISOString();
 
-const SECRET = new Set(['smtp_pass', 'imap_pass', 'push_private', 'anthropic_key', 'openai_key', 'deepseek_key', 'telegram_token', 'whatsapp_token', 'whatsapp_secret', 'turnstile_secret', 'ms_secret', 'ms_refresh', 'nowpayments_sandbox_key', 'nowpayments_key', 'nowpayments_ipn', 'offsite_secret', 'offsite_code', 'google_key']);
+const SECRET = new Set(['smtp_pass', 'imap_pass', 'push_private', 'anthropic_key', 'openai_key', 'deepseek_key', 'telegram_token', 'whatsapp_token', 'whatsapp_secret', 'turnstile_secret', 'ms_secret', 'ms_refresh', 'nowpayments_key', 'nowpayments_ipn', 'offsite_secret', 'offsite_code', 'google_key']);
 export function setting(key) {
   const row = one('SELECT value FROM settings WHERE key=?', key);
   if (!row) return SETTINGS[key] ?? '';
@@ -168,15 +159,8 @@ CREATE TRIGGER IF NOT EXISTS ticket_gone AFTER DELETE ON tickets BEGIN UPDATE go
   // 25 December 2026: which lane an email uses. 'note' (notifications and marketing) goes by SMTP; 'reply' (conversations) goes by the Microsoft mailbox. Older rows are notifications.
   () => { const add = (t, c, type) => all(`PRAGMA table_info(${t})`).some((x) => x.name === c) || db.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${type}`); add('outbox', 'kind', "TEXT NOT NULL DEFAULT 'note'"); },
   () => platformSchema(db),
-  () => productSchema(db),
-  () => documentSchema(db),
-  () => walletSchema(db),
-  () => operationSchema(db),
-  () => companySchema(db),
-  () => termSchema(db),
-  () => crmSchema(db),
-  () => reversalSchema(db),
-  () => nowpaymentsTestSchema(db),
+  // Nine steps made tables for a practice area that no longer exists. They stay as empty steps, because servers count them.
+  ...Array.from({ length: 9 }, () => () => {}),
   // 26 December 2026: people who write and check guides, question pages, team notes on countries, directory listings, and the monthly search report.
   () => {
     db.exec(`CREATE TABLE IF NOT EXISTS writers(id INTEGER PRIMARY KEY, slug TEXT UNIQUE NOT NULL, name TEXT NOT NULL, title TEXT NOT NULL, qualifications TEXT NOT NULL, about TEXT NOT NULL, links TEXT NOT NULL DEFAULT '', confirmed TEXT NOT NULL, visible INTEGER NOT NULL DEFAULT 1);
@@ -189,6 +173,14 @@ CREATE TABLE IF NOT EXISTS ai_mentions(id INTEGER PRIMARY KEY, month TEXT NOT NU
     add('articles', 'published', 'TEXT'); add('articles', 'author_id', 'INTEGER REFERENCES writers(id)'); add('articles', 'reviewer_id', 'INTEGER REFERENCES writers(id)'); add('articles', 'reviewed', 'TEXT');
     for (const a of loadAnswers()) run("INSERT OR IGNORE INTO answers(slug,question,short,topic,body,related,status,updated,published) VALUES(?,?,?,?,?,?,'published',?,?)", a.slug, a.question, a.summary, a.topic, a.body, a.related || '', now(), now());
     if (!one('SELECT 1 FROM listings')) for (const [name, note] of [['Google Business Profile', 'Needs the registered address and a check by post, phone or video.'], ['Bing Places', 'Can copy from Google Business Profile.'], ['LinkedIn company page', 'Use the same name, logo and description as the press page.'], ['Crunchbase', 'Company profile.'], ['Trustpilot', 'Claim the profile. Only genuine customers may review, and reviews are never paid for.'], ['Local chamber of commerce', 'Once the company is registered.']]) run('INSERT INTO listings(name,note,updated) VALUES(?,?,?)', name, note, now());
+  },
+  // 26 December 2026: the practice area and the test payment gateway are gone. Their tables go too, but only when they are empty.
+  () => {
+    for (const like of ['sandbox_%', 'nowpayments_test_%']) {
+      const names = all("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE ? ORDER BY rowid DESC", like).map((t) => t.name);
+      if (names.every((t) => !one(`SELECT 1 FROM ${t} LIMIT 1`))) for (const t of names) db.exec(`DROP TABLE ${t}`);
+    }
+    run("DELETE FROM settings WHERE key IN ('nowpayments_test_mode','nowpayments_sandbox_key')");
   },
 ];
 db.exec('BEGIN IMMEDIATE');

@@ -1,13 +1,12 @@
 {
   "name": "whitmore-digital-capital",
   "version": "1.0.0",
-  "description": "Whitmore Digital Capital website, customer accounts and admin (Phase 1)",
+  "description": "Whitmore Digital Capital website, customer accounts, money system and admin",
   "main": "src/server.js",
   "scripts": {
     "start": "node --disable-warning=ExperimentalWarning src/server.js",
     "dev": "node --disable-warning=ExperimentalWarning --watch src/server.js",
     "test": "node --disable-warning=ExperimentalWarning --test",
-    "test:platform": "node --disable-warning=ExperimentalWarning --test test/platform.test.js",
     "create-admin": "node --disable-warning=ExperimentalWarning scripts/create-admin.js"
   },
   "dependencies": {

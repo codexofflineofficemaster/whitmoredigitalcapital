@@ -47,7 +47,7 @@ A customer can change any coin or currency into another. The rate is shown first
 
 ## The ledger
 
-`src/ledger.js` holds real money only. Entries cannot be changed or deleted, and a balance is always the sum of entries. The practice ledger (`src/platform-ledger.js`) is separate and customers never see it on the live website. The staff page checks the books each time it opens.
+`src/ledger.js` holds real money only. Entries cannot be changed or deleted, and a balance is always the sum of entries. The staff page checks the books each time it opens.
 
 # Investments, loans, companies and statements
 
@@ -84,4 +84,4 @@ All figures come from ledger entries, with the price and exchange rate kept with
 
 ## Connecting the other parts (`src/links.js`)
 
-`links.results` gives the published plan results, and `links.paper` / `links.signed` connect the agreements. Whoever connects them also sets `links.resultsOn` and `links.papersOn`. Investment plans stay closed until results are connected. Until agreements are connected, fixed terms and loans go ahead without a signature, and the admin pages say so.
+`links.results` gives the published plan results, and `links.paper` / `links.signed` connect the agreements. `src/proof.js` and `src/papers.js` fill them in when the app starts.

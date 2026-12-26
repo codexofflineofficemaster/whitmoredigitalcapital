@@ -8,7 +8,7 @@ import { startSession, endSession, endAll, needCustomer, makeToken, peekToken, u
 import { panel, card } from './panel.js';
 import { icon } from './art.js';
 import { dashboard } from './dashboard.js';
-import { REGIONS, countryName, CURRENCIES } from './defaults.js';
+import { countryName, CURRENCIES } from './defaults.js';
 import { sendTemplate, link } from './mail.js';
 import { openTicket, addMessage, answer, history, ref } from './tickets.js';
 import { isEmail } from './public.js';
@@ -31,7 +31,7 @@ import { waitingFor, invitations } from './company.js';
 import { investCustomer } from './invest-web.js';
 import { loanCustomer } from './loans-web.js';
 import { statementCustomer } from './statements-web.js';
-import { practice, moneyOpen } from './money.js';
+import { moneyOpen } from './money.js';
 
 export const account = Router();
 export { openCountries };
@@ -128,12 +128,10 @@ account.post('/reset', limit('reset', 10, 60), async (req, res) => {
 const tabs = (req, title, body, msg, actions = '') => {
   const c = req.customer, m = ['/account/messages', 'Messages', 'chat'];
   return panel(req, { title, body, msg, actions, kind: 'client', logout: '/logout', exact: ['/account'], user: { name: c.company || c.name, note: c.email },
-    groups: [['', [['/account', 'Overview', 'home']]], ['Money', [['/account/invest', 'Investments', 'plans'], ['/account/loans', 'Loans', 'loan'], ['/account/wallet', 'Wallet', 'wallet'], ...(moneyOpen(c) ? [['/account/portfolio', 'Portfolio', 'chart'], ['/account/statements', 'Statements and tax', 'list']] : [])]], ['Research', [['/account/markets', 'Markets', 'chart'], ['/learn', 'Guides', 'book']]], ['Account', [m, ...((c.kind === 'company' && moneyOpen(c)) || waitingFor(c.id).length || invitations(c.id).length ? [['/account/company', 'Company approvals', 'people', waitingFor(c.id).length]] : []), ['/account/documents', 'Documents', 'page'], ['/account/verification', 'Identity check', 'shield'], ...(practice(c) ? [['/account/sandbox', 'Practice area', 'wallet']] : []), ...(reviewsOn() ? [['/account/review', 'Your review', 'star']] : []), ['/account/settings', 'Settings', 'gear'], ['/', 'Back to the website', 'page']]]],
+    groups: [['', [['/account', 'Overview', 'home']]], ['Money', [['/account/invest', 'Investments', 'plans'], ['/account/loans', 'Loans', 'loan'], ['/account/wallet', 'Wallet', 'wallet'], ...(moneyOpen(c) ? [['/account/portfolio', 'Portfolio', 'chart'], ['/account/statements', 'Statements and tax', 'list']] : [])]], ['Research', [['/account/markets', 'Markets', 'chart'], ['/learn', 'Guides', 'book']]], ['Account', [m, ...((c.kind === 'company' && moneyOpen(c)) || waitingFor(c.id).length || invitations(c.id).length ? [['/account/company', 'Company approvals', 'people', waitingFor(c.id).length]] : []), ['/account/documents', 'Documents', 'page'], ['/account/verification', 'Identity check', 'shield'], ...(reviewsOn() ? [['/account/review', 'Your review', 'star']] : []), ['/account/settings', 'Settings', 'gear'], ['/', 'Back to the website', 'page']]]],
     tabs: [['/account', 'Home', 'home'], ['/account/invest', 'Invest', 'plans'], ['/account/loans', 'Loans', 'loan'], ['/account/wallet', 'Wallet', 'wallet'], ['/account/markets', 'Markets', 'chart']] });
 };
 account.use('/account', needCustomer);
-// The practice area does not exist for an ordinary visitor to the live website.
-account.use('/account/sandbox', (req, res, next) => (practice(req.customer) ? next() : res.sendStatus(404)));
 companyCustomer(account, tabs);
 moneyCustomer(account, tabs);
 investCustomer(account, tabs);
