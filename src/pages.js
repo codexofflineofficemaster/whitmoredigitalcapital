@@ -92,7 +92,7 @@ add('/fees', 'Fees', 'Every Whitmore fee on one page: investment plans, fixed te
 <tr><td><b>Leaving a fixed term early</b></td><td>${plans('fixed').map((p, i) => h`${i ? ', ' : ''}${months(p.months)}: ${giveUp(p).toLowerCase()}`)}</td><td>Taken from the return, only if you leave early</td></tr>
 <tr><td><b>Deposits and converting</b></td><td>${Number(setting('convert_fee')) ? `Deposits are free. Converting costs ${setting('convert_fee')}%, already in the rate you see` : 'Free'}</td><td>The network charges its own fee when you send crypto</td></tr>
 <tr><td><b>Withdrawal to your bank</b></td><td>${setting('bank_fee')}% plus a $${setting('bank_fee_usd')} transfer fee</td><td>Shown exactly before you confirm</td></tr>
-<tr><td><b>Withdrawal to a crypto wallet</b></td><td>${Number(setting('crypto_fee')) > 0 && `${setting('crypto_fee')}% plus `}$${setting('crypto_fee_usd')} plus the cost of the network</td><td>Shown exactly before you confirm</td></tr>
+<tr><td><b>Withdrawal to a crypto wallet</b></td><td>${Number(setting('crypto_fee')) > 0 && `${setting('crypto_fee')}% plus `}$${setting('crypto_fee_usd')}, or less on small amounts, plus the cost of the network</td><td>Shown exactly before you confirm</td></tr>
 <tr><td><b>Loan arrangement</b></td><td>${setting('loan_fee')}% of the loan</td><td>Taken from the payout, never paid in advance</td></tr>
 <tr><td><b>Loan interest</b></td><td>Published for each country before opening</td><td>Over the loan's length</td></tr></tbody></table></div><p class="note">${STATUS} Fees may change before opening.</p></section><section class="tint">${prose('fees_body')}</section>`);
 

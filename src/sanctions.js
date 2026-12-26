@@ -9,7 +9,7 @@ import { report } from './health.js';
 
 const next = () => new Promise((r) => setImmediate(r));
 /** An address is compared in lower case only where the network ignores case. Elsewhere, case is part of the address. */
-const walletKey = (a) => { const s = String(a).trim(); return /^(0x|bc1|ltc1)/i.test(s) ? s.toLowerCase() : s; };
+const walletKey = (a) => { const s = String(a).trim().replace(/^bitcoincash:/i, ''); return /^(0x|bc1|ltc1|addr1|[qp][a-z0-9]{41}$)/i.test(s) ? s.toLowerCase() : s; };
 
 // ---- Reading the lists
 const NAMED = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
