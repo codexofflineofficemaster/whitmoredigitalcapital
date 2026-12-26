@@ -65,9 +65,10 @@ test('a crypto withdrawal shows its fee first, and the fee goes to the company',
   const fees = { bank_on: '1', crypto_fee: '0', crypto_fee_usd: '1', bank_fee: '1.4', bank_fee_usd: '20', net_bitcoin: '2' };
   assert.equal((await go('/admin/money/fees', session('admin', boss), { ...fees, bank_fee: '50' })).status, 400);
   assert.equal((await go('/admin/money/fees', session('admin', boss), fees)).status, 303);
+  assert.equal(m.withdrawalFee(BTC, 10000n), 3000n, '$1 plus $2 on $10'); assert.equal(m.withdrawalFee(BTC, 5000n), 2500n, 'our part is at most 10% of a small amount'); assert.equal(m.networkCost('USDT:tron'), 2);
   const html = await (await go('/account/wallet/withdraw', c.cookie, { asset: BTC, amount: '0.005', address: ADDRESS })).text(), form = hidden(html);
   assert.match(html, /0\.00497 BTC/); assert.equal(form.shown, '3000'); assert.equal(balance(c.id, BTC), 1000000n, 'nothing moves before the code');
-  assert.equal((await go('/account/wallet/withdraw', c.cookie, { asset: BTC, amount: '0.00003', address: ADDRESS })).status, 400, 'the fee is not more than the amount');
+  assert.equal((await go('/account/wallet/withdraw', c.cookie, { asset: BTC, amount: '0.00002', address: ADDRESS })).status, 400, 'the fee is not more than the amount');
   assert.equal((await go('/account/wallet/withdraw', c.cookie, { ...form, shown: '100', code: totpNow(c.secret) })).status, 409, 'a higher fee must be shown again');
   const d = customer('oda'); fund(d, BTC, '0.01');
   assert.equal((await go('/account/wallet/withdraw', d.cookie, { ...form, id: randomUUID(), code: totpNow(d.secret) })).status, 303);

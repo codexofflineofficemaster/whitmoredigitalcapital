@@ -37,7 +37,7 @@ Request (fee shown, amount held, two-step code needed) → approve → pay outsi
 | Withdrawal to a bank | 1.4% margin plus $20 |
 | Withdrawal to an outside wallet | $1 plus the network cost |
 
-The bank margin is taken when money leaves for a bank, so it applies once, whenever the customer converted. Network costs start at $0: enter what a payment on each network really costs. The fee comes out of the amount withdrawn and is fixed at the moment of the request. A $1 withdrawal is refused while the fee is $1 or more, so set the crypto fee to 0 for a small test.
+The bank margin is taken when money leaves for a bank, so it applies once, whenever the customer converted. Network costs start at values looked up in December 2026: check them against what your wallet really charges. The fee comes out of the amount withdrawn and is fixed at the moment of the request. On small crypto withdrawals the fixed fee is at most 10% of the amount, so a $1 test works on cheap networks such as Litecoin, Solana and BNB Smart Chain.
 
 The page also shows what the company earned on fees, less the NOWPayments charge on deposits. The charge is an estimate from the percentage entered there.
 

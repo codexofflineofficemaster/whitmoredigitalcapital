@@ -5,6 +5,7 @@
  */
 import crypto from 'node:crypto';
 import { all, one, run, now, setting, setSetting, audit } from './db.js';
+import { SETTINGS } from './defaults.js';
 import { PROD, SITE_URL } from './env.js';
 import { sandboxEnabled } from './platform-ledger.js';
 import { ASSETS, isCash, fail, atomic, move, balance, holdings, toAtomic, fromAtomic } from './ledger.js';
@@ -24,7 +25,6 @@ const NETWORK = { bitcoin: 'Bitcoin', ethereum: 'Ethereum (ERC-20)', tron: 'Tron
 export const dollars = (asset, n) => { const p = symbol(asset) === 'USDT' ? 1 : usdPrice(symbol(asset)); return p === null ? null : Number(fromAtomic(asset, n)) * p; };
 export const symbol = (asset) => asset.split(':')[0];
 export const network = (asset) => ({ 'ETH:ethereum': 'Ethereum', 'TRX:tron': 'Tron' })[asset] || NETWORK[asset.split(':')[1]];
-export const networkName = (net) => NETWORK[net] || net;
 export const assetName = (asset) => (isCash(asset) ? `${symbol(asset)} balance` : `${symbol(asset)} on ${network(asset)}`);
 export const units = (asset, n) => `${fromAtomic(asset, n)} ${symbol(asset)}`;
 
@@ -222,14 +222,26 @@ export function settleReview(admin, id, action) {
 const PAYOUT = 'SELECT p.*,c.name,c.email FROM money_payouts p JOIN customers c ON c.id=p.customer_id';
 export const payout = (id) => one(`${PAYOUT} WHERE p.id=?`, id);
 export const payouts = (customer) => all(`${PAYOUT} WHERE p.customer_id=? ORDER BY p.created DESC LIMIT 100`, customer);
-/** What staff say a payment on this network costs us, in US dollars. It is added to the fee. */
-export const networkCost = (net) => Number(JSON.parse(setting('network_costs') || '{}')[net]) || 0;
-export const NETWORKS = [...new Set(Object.keys(ASSETS).filter((a) => !isCash(a)).map((a) => a.split(':')[1]))];
-/** The fee for one withdrawal, in the currency that is withdrawn: a percentage plus a fixed amount in US dollars. Rounded up. */
+/** What a payment costs us, in US dollars. Tokens cost more than the network's own coin on Ethereum and Tron. Staff can change each one. */
+const costKey = (asset) => { const [sym, net] = asset.split(':'); return (net === 'ethereum' && sym !== 'ETH') || (net === 'tron' && sym !== 'TRX') ? `${net}_token` : net; };
+const costs = () => ({ ...JSON.parse(SETTINGS.network_costs), ...JSON.parse(setting('network_costs')) });
+export const networkCost = (asset) => Number(costs()[costKey(asset)]) || 0;
+export const NETWORK_COSTS = Object.keys(JSON.parse(SETTINGS.network_costs));
+export const costOf = (key) => costs()[key];
+export const costName = (key) => ({ ethereum: 'ETH on Ethereum', ethereum_token: 'Tokens on Ethereum, such as USDT', tron: 'TRX on Tron', tron_token: 'USDT on Tron' })[key] || NETWORK[key];
+const SMALL = 0.1; // On a small crypto withdrawal, our fixed fee is never more than this part of the amount.
+/** The parts of the fee for one withdrawal: a percentage, a fixed amount in US dollars, and the cost of the network. */
+export function feeParts(asset, n) {
+  const kind = isCash(asset) ? 'bank' : 'crypto', part = Number(setting(`${kind}_fee`)) || 0, full = Number(setting(`${kind}_fee_usd`)) || 0;
+  if (kind === 'bank' || !full) return { part, fixed: full, net: kind === 'bank' ? 0 : networkCost(asset) };
+  const worth = dollars(asset, n);
+  return { part, fixed: worth === null ? full : Math.min(full, worth * SMALL), net: networkCost(asset) };
+}
+/** The fee in the currency that is withdrawn. Rounded up. */
 export function withdrawalFee(asset, n) {
-  const kind = isCash(asset) ? 'bank' : 'crypto', part = Number(setting(`${kind}_fee`)) || 0, fixed = (Number(setting(`${kind}_fee_usd`)) || 0) + (kind === 'crypto' ? networkCost(asset.split(':')[1]) : 0);
+  const { part, fixed, net } = feeParts(asset, n), add = fixed + net;
   let fee = (n * BigInt(Math.round(part * 1e4)) + 999999n) / 1000000n;
-  if (fixed) { const p = usdPrice(symbol(asset)); if (p === null) fail(`There is no current price for ${symbol(asset)}, so the fee cannot be worked out. Try again in a few minutes.`, 503); const d = Math.min(8, ASSETS[asset]); fee += toAtomic(asset, (Math.ceil(fixed / p * 10 ** d) / 10 ** d).toFixed(d)); }
+  if (add) { const p = usdPrice(symbol(asset)); if (p === null) fail(`There is no current price for ${symbol(asset)}, so the fee cannot be worked out. Try again in a few minutes.`, 503); const d = Math.min(8, ASSETS[asset]); fee += toAtomic(asset, (Math.ceil(add / p * 10 ** d) / 10 ** d).toFixed(d)); }
   return fee;
 }
 /** What a customer sees before they confirm. */
@@ -370,10 +382,10 @@ export function saveFees(admin, b) {
   if (keys.some((k) => !/^\d{1,3}(\.\d{1,2})?$/.test(v[k]) || Number(v[k]) > (k.endsWith('usd') ? 500 : 20))) fail('Use fees between 0 and 20%, and fixed amounts between $0 and $500, with at most two decimals.');
   const provider = String(b.provider_cost ?? setting('provider_cost')).trim();
   if (!/^\d(\.\d{1,2})?$/.test(provider)) fail('Enter what NOWPayments charges as a percentage below 10.');
-  const costs = Object.fromEntries(NETWORKS.map((n) => [n, String(b[`net_${n}`] ?? '0').trim() || '0']));
-  if (Object.values(costs).some((c) => !/^\d{1,3}(\.\d{1,2})?$/.test(c))) fail('Enter each network cost in US dollars, with at most two decimals.');
+  const nets = Object.fromEntries(NETWORK_COSTS.map((n) => [n, String(b[`net_${n}`] ?? costOf(n)).trim() || '0']));
+  if (Object.values(nets).some((c) => !/^\d{1,3}(\.\d{1,2})?$/.test(c))) fail('Enter each network cost in US dollars, with at most two decimals.');
   setSetting('provider_cost', String(Number(provider)));
-  setSetting('network_costs', JSON.stringify(Object.fromEntries(Object.entries(costs).map(([n, c]) => [n, Number(c)]))));
+  setSetting('network_costs', JSON.stringify(Object.fromEntries(Object.entries(nets).map(([n, c]) => [n, Number(c)]))));
   for (const k of keys) setSetting(k, String(Number(v[k]))); setSetting('bank_on', b.bank_on === '1' ? '1' : '0');
   audit(who, 'Changed withdrawal fees', `Crypto ${v.crypto_fee}% + $${v.crypto_fee_usd}, bank ${v.bank_fee}% + $${v.bank_fee_usd}, bank withdrawals ${b.bank_on === '1' ? 'on' : 'off'}`);
 }
