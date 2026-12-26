@@ -71,7 +71,7 @@ export function readFile(file, { customer, admin }) {
 
 // ---- Applying
 const text = (v, max, what) => { const t = String(v || '').trim().slice(0, max); if (!t) fail(`Please fill in: ${what}.`); return t; };
-const amountOf = (v, what) => { const t = String(v ?? '').trim().replace(/,/g, ''); if (!/^\d{1,9}(\.\d{1,2})?$/.test(t)) fail(`Enter ${what} in US dollars, for example 2500.`); return micro(t); };
+const amountOf = (v, what) => { const s = String(v ?? '').trim(), t = /^\d{1,3}(,\d{3})+(\.\d+)?$/.test(s) ? s.replace(/,/g, '') : s; if (!/^\d{1,9}(\.\d{1,2})?$/.test(t)) fail(`Enter ${what} in US dollars, for example 2500.`); return micro(t); };
 /** Saves an application. It can be changed until it is sent, and again when our team asks for more. */
 export function saveApplication(customer, b, id) {
   const c = ready(customer, true);

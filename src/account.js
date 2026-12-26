@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import QRCode from 'qrcode';
 import { h, raw, md, when } from './html.js';
+import { choices } from './i18n/index.js';
 import { page, hero, field, area, select, note } from './views.js';
 import { all, one, run, now, setting, audit } from './db.js';
 import { hashPassword, checkPassword, newTotpSecret, checkTotp, seal, unseal } from './security.js';
@@ -63,7 +64,7 @@ account.post('/register', limit('register', 8, 60), async (req, res) => {
   const id = Number(run('INSERT INTO customers(email,password,kind,name,company,country,currency,created,accepted) VALUES(?,?,?,?,?,?,?,?,?)', email, pw, b.kind === 'company' ? 'company' : 'person', b.name.trim().slice(0, 80), b.kind === 'company' ? b.company.trim().slice(0, 120) : null, b.country, b.currency, now(), `${when(now())}, version of ${setting('legal_date')}`).lastInsertRowid);
   openedAccount({ id, email }, sourceOf(req), heardOf(b.heard));
   screenSoon(id);
-  sendTemplate('verify', email, { name: b.name, link: link(`/verify?t=${makeToken('verify', id, 864e5)}`) });
+  sendTemplate('verify', email, { name: b.name, link: link(`/verify?t=${makeToken('verify', id, 864e5)}`) }, req.lang);
   noteEvent('register', id, req);
   startSession(res, 'customer', id, 'full');
   res.redirect('/account');
@@ -110,7 +111,7 @@ account.get('/forgot', (req, res) => res.send(box(req, 'Reset your password', fo
 account.post('/forgot', limit('forgot', 5, 60), async (req, res) => {
   if (!(await isHuman(req))) return res.status(400).send(box(req, 'Reset your password', forgot(), note('bad', NOT_HUMAN)));
   const u = one('SELECT * FROM customers WHERE email=? AND disabled=0', String(req.body.email || '').toLowerCase().trim());
-  if (u) sendTemplate('reset', u.email, { name: u.name, link: link(`/reset?t=${makeToken('reset', u.id, 36e5)}`) });
+  if (u) sendTemplate('reset', u.email, { name: u.name, link: link(`/reset?t=${makeToken('reset', u.id, 36e5)}`) }, req.lang || undefined);
   res.send(box(req, 'Check your email', h`<p>If that address has an account, a reset link is on its way.</p>`));
 });
 const reset = () => h`<form method="post" class="form">${field('New password', 'password', { type: 'password', hint: 'At least 12 characters', attrs: PW })}${humanBox()}<button class="btn">Save password</button></form>`;
@@ -144,7 +145,7 @@ platformCustomer(account, tabs);
 reviewPages(account, tabs);
 account.post('/account/verify', limit('verify', 4, 60), (req, res) => { if (!req.customer.verified) sendTemplate('verify', req.customer.email, { name: req.customer.name, link: link(`/verify?t=${makeToken('verify', req.customer.id, 864e5)}`) }); res.redirect('/account'); });
 
-export const thread = (list) => h`<div class="thread">${list.map((m) => h`<article class="${m.author}"><header>${{ customer: 'Customer', agent: 'Whitmore team', ai: 'Whitmore AI assistant', bot: 'Whitmore assistant', event: 'Update', note: 'Internal note', draft: 'AI draft' }[m.author]}<time>${when(m.created)}</time></header>${md(m.body)}</article>`)}</div>`;
+export const thread = (list) => h`<div class="thread">${list.map((m) => h`<article class="${m.author}"><header>${{ customer: 'Customer', agent: 'Whitmore team', ai: 'Whitmore AI assistant', bot: 'Whitmore assistant', event: 'Update', note: 'Internal note', draft: 'AI draft' }[m.author]}<time>${when(m.created)}</time></header><div translate="no">${md(m.body)}</div></article>`)}</div>`;
 account.get('/account/messages', (req, res) => {
   const list = all('SELECT * FROM tickets WHERE customer_id=? ORDER BY updated DESC', req.customer.id);
   res.send(tabs(req, 'Messages', h`<div class="grid2"><div>${card('Your conversations', list.length ? h`<ul class="list">${list.map((t) => h`<li><a href="/account/messages/${t.id}">${t.subject}</a><span>${ref(t.id)}, ${{ open: 'waiting for us', waiting: 'answered', closed: 'closed' }[t.status]}</span></li>`)}</ul>` : h`<div class="empty-box">${icon('chat')}<b>No conversations yet</b><p>Ask a question here, or use the chat button at any time.</p></div>`)}</div>${card('Ask a question', h`<form method="post" class="form">${field('Subject', 'subject', { attrs: 'maxlength="120"' })}${select('About', 'category', [['support', 'My account or a general question'], ['sales', 'Investment plans or loans'], ['complaint', 'Complaint']])}${area('Message', 'message', '')}<button class="btn">Send</button></form>`)}</div>`));
@@ -166,9 +167,10 @@ const settings = async (req, res, msg) => {
   const c = one('SELECT * FROM customers WHERE id=?', req.customer.id);
   let enrol = '';
   if (!c.totp) { const s = newTotpSecret(); enrol = h`<p>Scan this with an authenticator app, then enter the code it shows.</p><img class="qr" alt="QR code for your authenticator app" src="${await QRCode.toDataURL(`otpauth://totp/Whitmore:${encodeURIComponent(c.email)}?secret=${s}&issuer=Whitmore`)}"><p>Or type this key: <code>${s}</code></p><form method="post" action="/account/2fa" class="form"><input type="hidden" name="secret" value="${seal(s)}">${field('Code', 'code', { attrs: 'inputmode="numeric" autocomplete="one-time-code"' })}<button class="btn">Turn on</button></form>`; }
-  res.send(tabs(req, 'Settings', h`<div class="cards"><section><h2>Your details</h2><form method="post" class="form">${field('Name', 'name', { value: c.name, attrs: 'maxlength="80"' })}${select('Home currency', 'currency', CURRENCIES.map((x) => [x, x]), c.currency)}<p>${c.email}, ${countryName(c.country)}${c.company ? `, ${c.company}` : ''}</p><button class="btn">Save</button></form></section>
+  res.send(tabs(req, 'Settings', h`<div class="cards"><section><h2>Your details</h2><form method="post" class="form">${field('Name', 'name', { value: c.name, attrs: 'maxlength="80"' })}${select('Home currency', 'currency', CURRENCIES.map((x) => [x, x]), c.currency)}<p translate="no">${c.email}</p><p>${countryName(c.country)}${c.company ? `, ${c.company}` : ''}</p><button class="btn">Save</button></form></section>
 <section><h2>Two-step login</h2>${enrol || h`<p>On.</p><form method="post" action="/account/2fa/off" class="form">${field('Password', 'password', { type: 'password', attrs: 'autocomplete="current-password"' })}<button class="btn">Turn off</button></form>`}</section>
 <section><h2>Password</h2><form method="post" action="/account/password" class="form">${field('Current password', 'old', { type: 'password', attrs: 'autocomplete="current-password"' })}${field('New password', 'password', { type: 'password', attrs: PW })}<button class="btn">Change password</button></form></section>
+${choices(req).length > 0 && h`<section><h2>Your language</h2><p>We use it for your account and for our emails.</p><p class="row" translate="no">${choices(req).map(([code, own, url, on]) => h`<a class="btn small ${on ? '' : 'plain'}" href="${url}" hreflang="${code}" lang="${code}" ${raw(on ? 'aria-current="true"' : '')}>${own}</a>`)}</p></section>`}
 <section><h2>Your information</h2><p>Download everything we hold about your account, including your messages.</p><p><a class="btn plain" href="/account/data">Download my information</a></p></section>
 <section><h2>Close my account</h2><p>If there are no verification or financial records, your account and messages are deleted straight away. This cannot be undone. We keep complaints and documents you signed, and stop any newsletter. Accounts with retained records need a closure review.</p><form method="post" action="/account/close" class="form">${field('Password', 'password', { type: 'password', attrs: 'autocomplete="current-password"' })}<label class="check"><input type="checkbox" name="sure" required> <span>I understand that this cannot be undone.</span></label><button class="btn danger">Close my account</button></form></section></div>`, msg));
 };

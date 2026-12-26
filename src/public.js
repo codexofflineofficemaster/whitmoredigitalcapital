@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { h, raw, money, date } from './html.js';
+import { h, raw, money, date, md } from './html.js';
 import { nowText, week, zoneName, closedDays } from './hours.js';
 import { appLinks, page, hero, field, area, select, note, consent } from './views.js';
 import { brand, seal } from './art.js';
@@ -13,6 +13,7 @@ import { sign } from './security.js';
 import { openTicket, answer, ref } from './tickets.js';
 import { openStatus, siteOpen } from './opening.js';
 import { changedOn } from './seo.js';
+import { readyIn, address } from './i18n/index.js';
 import { pages, PAGES, add, list, crumbs, terms, doc, related, accordion, legalDate, coinBand, planPages, openCountries, publicPages, useLoanTool, span, shortest } from './pages.js';
 import { link, sendTemplate } from './mail.js';
 import { sourceOf, touch, CHANNELS } from './sources.js';
@@ -61,7 +62,7 @@ ${(cards || stories.length > 0) && h`<section class="tint"><div class="wrap band
 add('/invest', 'Investment plans', 'Compare Whitmore investment plans by term, minimum and withdrawal notice. Returns vary and you can lose money.', () => h`${hero('Investment plans', block('invest_intro'))}<section class="wrap band">${planTable()}<p class="note">${openStatus()} Terms and minimums may change${siteOpen() ? '. The ones you sign are the ones that count.' : ' before opening.'}</p><p class="row"><a class="btn" href="/compare">Compare plans</a><a href="/plan-finder">Answer three questions</a><a href="/fixed-term">Prefer a rate fixed in advance?</a></p></section>${coinBand()}
 <section class="tint"><div class="wrap band duo"><div><h2>What each plan has in common</h2><ul><li>One published percentage per month, after a management fee of ${setting('management_fee')}% a year and other costs.</li><li>Losses are shown as losses.</li><li>Corrections to a published figure stay visible.</li><li>Balances in crypto and your home currency.</li></ul><p><a href="/risk">Read the risks</a></p></div>${returnTool}</div></section>
 <section class="wrap band duo top-align"><div><h2>Questions about investing</h2><p>More answers are on the <a href="/help">help page</a>.</p></div>${accordion('faq_invest')}</section>${related(['/investment-options', '/how-returns-are-earned', '/how-it-works', '/learn/reading-a-monthly-result'])}`);
-add('/loans', 'Loans', 'Borrow against crypto you hold. See loan lengths, amounts and how much security each loan needs.', () => h`${hero('Loans secured by your crypto', block('loans_intro'))}<section class="wrap band"><div class="scroll"><table class="rates"><thead><tr><th>Loan</th><th>Length</th><th>Amount</th><th>Security</th></tr></thead><tbody>${plans('loan').map((p) => h`<tr><td><b><a href="/loans/${p.slug}">${p.name}</a></b><br>${p.about}</td><td>${p.months} months</td><td>${money(p.min)} to ${money(p.max)}</td><td>${p.security}% of the loan</td></tr>`)}</tbody></table></div><p class="note">${openStatus()} ${siteOpen() ? 'Each loan shows its interest rate before you apply.' : 'Interest rates will be published for each country before opening.'}</p></section>
+add('/loans', 'Loans', 'Borrow against crypto you hold. See loan lengths, amounts and how much security each loan needs.', () => h`${hero('Loans secured by your crypto', block('loans_intro'))}<section class="wrap band"><div class="scroll"><table class="rates"><thead><tr><th>Loan</th><th>Length</th><th>Amount</th><th>Security needed</th></tr></thead><tbody>${plans('loan').map((p) => h`<tr><td><b><a href="/loans/${p.slug}">${p.name}</a></b><br>${p.about}</td><td>${p.months} months</td><td>${money(p.min)} to ${money(p.max)}</td><td>${p.security}% of the loan</td></tr>`)}</tbody></table></div><p class="note">${openStatus()} ${siteOpen() ? 'Each loan shows its interest rate before you apply.' : 'Interest rates will be published for each country before opening.'}</p></section>
 <section class="tint"><div class="wrap band duo"><div><h2>What would you need to pledge?</h2><p>Security is worth more than the loan so that a price fall does not leave the loan uncovered. Pledging more than the minimum gives you more room.</p><p><a href="/learn/loan-to-value-explained">Loan-to-value, with an example</a><br><a href="/loan-health">What happens if the price falls</a></p></div>${loanTool()}</div></section>
 <section class="wrap band"><h2>How a loan ${siteOpen() ? 'works' : 'will work'}</h2><ol class="steps wide"><li><b>Apply.</b> Send your details, documents and payout wallet.</li><li><b>Checks.</b> AI helps review the file and writes a recommendation.</li><li><b>Decision.</b> A person approves or declines. AI cannot.</li><li><b>Sign.</b> Both sides sign the terms.</li><li><b>Pledge and payout.</b> Your crypto is held and the loan is paid.</li><li><b>Repay.</b> Your crypto is returned.</li></ol><p class="note good">You never pay anything before your loan is approved and signed.</p><p><a href="/how-borrowing-works">Documents, costs, price falls and repayment in full</a></p></section>
 <section class="tint"><div class="wrap band duo top-align"><div><h2>Questions about loans</h2><p>More answers are on the <a href="/help">help page</a>.</p></div>${accordion('faq_loans')}</div></section>`);
@@ -125,7 +126,7 @@ pub.post('/newsletter', limit('newsletter', 6, 60), limit('newsletter-mail', 3, 
   if (!(await isHuman(req))) return said(req, res, 'Please try again', 'We could not confirm that you are a person. Go back, wait for the check to finish and press Subscribe again.', 400);
   // The link says which kind of website brought them, because it may be opened days later on another device.
   const until = Date.now() + 30 * 864e5, c = sourceOf(req).channel;
-  sendTemplate('newsletter', e, { link: link(`/newsletter/confirm?e=${encodeURIComponent(e)}&t=${until}&c=${c}&s=${sign(`news:${e}:${until}:${c}`)}`) });
+  sendTemplate('newsletter', e, { link: link(`/newsletter/confirm?e=${encodeURIComponent(e)}&t=${until}&c=${c}&s=${sign(`news:${e}:${until}:${c}`)}`) }, req.lang);
   said(req, res, 'One more step', `We are sending an email to ${e}. Press the button in it to confirm. If it does not arrive, check your spam folder.`);
 });
 pub.all('/newsletter/confirm', (req, res) => {
@@ -149,7 +150,9 @@ pub.all('/unsubscribe', (req, res) => {
   res.send(page(req, { title: 'Unsubscribe', index: false, body: h`${hero('Stop marketing emails', e)}<form method="post" class="wrap band"><button class="btn">Unsubscribe</button></form>` }));
 });
 
-pub.get('/sitemap.xml', (_q, res) => { const updated = Object.fromEntries(all("SELECT slug,updated FROM articles WHERE status='published'").map((a) => [`/learn/${a.slug}`, a.updated.slice(0, 10)])); res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${publicPages().map(({ path, day: own }) => { const day = updated[path] || own || changedOn(path); return `<url><loc>${SITE_URL}${path}</loc>${day ? `<lastmod>${day}</lastmod>` : ''}</url>`; }).join('')}</urlset>`); });
+/** The other languages in which a page is ready. */
+const listedIn = (p) => readyIn(p.path, () => (p.text && PAGES.has(p.path) ? PAGES.get(p.path).body({}) : md(p.text || p.desc)));
+pub.get('/sitemap.xml', (_q, res) => { const updated = Object.fromEntries(all("SELECT slug,updated FROM articles WHERE status='published'").map((a) => [`/learn/${a.slug}`, a.updated.slice(0, 10)])); res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${publicPages().map((p) => { const { path, day: own } = p, day = updated[path] || own || changedOn(path); return ['', ...listedIn(p)].map((l) => `<url><loc>${SITE_URL}${address(l, path)}</loc>${day ? `<lastmod>${day}</lastmod>` : ''}</url>`).join(''); }).join('')}</urlset>`); });
 // Proves to IndexNow that the pages sent are ours. The key is public by design.
 pub.get('/:key.txt', (req, res, next) => (req.params.key === setting('indexnow_key') ? res.type('text/plain').send(req.params.key) : next()));
 pub.get('/robots.txt', (_q, res) => res.type('text/plain').send(`User-agent: *\nDisallow: /admin\nDisallow: /account\nDisallow: /chat\nDisallow: /market.json\nDisallow: /search\nDisallow: /newsletter\nDisallow: /call/\nDisallow: /webinars/place/\n\nSitemap: ${SITE_URL}/sitemap.xml\n`));

@@ -14,7 +14,7 @@ import * as D from './documents.js';
 const STATE = { sent: 'Waiting to be opened', viewed: 'Opened, not signed', signed: 'Signed', declined: 'Declined', withdrawn: 'Withdrawn', expired: 'Expired' };
 const label = (d) => (d.needs_sign ? STATE[D.state(d)] : d.status === 'sent' ? 'Sent, not opened' : d.status === 'viewed' ? 'Opened' : STATE[d.status]);
 const tag = (d) => h`<span class="tag doc-${D.state(d)}">${label(d)}</span>`;
-const paper = (body) => h`<article class="doc-paper">${md(body)}</article>`;
+const paper = (body) => h`<article class="doc-paper" lang="en" translate="no">${md(body)}</article>`;
 const facts = (rows) => h`<dl class="facts">${rows.map(([a, b]) => h`<div><dt>${a}</dt><dd>${b}</dd></div>`)}</dl>`;
 /** Shows a refusal on the page it came from. Anything unexpected goes to the error page. */
 const tryTo = (act, back) => async (req, res, next) => { try { await act(req, res); } catch (e) { if (!e.status) return next(e); res.status(e.status).send(back(req, note('bad', e.message), e)); } };
@@ -41,6 +41,7 @@ ${req.customer.totp ? field('Six-digit code from your authenticator app', 'code'
   const view = (req, d, msg = '') => {
     const s = D.signatureOf(d.id), st = D.state(d);
     return tabs(req, d.title, h`${st === 'expired' && note('bad', 'The time to sign this document has passed. Ask us for a new copy if you still want it.')}${st === 'declined' && note('', 'You declined this document. If you change your mind, ask us for a new copy.')}
+${req.lang && note('', 'This document is in English, and the English text is the one you sign. If you do not understand it fully, ask us before you sign.')}
 ${card(`Version ${d.version}, sent on ${date(d.created)}`, paper(d.body))}
 ${s && card('Signing record', facts(recordRows(d, s)))}
 ${D.canSign(d) && h`${card('Sign', signForm(req, d))}<details class="card doc-no"><summary>I do not want to sign</summary><form method="post" action="/account/documents/${d.id}/decline" class="form">${area('What is the problem?', 'reason', req.body.reason || '', { rows: 3, hint: 'Our team will read this and answer you in Messages.' })}<button class="btn danger">Decline this document</button></form></details>`}`, msg, h`<a class="btn plain" href="/account/documents/${d.id}/file">${icon('down')}${s ? 'Download signed copy' : 'Download'}</a>`);

@@ -3,9 +3,11 @@ import { ImapFlow } from 'imapflow';
 import { simpleParser } from 'mailparser';
 import { all, one, run, now, setting } from './db.js';
 import { esc, md, plain } from './html.js';
+import { decode } from './i18n/html.js';
 import { SITE_URL } from './env.js';
 import { sign } from './security.js';
 import { report } from './health.js';
+import { translate, languageOf, say } from './i18n/index.js';
 import { msOn, msAddress, msTransport, msPoll } from './microsoft.js';
 
 const fill = (s, v) => s.replace(/\{\{(\w+)\}\}/g, (_, k) => String(v[k] ?? ''));
@@ -21,14 +23,20 @@ export function compose(x, email) {
     headers: { 'List-Unsubscribe': `<${out}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' },
   };
 }
-export const queue = (to, subject, body, kind = 'note') => run('INSERT INTO outbox(recipient,subject,html,text,kind,status,created) VALUES(?,?,?,?,?,?,?)', to, subject.replace(/[\r\n]+/g, ' '), design(body), plain(body), kind, 'queued', now());
+export const queue = (to, subject, body, kind = 'note', lang = '') => {
+  const html = design(body), one = subject.replace(/[\r\n]+/g, ' ');
+  run('INSERT INTO outbox(recipient,subject,html,text,kind,status,created) VALUES(?,?,?,?,?,?,?)', to, say(lang, one), lang ? translate(lang, html) : html, lang ? asText(translate(lang, md(body).toString())) : plain(body), kind, 'queued', now());
+};
+/** The plain version of a translated email, made from its HTML. */
+const asText = (html) => decode(html.replace(/<a [^>]*href="([^"]*)"[^>]*>(.*?)<\/a>/g, '$2: $1').replace(/<li>/g, '- ').replace(/<br>|<\/(?:li|tr)>/g, '\n').replace(/<\/(?:p|h\d|ul|ol|table)>/g, '\n\n').replace(/<[^>]+>/g, '')).replace(/\n{3,}/g, '\n\n').trim();
 /** Put a designed email in the queue. It waits there until an email server is set up. */
 // Conversation emails (a ticket reply or its receipt) carry [WDC-n] and belong in the app. The rest are notifications.
 const CONVO = new Set(['reply', 'received']);
-export function sendTemplate(key, to, vars) {
+/** lang: only for someone whose language is not stored yet, such as a person who is registering now. */
+export function sendTemplate(key, to, vars, lang = languageOf(to)) {
   const t = one('SELECT * FROM templates WHERE key=?', key);
   const body = fill(t.body, vars);
-  queue(to, fill(t.subject, vars), body, CONVO.has(key) ? 'reply' : 'note');
+  queue(to, fill(t.subject, vars), body, CONVO.has(key) ? 'reply' : 'note', lang);
 }
 /** Marketing to one person, with the link to leave. `why` says in the email what they did to receive it. */
 export function queueMarketing(email, subject, body, why) {

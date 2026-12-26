@@ -16,6 +16,7 @@ import { page, hero } from './views.js';
 import { PUBLIC, stamp } from './assets.js';
 import { sendWorker } from './app-shell.js';
 import { humanOn, CLOUDFLARE } from './human.js';
+import { i18n, speak, keepLanguage } from './i18n/index.js';
 
 export const app = express();
 app.disable('x-powered-by');
@@ -28,6 +29,7 @@ app.use((req, res, next) => {
   next();
 });
 app.use(compression());
+app.use(i18n, speak);
 app.get('/sw.js', sendWorker);
 app.use(express.static(PUBLIC.pathname, { maxAge: PROD ? '1h' : 0, setHeaders: (res, p) => {
   const v = res.req.query.v;
@@ -41,7 +43,7 @@ app.use('/hooks', limit('hooks', 3000, 1), hooks, moneyHook);
 app.use(express.urlencoded({ extended: false, limit: '3mb', parameterLimit: 2000 }), express.json({ limit: '50kb' }));
 app.use((req, _res, next) => { req.body ??= {}; next(); });
 app.use((req, res, next) => { if (/^\/(admin|account|chat|login|reset|verify)/.test(req.path)) res.set('Cache-Control', 'no-store'); next(); });
-app.use(sameOrigin, loadUsers, arrive, chat, salesPages, pub, proofPages, account);
+app.use(sameOrigin, loadUsers, keepLanguage, arrive, chat, salesPages, pub, proofPages, account);
 app.use('/admin', admin);
 app.use((req, res) => res.status(404).send(page(req, { title: 'Page not found', index: false, body: hero('We cannot find that page', 'Check the address, or use the menu to find what you need.') })));
 app.use((err, req, res, _next) => {
