@@ -3,6 +3,7 @@ import { h, raw } from './html.js';
 import { mark, icon } from './art.js';
 import { asset, chatWindow } from './views.js';
 import { setting } from './db.js';
+import { appHead } from './app-shell.js';
 import { STATUS } from './defaults.js';
 
 const head = (title) => h`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${title} | ${setting('company_name')}</title><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex"><meta name="theme-color" content="#071d20">
@@ -10,12 +11,12 @@ const head = (title) => h`<!doctype html><html lang="en"><head><meta charset="ut
 const link = (path, [u, t, i, n], exact) => h`<a href="${u}" ${raw(path === u || (!exact.includes(u) && path.startsWith(`${u}/`)) ? 'aria-current="page"' : '')}>${icon(i)}<span>${t}</span>${n > 0 && h`<b class="count">${n}</b>`}</a>`;
 /** groups: [heading, [[address, name, icon, number], ...]]. tabs: the few links kept at the bottom of a phone. */
 export function panel(req, { title, groups, user, logout, body, msg = '', actions = '', kind, tabs = null, exact = [], intro = '' }) {
-  const path = (req.baseUrl + req.path).replace(/\/$/, ''), client = kind === 'client';
-  return h`${head(title)}${client && raw('<link rel="manifest" href="/manifest.webmanifest">')}</head><body class="app ${kind}"><a class="skip" href="#main">Skip to content</a>
+  const path = (req.baseUrl + req.path).replace(/\/$/, ''), client = kind === 'client', deep = client && path.split('/').slice(1), up = deep.length > 2 && `/${deep.slice(0, 2).join('/')}`;
+  return h`${head(title)}${client && h`<link rel="stylesheet" href="${asset('app.css')}"><link rel="manifest" href="/manifest.webmanifest">${appHead}`}</head><body class="app ${kind}" ${raw(client && req.method === 'GET' ? 'data-live' : '')}><a class="skip" href="#main">Skip to content</a>
 <aside class="rail" id="rail"><a class="brand" href="${client ? '/account' : '/admin'}" aria-label="Whitmore, overview">${mark}<span>Whitmore <small>${client ? 'Digital Capital' : 'Admin'}</small></span></a><nav aria-label="${client ? 'Account' : 'Admin'}">${groups.filter(([, l]) => l.length).map(([t, l]) => h`${t && h`<h2>${t}</h2>`}${l.map((x) => link(path, x, exact))}`)}</nav>
 <div class="foot-user"><span class="face">${user.name.split(/\s+/).map((x) => x[0]).slice(0, 2).join('').toUpperCase()}</span><div><b>${user.name}</b><small>${user.note}</small></div><form method="post" action="${logout}"><button aria-label="Log out" title="Log out">${icon('out')}</button></form></div></aside>
-<div class="stage">${client && h`<p class="status">${STATUS}</p>`}<header class="stage-top"><button class="menu" id="rail-open" aria-expanded="false" aria-controls="rail" aria-label="Menu">${icon('menu')}</button><h1>${title}</h1><div class="acts">${actions}</div></header><main id="main">${intro && h`<p class="intro">${intro}</p>`}${msg}${body}</main></div>
-${tabs && h`<nav class="tabbar" aria-label="Main sections">${tabs.map((x) => link(path, x, exact))}</nav>`}${client && chatWindow(req)}<script src="${asset('site.js')}" type="module"></script><script src="${asset('panel.js')}" type="module"></script></body></html>`.toString();
+<div class="stage">${client && h`<p class="status">${STATUS}</p>`}<header class="stage-top">${up && h`<a class="back" href="${up}" aria-label="Back">${icon('back')}</a>`}<button class="menu" id="rail-open" aria-expanded="false" aria-controls="rail" aria-label="Menu">${icon('menu')}</button><h1>${title}</h1><div class="acts">${actions}</div></header><main id="main">${intro && h`<p class="intro">${intro}</p>`}${msg}${body}</main></div>
+${tabs && h`<nav class="tabbar" aria-label="Main sections">${tabs.map((x) => link(path, x, exact))}</nav>`}${client && chatWindow(req)}<script src="${asset('site.js')}" type="module"></script><script src="${asset('panel.js')}" type="module"></script>${client && h`<script src="${asset('app.js')}" type="module"></script>`}</body></html>`.toString();
 }
 /** Pages before login: one card on a dark page. */
 export const gate = (title, body, msg = '') => h`${head(title)}</head><body class="app gate"><main id="main"><span class="brand">${mark}<span>Whitmore <small>Admin</small></span></span><section class="card"><h1>${title}</h1>${msg}${body}</section></main></body></html>`.toString();

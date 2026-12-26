@@ -7,6 +7,7 @@ import { hashPassword, checkPassword, newTotpSecret, checkTotp, seal, unseal } f
 import { startSession, endSession, endAll, needCustomer, makeToken, peekToken, useToken, limit } from './auth.js';
 import { panel, card } from './panel.js';
 import { icon } from './art.js';
+import { TABS } from './app-shell.js';
 import { dashboard } from './dashboard.js';
 import { countryName, CURRENCIES } from './defaults.js';
 import { sendTemplate, link } from './mail.js';
@@ -35,7 +36,7 @@ import { moneyOpen } from './money.js';
 
 export const account = Router();
 export { openCountries };
-const box = (req, title, body, msg) => page(req, { title, index: false, body: h`${hero(title)}<section class="wrap band narrow">${msg}${body}</section>` });
+const box = (req, title, body, msg) => page(req, { title, index: false, cls: 'entry', body: h`${hero(title)}<section class="wrap band narrow">${msg}${body}</section>` });
 const PW = 'minlength="12" maxlength="200" autocomplete="new-password"';
 const badPw = (p) => (typeof p !== 'string' || p.length < 12 || p.length > 200 ? 'Use a password of at least 12 characters.' : /^(.)\1+$|password|123456|qwerty/i.test(p) ? 'That password is too easy to guess.' : '');
 export { badPw, PW, box };
@@ -129,7 +130,7 @@ const tabs = (req, title, body, msg, actions = '') => {
   const c = req.customer, m = ['/account/messages', 'Messages', 'chat'];
   return panel(req, { title, body, msg, actions, kind: 'client', logout: '/logout', exact: ['/account'], user: { name: c.company || c.name, note: c.email },
     groups: [['', [['/account', 'Overview', 'home']]], ['Money', [['/account/invest', 'Investments', 'plans'], ['/account/loans', 'Loans', 'loan'], ['/account/wallet', 'Wallet', 'wallet'], ...(moneyOpen(c) ? [['/account/portfolio', 'Portfolio', 'chart'], ['/account/statements', 'Statements and tax', 'list']] : [])]], ['Research', [['/account/markets', 'Markets', 'chart'], ['/learn', 'Guides', 'book']]], ['Account', [m, ...((c.kind === 'company' && moneyOpen(c)) || waitingFor(c.id).length || invitations(c.id).length ? [['/account/company', 'Company approvals', 'people', waitingFor(c.id).length]] : []), ['/account/documents', 'Documents', 'page'], ['/account/verification', 'Identity check', 'shield'], ...(reviewsOn() ? [['/account/review', 'Your review', 'star']] : []), ['/account/settings', 'Settings', 'gear'], ['/', 'Back to the website', 'page']]]],
-    tabs: [['/account', 'Home', 'home'], ['/account/invest', 'Invest', 'plans'], ['/account/loans', 'Loans', 'loan'], ['/account/wallet', 'Wallet', 'wallet'], ['/account/markets', 'Markets', 'chart']] });
+    tabs: TABS });
 };
 account.use('/account', needCustomer);
 companyCustomer(account, tabs);
