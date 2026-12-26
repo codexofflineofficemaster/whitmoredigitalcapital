@@ -1,0 +1,41 @@
+/* What makes the website feel like an app on a phone. Loaded on public pages and in the customer's account, not in admin. */
+@media(prefers-reduced-motion:no-preference){
+.tabbar a:active,.app .btn:active,.offer:active,.top .btn:active{transform:scale(.97)}.tabbar a,.app .btn{transition:transform .12s,background-color .12s}
+}
+a,button,summary,label,input,select{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.tabbar,.stage-top,.menu,.btn{-webkit-user-select:none;user-select:none}.tabbar a{-webkit-touch-callout:none}
+.tabbar .tapped{color:#07686c;background:#e3f1ef}.tabbar:has(.tapped) a:not(.tapped){color:#4b6265;background:none}
+
+/* A thin line at the top while the next page is on its way. It waits a moment, so a quick page shows nothing. */
+.going::after{content:"";position:fixed;z-index:40;inset-block-start:env(safe-area-inset-top);inset-inline:0;height:3px;background:var(--hot);transform-origin:0 50%;animation:going 6s .15s cubic-bezier(.1,.7,.3,1) both;pointer-events:none}
+@keyframes going{from{transform:scaleX(0)}to{transform:scaleX(.95)}}
+@media(prefers-reduced-motion:reduce){.going::after{animation:none}}
+
+/* Figures that may be out of date are dimmed, and a line says from when they are. */
+.fresh{position:fixed;z-index:20;inset-inline:12px;inset-block-end:calc(14px + env(safe-area-inset-bottom));margin:0 auto;width:fit-content;max-width:min(520px,100% - 24px);display:flex;align-items:center;gap:14px;padding:11px 18px;border-radius:14px;background:#04181a;color:#fff;font-size:15px;line-height:1.4;box-shadow:0 14px 34px -12px #000}.fresh[hidden]{display:none}
+.fresh button{flex:none;min-height:40px;border:0;border-radius:10px;background:#fff;color:#0b4a4e;font:650 15px/1.2 Hanken,system-ui,sans-serif;padding:8px 14px;cursor:pointer}
+.old #main{opacity:.45;filter:grayscale(1)}
+
+/* Pull down to refresh, for the installed app on an iPhone. Android has its own. */
+.pull{position:fixed;z-index:21;inset-block-start:calc(8px + env(safe-area-inset-top));inset-inline-start:calc(50% - 20px);width:40px;height:40px;border-radius:50%;background:#fff;color:#0b5458;display:grid;place-items:center;box-shadow:0 6px 20px -6px #03171a99;pointer-events:none;opacity:0}.pull svg{width:22px;height:22px}.pull.ready{background:#0b5458;color:#fff}
+
+.keep-app{display:flex;flex-wrap:wrap;gap:12px 18px;align-items:center}.keep-app div{flex:1 1 220px}.keep-app b{display:block}.keep-app p{margin:2px 0 0;color:var(--soft);font-size:15px}
+.back,.site-tabs{display:none}
+@media(max-width:940px){
+.back{display:grid;place-items:center;width:44px;height:44px;margin-inline-start:-8px;border-radius:11px;color:#fff;flex:none}.back:active{background:#ffffff1a}[dir=rtl] .back .i{transform:scaleX(-1)}.stage-top:has(.back) .menu{display:none}
+.fresh{inset-block-end:calc(86px + env(safe-area-inset-bottom))}
+}
+/* Turned on its side, a phone hides the edges behind the camera. */
+@media(orientation:landscape) and (max-width:1000px){.wrap{width:min(1200px,100% - 40px - env(safe-area-inset-left) - env(safe-area-inset-right))}.stage>main,.stage-top,.top{padding-left:max(18px,env(safe-area-inset-left));padding-right:max(18px,env(safe-area-inset-right))}}
+
+/* Only in the installed app. */
+@media(display-mode:standalone){
+html{overscroll-behavior-x:none}
+.entry footer,.entry .top nav,.entry .top .menu{display:none}.entry .lead{padding-block:34px}
+}
+@media(display-mode:standalone) and (max-width:940px){
+.site-tabs{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;position:fixed;inset:auto 0 0;z-index:10;background:#fff;border-top:1px solid #d5e1e0;padding:5px 4px calc(5px + env(safe-area-inset-bottom));box-shadow:0 -10px 30px -18px #06343780}
+.site-tabs a{display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 2px;color:#4b6265;text-decoration:none;font-size:12.500px;font-weight:600;border-radius:11px}.site-tabs .i{width:21px;height:21px}
+body:has(.site-tabs){padding-bottom:calc(66px + env(safe-area-inset-bottom))}body:has(.site-tabs) .chat-open{bottom:calc(84px + env(safe-area-inset-bottom))}body:has(.site-tabs) .cookie{bottom:calc(152px + env(safe-area-inset-bottom))}
+}
+@media print{.fresh,.pull,.site-tabs{display:none!important}}

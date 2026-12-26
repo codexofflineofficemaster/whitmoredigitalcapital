@@ -1,7 +1,7 @@
-import fs from 'node:fs';
-import { createHash } from 'node:crypto';
 import { h, raw, esc } from './html.js';
 import { mark, sideSeal, icon, brand } from './art.js';
+import { asset } from './assets.js';
+import { appHead, siteTabs } from './app-shell.js';
 import { STATUS } from './defaults.js';
 import { setting } from './db.js';
 import { SITE_URL } from './env.js';
@@ -27,9 +27,6 @@ const FOOT = [
   ['Support', [['/help', 'Help'], ['/contact', 'Contact us'], ['/book-a-call', 'Book a call'], ['/complaints', 'Complaints'], ['/status', 'Service status'], ['/app', 'Get the app'], ['/who-can-join', 'Who can join'], ['/countries', 'Countries'], ['/press', 'Press'], ['/site-map', 'Site map']]],
   ['Legal', [['/terms', 'Terms'], ['/privacy', 'Privacy'], ['/cookies', 'Cookies'], ['/risk', 'Risk'], ['/disclosures', 'Disclosures'], ['/aml-policy', 'Financial crime'], ['/accessibility', 'Accessibility'], ['/legal', 'All legal pages']]],
 ];
-/** A file from the public folder, with a stamp in its address so that browsers fetch it again after a change. */
-const stamps = new Map();
-export const asset = (f) => { if (!stamps.has(f)) stamps.set(f, createHash('sha256').update(fs.readFileSync(new URL(`../public/${f}`, import.meta.url))).digest('hex').slice(0, 8)); return `/${f}?v=${stamps.get(f)}`; };
 const here = (req, u) => raw(req.path === u || (u === '/learn' && req.path.startsWith('/learn/')) ? 'aria-current="page"' : '');
 const socials = () => setting('socials').split('\n').map((l) => l.split('|').map((x) => x.trim())).filter(([n, u]) => n && /^https:\/\/\S+$/.test(u || ''));
 export const consent = (words) => h`<label class="check"><input type="checkbox" name="agree" required> <span>${words}</span></label>`;
@@ -59,12 +56,12 @@ export function page(req, { title, desc = '', body, schema = [], index = true, c
   const name = setting('company_name');
   const full = title === name ? `${name} | Crypto investment plans and crypto-backed loans` : `${title} | ${name}`;
   return h`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${full}</title>
-<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="${desc}">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="description" content="${desc}">
 ${index ? h`<link rel="canonical" href="${url}">${raw(alternates(req.path, body))}<meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1">${setting('google_tag') && h`<meta name="google-site-verification" content="${setting('google_tag')}">`}${setting('bing_tag') && h`<meta name="msvalidate.01" content="${setting('bing_tag')}">`}` : raw('<meta name="robots" content="noindex">')}
 <meta property="og:title" content="${title}"><meta property="og:description" content="${desc}"><meta property="og:url" content="${url}"><meta property="og:type" content="${type}"><meta property="og:site_name" content="${name}"><meta property="og:locale" content="en_US">
 <meta property="og:image" content="${SITE_URL}/icons/share.png"><meta property="og:image:alt" content="${name}"><meta name="twitter:card" content="summary_large_image"><meta name="theme-color" content="#05292c">
-<link rel="icon" href="/icons/icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/icons/icon-180.png"><link rel="manifest" href="/manifest.webmanifest">
-<link rel="preload" href="/fonts/newsreader.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="${asset('site.css')}">
+<link rel="icon" href="/icons/icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/icons/icon-180.png"><link rel="manifest" href="/manifest.webmanifest">${appHead}
+<link rel="preload" href="/fonts/newsreader-500.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="${asset('site.css')}">${cls !== 'admin' && h`<link rel="stylesheet" href="${asset('app.css')}">`}
 ${cls !== 'admin' && languageScript(req, asset)}${schema.map(ld)}</head><body class="${cls === 'admin' ? cls : `${cls} shine s${setting('shine')}`}"><a class="skip" href="#main">Skip to content</a>
 ${cls !== 'admin' && h`<p class="status">${STATUS}</p>`}
 <header class="top"><a class="brand" href="/" aria-label="${name}, home">${mark}<span>Whitmore <small>Digital Capital</small></span></a>
@@ -77,8 +74,8 @@ ${cls !== 'admin' && h`<footer><div class="wrap news-in"><div><h2>Hear when some
 ${FOOT.map(([t, u]) => h`<nav aria-label="${t}"><b>${t}</b>${u.map(([l, n]) => h`<a href="${l}">${n}</a>`)}</nav>`)}</div>
 <div class="wrap fine"><p>Digital assets are volatile and you may lose some or all of your money. Crypto assets and investments are not bank deposits and are not FDIC insured. Nothing on this website is an offer or personal advice.</p><p>&copy; ${new Date().getUTCFullYear()} ${setting('legal_name') || name}. <a href="#main">Back to top</a></p></div></footer>
 <aside class="cookie" id="cookie" aria-label="Cookies" hidden><p><b>Only the cookies we need.</b> They keep you logged in and let you return to a chat. No tracking or advertising. <a href="/cookies">Cookies</a></p><button class="btn small">Got it</button></aside>`}
-${chat && chatWindow(req)}
-<script src="${asset('site.js')}" type="module"></script>${humanOn() && !req.customer && h`<script src="${asset('human.js')}" type="module"></script>`}${cls !== 'admin' && h`<script src="${asset('shine.js')}" type="module"></script>`}</body></html>`.toString().replace(TRAIL, () => (index ? trail(req, title) : ''));
+${chat && chatWindow(req)}${req.customer && cls !== 'admin' && siteTabs()}
+<script src="${asset('site.js')}" type="module"></script>${cls !== 'admin' && h`<script src="${asset('app.js')}" type="module"></script>`}${humanOn() && !req.customer && h`<script src="${asset('human.js')}" type="module"></script>`}${cls !== 'admin' && h`<script src="${asset('shine.js')}" type="module"></script>`}</body></html>`.toString().replace(TRAIL, () => (index ? trail(req, title) : ''));
 }
 
 export const note = (kind, text) => text && h`<p class="note ${kind}" role="${kind === 'bad' ? 'alert' : 'status'}">${text}</p>`;
@@ -86,4 +83,4 @@ export const hero = (title, intro) => h`<section class="lead"><div class="wrap">
 export const field = (label, name, o = {}) => h`<label>${label}${o.hint && h`<small>${o.hint}</small>`}<input name="${name}" type="${o.type || 'text'}" value="${o.value ?? ''}" ${raw(o.optional ? '' : 'required')} ${raw(o.attrs || '')}></label>`;
 export const area = (label, name, value, o = {}) => h`<label>${label}${o.hint && h`<small>${o.hint}</small>`}<textarea name="${name}" rows="${o.rows || 5}" ${raw(o.optional ? '' : 'required')} ${o.rich !== undefined && h`data-rich="${o.rich}"`}>${value}</textarea></label>`;
 export const select = (label, name, options, value, hint) => h`<label>${label}${hint && h`<small>${hint}</small>`}<select name="${name}">${options.map(([v, t]) => h`<option value="${v}" ${raw(String(v) === String(value) ? 'selected' : '')}>${t}</option>`)}</select></label>`;
-export { esc };
+export { esc, asset };

@@ -1,3 +1,4 @@
+import path from 'node:path';
 import express from 'express';
 import compression from 'compression';
 import { PROD, TRUST_PROXY } from './env.js';
@@ -12,6 +13,8 @@ import { proofPages } from './proof-web.js';
 import { moneyHook } from './money-web.js';
 import { admin } from './admin.js';
 import { page, hero } from './views.js';
+import { PUBLIC, stamp } from './assets.js';
+import { sendWorker } from './app-shell.js';
 import { humanOn, CLOUDFLARE } from './human.js';
 import { i18n, speak, keepLanguage } from './i18n/index.js';
 
@@ -27,7 +30,13 @@ app.use((req, res, next) => {
 });
 app.use(compression());
 app.use(i18n, speak);
-app.use(express.static(new URL('../public', import.meta.url).pathname, { maxAge: PROD ? '1h' : 0, setHeaders: (res, p) => { if (p.includes('/fonts/')) res.set('Cache-Control', 'public, max-age=31536000, immutable'); if (p.endsWith('sw.js') || (p.endsWith('.js') && !res.req.query.v)) res.set('Cache-Control', 'no-cache'); } }));
+app.get('/sw.js', sendWorker);
+app.use(express.static(PUBLIC.pathname, { maxAge: PROD ? '1h' : 0, setHeaders: (res, p) => {
+  const v = res.req.query.v;
+  // An address with the right stamp always means the same file, so a phone never has to ask for it again.
+  if (p.includes('/fonts/') || (v && v === stamp(path.relative(PUBLIC.pathname, p)))) res.set('Cache-Control', 'public, max-age=31536000, immutable');
+  else if (v || p.endsWith('.js') || p.includes('/offline.')) res.set('Cache-Control', 'no-cache');
+} }));
 app.get('/healthz', (_q, res) => res.send('ok'));
 // Signed by Meta and by the payment provider over the exact bytes, so this comes before anything reads the body.
 app.use('/hooks', limit('hooks', 3000, 1), hooks, moneyHook);
