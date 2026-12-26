@@ -15,7 +15,7 @@ const m = await import('../src/money.js');
 const { checkBooks } = await import('../src/ledger.js');
 const { validAddress } = await import('../src/addresses.js');
 
-setSetting('crypto_fee_usd', '0'); // Fees have their own tests in wallet.test.js.
+setSetting('crypto_fee_usd', '0'); setSetting('network_costs', '{"bitcoin":0}'); // Fees have their own tests in wallet.test.js.
 const SECRET = 'test-ipn-secret-123';
 const admin = (name, perms, role = 'admin') => Number(run('INSERT INTO admins(email,name,role,perms,totp,created) VALUES(?,?,?,?,?,?)', `${name}@example.test`, name, role, JSON.stringify(perms), 'test', now()).lastInsertRowid);
 const session = (kind, id) => { const t = randomUUID(); run('INSERT INTO sessions VALUES(?,?,?,?,?)', sha(t), kind, id, 'full', Date.now() + 6e5); return `wdc_${kind}=${t}`; };
