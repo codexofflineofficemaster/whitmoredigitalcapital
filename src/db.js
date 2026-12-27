@@ -16,6 +16,7 @@ import { crmSchema } from './crm-schema.js';
 import { phoneSchema } from './phone-schema.js';
 import { inboxSchema } from './inbox-schema.js';
 import { contentSchema } from './content-schema.js';
+import { leadsSchema } from './leads-schema.js';
 import { productsSchema } from './products-schema.js';
 
 export const db = new DatabaseSync(process.env.DB_FILE || path.join(DATA_DIR, 'whitmore.db'));
@@ -209,7 +210,7 @@ try {
   STEPS.slice(done).forEach((step) => step());
   if (done < STEPS.length) db.exec(`PRAGMA user_version=${STEPS.length}`);
   documentStore(db); run('INSERT OR IGNORE INTO templates VALUES(?,?,?)', 'document', TEMPLATES.document.subject, TEMPLATES.document.body);
-  rulesSchema(db); crmSchema(db); contentSchema(db);
+  rulesSchema(db); crmSchema(db); contentSchema(db); leadsSchema(db);
   salesSchema(db); // Safe to repeat, so it has no number of its own.
   phoneSchema(db);
   inboxSchema(db);

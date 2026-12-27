@@ -28,6 +28,7 @@ import { phoneAdmin } from './phone-web.js';
 import { inboxAdmin } from './inbox-web.js';
 import { campaignsAdmin } from './campaigns-web.js';
 import { INBOX_COUNT } from './inbox.js';
+import { leadsAdmin } from './leads-web.js';
 import { excluded } from './markets.js';
 import { searchAdmin, creditFields, readCredit } from './search-admin.js';
 import { messaging } from './messaging.js';
@@ -55,7 +56,7 @@ const bare = (_req, title, body, msg) => gate(title, body, msg);
 const MENU = [['', [['/admin', 'Overview', null, 'home']]],
   ['Support', [['/admin/chat', 'Live chat', 'tickets', 'chat'], ['/admin/tickets', 'Tickets', 'tickets', 'ticket'], ['/admin/complaints', 'Complaints', 'tickets', 'scale'], ['/admin/replies', 'Saved replies', 'tickets', 'reply'], ['/admin/hours', 'Support hours', 'settings', 'bell'], ['/admin/apps', 'Messaging apps', 'settings', 'send'], ['/admin/customers', 'Customers', 'customers', 'people'], ['/admin/documents', 'Documents', 'documents', 'page']]],
   ['Compliance and finance', [['/admin/money', 'Deposits and withdrawals', 'money', 'wallet'], ['/admin/investments', 'Investments', 'money', 'chart'], ['/admin/loans', 'Loans', 'loans', 'loan'], ['/admin/fraud', 'Fraud monitoring', 'fraud', 'shield'], ['/admin/platform-status', 'Platform availability', 'super', 'list'], ['/admin/verification', 'Identity checks', 'kyc_review', 'shield'], ['/admin/compliance', 'Sanctions and payments', 'kyc_review', 'scale'], ['/admin/proof', 'Compliance and proof pages', 'proof', 'check']]],
-  ['Sales', [['/admin/inbox', 'Inbox', 'sales', 'chat'], ['/admin/crm', 'Customer records', 'sales', 'people'], ['/admin/sales', 'Enquiries', 'sales', 'target'], ['/admin/outreach', 'Outreach control', 'sales', 'bell'], ['/admin/approvals', 'Legal approvals', 'rules', 'scale'], ['/admin/wording', 'Sales wording', 'rules', 'page'], ['/admin/outreach/log', 'Outreach log', 'rules', 'list'], ['/admin/calls', 'Booked calls', 'sales', 'calendar'], ['/admin/phone', 'Calls and texts', 'sales', 'chat'], ['/admin/meetings', 'Meeting setup', 'sales', 'calendar'], ['/admin/quality', 'Call quality', 'sales_manage', 'star'], ['/admin/phone/settings', 'Phone settings', 'settings', 'gear'], ['/admin/webinars', 'Webinars', 'sales', 'video'], ['/admin/reviews', 'Reviews', 'sales', 'star'], ['/admin/channels', 'Channels', 'sales', 'chart']]],
+  ['Sales', [['/admin/inbox', 'Inbox', 'sales', 'chat'], ['/admin/crm', 'Customer records', 'sales', 'people'], ['/admin/leads', 'Lead sources', 'sales_manage', 'spark'], ['/admin/supplier-terms', 'Supplier terms', 'rules', 'page'], ['/admin/sales', 'Enquiries', 'sales', 'target'], ['/admin/outreach', 'Outreach control', 'sales', 'bell'], ['/admin/approvals', 'Legal approvals', 'rules', 'scale'], ['/admin/wording', 'Sales wording', 'rules', 'page'], ['/admin/outreach/log', 'Outreach log', 'rules', 'list'], ['/admin/calls', 'Booked calls', 'sales', 'calendar'], ['/admin/phone', 'Calls and texts', 'sales', 'chat'], ['/admin/meetings', 'Meeting setup', 'sales', 'calendar'], ['/admin/quality', 'Call quality', 'sales_manage', 'star'], ['/admin/phone/settings', 'Phone settings', 'settings', 'gear'], ['/admin/webinars', 'Webinars', 'sales', 'video'], ['/admin/reviews', 'Reviews', 'sales', 'star'], ['/admin/channels', 'Channels', 'sales', 'chart']]],
   ['Products', [['/admin/plans', 'Plans and loans', 'plans', 'plans'], ['/admin/rates', 'Competitors', 'plans', 'scale']]],
   ['Website', [['/admin/pages', 'Pages', 'content', 'page'], ['/admin/articles', 'Articles', 'content', 'book'], ['/admin/answers', 'Questions', 'content', 'chat'], ['/admin/countries', 'Countries', 'content', 'scale'], ['/admin/authors', 'Authors and reviewers', 'content', 'people'], ['/admin/market', 'Prices and news', 'content', 'chart'], ['/admin/languages', 'Languages', 'content', 'chat']]],
   ['Marketing', [['/admin/content', 'Content calendar', 'content', 'calendar'], ['/admin/adverts', 'Adverts', 'ads', 'target'], ['/admin/search', 'Search and AI', 'content', 'chart'], ['/admin/newsletters', 'Newsletters', 'contacts', 'news'], ['/admin/series', 'Email series', 'contacts', 'steps'], ['/admin/contacts', 'Contacts', 'contacts', 'contacts'], ['/admin/email', 'Email', 'email', 'mail']]],
@@ -127,6 +128,7 @@ campaignsAdmin(admin, { show, table });
 phoneAdmin(admin, { show, table });
 inboxAdmin(admin, { show, table });
 contentAdmin(admin, { show, table, stopped });
+leadsAdmin(admin, { show, table });
 adminSales(admin, { show, table, stopped });
 searchAdmin(admin, { show, table, stopped });
 languagesAdmin(admin, { show, table });

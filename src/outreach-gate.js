@@ -8,6 +8,7 @@ import { plainName } from './countries.js';
 import { PRODUCTS, CHANNELS, approvalFor, approvedCopy, approvedAnywhere } from './approvals.js';
 import { checkClaims } from './claims.js';
 import { suppressed } from './suppression.js';
+import { addressUse } from './lead-facts.js';
 import { wall, validZone } from './worktime.js';
 
 /** Which kind of address each channel uses. Pages and adverts go to nobody in particular. */
@@ -81,7 +82,9 @@ export function mayContact(lead, channel, campaign = null, text = '', { actor = 
   if (!points.some((p) => p.kind === kind)) add('no_address', `There is no ${{ email: 'email address', phone: 'phone number', profile: 'profile link' }[kind]} for this person.`);
   // An opt-out by one address stops them all.
   if (d.opted_out || points.some((p) => suppressed(p.kind, p.value, channel))) add('opted_out', 'This person asked us not to contact them.');
-  if (purpose === 'service') { if (kind === 'phone' && !one("SELECT 1 FROM consents WHERE person_id=? AND channel=? AND purpose='service' AND withdrawn IS NULL", d.person_id, channel)) add('consent', 'This person did not ask for reminders this way.'); } else if (sales && (!m.rule || m.rule.consent)) { if (!one('SELECT 1 FROM consents WHERE person_id=? AND channel=? AND purpose=? AND withdrawn IS NULL', d.person_id, channel, d.line)) add('consent', `There is no consent on record for ${CHANNELS[channel].toLowerCase()} about ${PRODUCTS[d.line].name.toLowerCase()}.`); }
+  // What the supplier of the address allows counts on top of the lawyer's rule.
+  const from = addressUse(d.person_id, channel, at); for (const r of from.reasons) add(r.code, r.reason);
+  if (purpose === 'service') { if (kind === 'phone' && !one("SELECT 1 FROM consents WHERE person_id=? AND channel=? AND purpose='service' AND withdrawn IS NULL", d.person_id, channel)) add('consent', 'This person did not ask for reminders this way.'); } else if (sales && (!m.rule || m.rule.consent || from.consent)) { if (!one('SELECT 1 FROM consents WHERE person_id=? AND channel=? AND purpose=? AND withdrawn IS NULL', d.person_id, channel, d.line)) add('consent', `There is no consent on record for ${CHANNELS[channel].toLowerCase()} about ${PRODUCTS[d.line].name.toLowerCase()}.`); }
   if (!sales) { /* Nobody has to own a reminder. */ } else if (d.owner_kind === null) add('no_owner', 'Nobody handles this deal yet. Take it first.');
   else if (actor.kind === 'person' && !(d.owner_kind === 'person' && d.owner_id === actor.id)) add('owner', 'Someone else handles this deal.');
   else if (actor.kind === 'ai' && d.owner_kind !== 'ai') add('owner', 'A person handles this deal, so AI does not write.');

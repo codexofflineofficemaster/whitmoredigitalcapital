@@ -56,6 +56,8 @@ It checks the stop button, the outreach switch, the ban, the licence, the legal 
 
 A channel can add rules of its own with `addCheck()`. Phone calls, texts and WhatsApp do so, see [calls-and-meetings.md](calls-and-meetings.md). `purpose` is `sales`, or `service` for a reminder the person asked for, or `booked` for a call at the time they chose.
 
+An address from a supplier also has to be allowed by the terms of that supplier. See [lead-sourcing.md](lead-sourcing.md).
+
 ## Customer records
 
 | Table | One row is | Important columns |
