@@ -12,6 +12,7 @@
 | Webinars | `/admin/webinars` | `/webinars` |
 | Reviews | `/admin/reviews` | `/reviews`, written at `/account/review` |
 | Channel report, tagged links, advertising spend | `/admin/channels` | |
+| Daily plan, suggestions, queue, AI roles and the six reports (see [automation-and-reports.md](automation-and-reports.md)) | `/admin/today`, `/admin/reports` | `/partner/…`, a private link |
 | Welcome and follow-up emails | `/admin/series` | |
 
 The Email series page uses the "Newsletters, email series and contacts" permission. The others use "Enquiries, calls, webinars, reviews and channel reports".

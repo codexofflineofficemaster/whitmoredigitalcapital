@@ -90,7 +90,7 @@ Rules that later phases can rely on:
 ## Not built yet
 
 - Email follow-up, the inbox and taking over are described in [inbox-and-email.md](inbox-and-email.md). Other channels pass their own `send` function.
-- The check for forbidden claims reads English. Texts in other languages depend on the second person.
-- There are no separate roles for marketing or partners.
+- The check for forbidden claims knows wordings in English, Spanish, Portuguese, French and German. The second person still reads every text.
+- Marketing works through the permissions for content and adverts, and a partner has a private page without a login. See [automation-and-reports.md](automation-and-reports.md).
 - Companies cannot be merged yet, only people.
 - The content calendar and adverts are described in `docs/content-and-ads.md`.
