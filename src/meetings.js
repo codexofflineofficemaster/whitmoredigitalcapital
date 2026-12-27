@@ -4,6 +4,7 @@ import { sha } from './security.js';
 import * as C from './crm.js';
 import { callOutcome } from './calls.js';
 import { askJson } from './ai.js';
+import { addToBrief } from './inbox.js';
 import { wall, office, addDays, weekday } from './worktime.js';
 
 const wrong = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
@@ -68,3 +69,11 @@ export function results(weeks = 8) {
   const by = new Map(); for (const r of all('SELECT * FROM call_reviews WHERE done IS NOT NULL AND week>=?', addDays(weekOf(Date.now()), -7 * weeks))) { const x = by.get(r.seller) || { seller: r.seller, n: 0, yes: 0, asked: 0 }; x.n++; for (const a of Object.values(JSON.parse(r.answers))) if (a !== 'unclear') { x.asked++; if (a === 'yes') x.yes++; } by.set(r.seller, x); }
   return [...by.values()];
 }
+
+// ---- The brief before the next meeting also tells what was said and texted before
+const last = (sql, id) => all(sql, id).filter((x) => x.text);
+addToBrief((p) => ({
+  asked: last("SELECT created at,notes text FROM phone_calls WHERE person_id=? AND notes<>'' ORDER BY id DESC LIMIT 5", p.id).map((x) => ({ at: x.at, text: `On the phone: ${x.text}` })).concat(last('SELECT updated at,summary text FROM meeting_notes WHERE person_id=? AND checked IS NOT NULL ORDER BY updated DESC LIMIT 5', p.id).map((x) => ({ at: x.at, text: `In a meeting: ${x.text}` }))),
+  sent: last("SELECT sent at,text,channel FROM outreach_items WHERE person_id=? AND state='sent' AND channel IN ('sms','whatsapp') ORDER BY sent DESC LIMIT 5", p.id).map((x) => ({ at: x.at, text: x.text, who: x.channel === 'sms' ? 'Text message' : 'WhatsApp' })),
+  open: last('SELECT updated at,open text FROM meeting_notes WHERE person_id=? AND checked IS NOT NULL ORDER BY updated DESC LIMIT 3', p.id),
+}));
