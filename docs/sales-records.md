@@ -54,6 +54,8 @@ It checks the stop button, the outreach switch, the ban, the licence, the legal 
 
 `suppressed(kind, value)` and `suppress(...)` are in `src/suppression.js`. Leaving the newsletter closes every channel.
 
+A channel can add rules of its own with `addCheck()`. Phone calls, texts and WhatsApp do so, see [calls-and-meetings.md](calls-and-meetings.md). `purpose` is `sales`, or `service` for a reminder the person asked for, or `booked` for a call at the time they chose.
+
 ## Customer records
 
 | Table | One row is | Important columns |
@@ -85,7 +87,6 @@ Rules that later phases can rely on:
 
 ## Not built yet
 
-- Nothing sends sales messages. Later phases pass a `send` function for each channel.
 - The check for forbidden claims reads English. Texts in other languages depend on the second person.
 - There are no separate roles for marketing or partners.
 - Companies cannot be merged yet, only people.

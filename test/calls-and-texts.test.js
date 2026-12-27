@@ -169,5 +169,6 @@ test('notes count once checked, and the quality sample is fair', async () => {
 });
 test('every page opens', async () => {
   const p = person('Pia Pages', '+491510000020'); for (const [who, u] of [[sam, '/admin/phone'], [mia, '/admin/phone'], [sam, `/admin/phone/deals/${p.deal}`], [mia, '/admin/phone/settings'], [ruth, '/admin/phone/settings'], [boss, '/admin/phone/settings'], [sam, '/admin/meetings'], [mia, `/admin/meetings?who=${sam.id}`], [mia, '/admin/quality'], [sam, `/admin/crm/people/${p.id}`], [boss, '/admin/go-live'], [boss, '/admin']]) { const r = await who.go(u); assert.equal(r.status, 200, u); assert.ok(!/undefined|NaN|\[object/.test(r.text.replace(/<script[^]*?<\/script>/g, '')), u); }
+  assert.match((await sam.go('/admin/phone')).text, new RegExp(`Yes</td>[^]{0,200}/admin/phone/deals/${p.deal}"`), 'the call list says yes when only the words are left to choose');
   assert.equal((await sam.go(`/admin/meetings?who=${eve.id}`, { do: 'host', who: eve.id })).status, 403);
 });
