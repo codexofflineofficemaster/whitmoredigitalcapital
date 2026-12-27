@@ -133,7 +133,7 @@ export function canMove(d, stage, { why = '' } = {}) {
   if (!p.source || !p.country) return `Add ${!p.source ? 'where the contact came from' : 'the country'} first.`;
   if (!p.inbound) {
     // Someone we found ourselves: at least one channel must pass. The words, the hour and who writes are checked for each message.
-    const soft = new Set([...PASSING, 'text', 'claims', 'no_owner', 'owner', 'mode']), tries = Object.keys(POINT).map((c) => mayContact(d.id, c, null, '', { save: false }).reasons.filter((r) => !soft.has(r.code)));
+    const soft = new Set([...PASSING, 'text', 'claims', 'ai_call', 'no_owner', 'owner', 'mode']), tries = Object.keys(POINT).map((c) => mayContact(d.id, c, null, '', { save: false }).reasons.filter((r) => !soft.has(r.code)));
     if (tries.every((t) => t.length)) return `We may not contact this person yet. ${tries.sort((a, b) => a.length - b.length)[0][0].reason}`;
   }
   if (FLOW.indexOf(stage) >= FLOW.indexOf('qualified') && stage !== 'account') for (const s of PRODUCTS[d.line].needs) { const x = serviceOpen(s, p.country, { region: p.region }); if (!x.allowed) return x.reason; }

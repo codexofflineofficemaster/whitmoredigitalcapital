@@ -51,7 +51,8 @@ function market({ product, audience, country, region, channel, campaign, text, a
     for (const s of ['outreach', ...(service ? [] : PRODUCTS[product].needs)]) { const x = serviceOpen(s, country, { region, at }); if (x.allowed) { if (!licences.includes(x.licence.id)) licences.push(x.licence.id); } else add(x.code, x.reason); }
     if (!service) { const a = approvalFor({ product, audience, country, channel, at }); rule = a.rule || null; if (a.code) add(a.code, a.reason); }
   }
-  if (text !== undefined) {
+  // null stands for an email about their own meeting, whose words are fixed in defaults.js. Every other message needs approved words.
+  if (text !== undefined && !(text === null && service && channel === 'email')) {
     const claims = checkClaims(text); if (claims.length) add('claims', claims[0]);
     copy = service ? approvedAnywhere(text) : approvedCopy(text, product); if (!copy) add('text', service ? 'These exact words have not been approved.' : 'These exact words have not been approved for this product.');
   }

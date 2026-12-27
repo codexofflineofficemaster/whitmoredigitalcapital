@@ -46,7 +46,7 @@ export async function dial({ deal, copyId, once: key = randomUUID() }, admin) {
   if (!staff) wrong('Add your own phone number under Meeting setup first. We phone you, and then connect you.');
   const old = one('SELECT c.* FROM phone_calls c JOIN outreach_items i ON i.id=c.item_id WHERE i.key=?', `call ${key}`); if (old) return old;
   if (one("SELECT 1 FROM phone_calls WHERE admin_id=? AND direction='out' AND state IN ('calling','active') AND created>?", admin.id, new Date(Date.now() - 2 * 36e5).toISOString())) wrong('You are already in a call. Save its result first.', 409);
-  if (P.holding()) wrong('The phone supplier has a problem just now. Try again in a few minutes.', 409); if (P.budget().state === 'stop') wrong('The monthly budget for calls and texts is used up.', 409);
+  if (P.holding()) wrong('The phone supplier has a problem just now. Try again in a few minutes.', 409); if (setting('phone_on') === '1' && P.budget().state === 'stop') wrong('The monthly budget for calls and texts is used up.', 409);
   const actor = { kind: 'person', id: admin.id }, purpose = bookedNow(d.person_id) ? 'booked' : 'sales', r = prepare({ deal: d.id, channel: 'call', copyId, key: `call ${key}`, actor, purpose });
   if (!r.item) wrong(r.gate.reasons.map((x) => x.reason).join(' '), 409);
   const id = Number(run("INSERT INTO phone_calls(item_id,person_id,deal_id,direction,admin_id,code,state,created,updated) VALUES(?,?,?,'out',?,(SELECT code FROM crm_points WHERE id=?),'calling',?,?)", r.item.id, d.person_id, d.id, admin.id, r.item.point_id, now(), now()).lastInsertRowid);

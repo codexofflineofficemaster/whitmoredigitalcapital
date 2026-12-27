@@ -97,7 +97,7 @@ const how = (m) => (m.place ? `Where: ${m.place}` : 'We will call you at that ti
 export function mailMeeting(id, key) {
   const m = one('SELECT * FROM crm_meetings WHERE id=?', id), p = m && C.getPerson(m.person_id), deal = m?.deal_id ?? (p && C.openDeal(p.id)?.id), to = p && C.pointsOf(p.id).find((x) => x.kind === 'email')?.value;
   if (!canSend()) return 'Email is not set up yet.'; if (!deal) return 'This person has no open deal.'; if (!to) return 'There is no email address for this person.';
-  const g = mayContact(deal, 'email', null, undefined, { actor: { kind: 'job' }, purpose: 'service', action: 'meeting email' }); if (!g.allowed) return g.reasons.map((r) => r.reason).join(' ');
+  const g = mayContact(deal, 'email', null, null, { actor: { kind: 'job' }, purpose: 'service', action: 'meeting email' }); if (!g.allowed) return g.reasons.map((r) => r.reason).join(' ');
   const zone = validZone(m.zone) ? m.zone : p.zone || office();
   sendTemplate(key, to, { name: cleanName(p.name), when: speak(m.starts, zone), minutes: m.minutes, how: how(m), link: link(key === 'call_cancelled' ? '/book-a-call' : meetingLink('meeting', id)) }); return '';
 }

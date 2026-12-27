@@ -69,10 +69,12 @@ test('approvals and wording need a second person, and one changed word needs a n
   assert.deepEqual(codes(O.mayContact(deal, 'email', null, TEXT.replace('show', 'tell'), { actor: { kind: 'person', id: sam.id } })), ['text']);
   for (const u of ['/admin/approvals', '/admin/approvals?from=1', '/admin/wording', '/admin/wording?from=1', '/admin/outreach/log']) assert.equal((await ruth.go(u)).status, 200, u);
 });
-test('every other rule says no with its own reason, for every role', () => {
+test('every other rule says no with its own reason, for every role', async () => {
   assert.ok(codes(check('sms')).includes('consent')); assert.ok(codes(check('linkedin')).includes('no_address'));
   assert.deepEqual(codes(O.mayContact(deal, 'email', null, TEXT, { actor: { kind: 'person', id: boss.id } })), ['owner'], 'a super admin cannot skip it'); assert.ok(codes(O.mayContact(deal, 'email', null, TEXT, { actor: { kind: 'ai' } })).includes('mode'));
-  C.addConsent(person, { channel: 'sms', purpose: 'company', words: 'Text me', place: 'Fair', proof: 'Form 12' }, sam); assert.deepEqual(codes(check('sms', { at: '2027-01-12T22:00:00Z' })), ['quiet']); assert.ok(check('sms', { at: '2027-01-12T12:00:00Z' }).allowed);
+  C.addConsent(person, { channel: 'sms', purpose: 'company', words: 'Text me', place: 'Fair', proof: 'Form 12' }, sam); const words = 'Hello {{name}}, this is Whitmore about your question. Your capital is at risk. Reply STOP to end.', sms = (at) => O.mayContact(deal, 'sms', null, words, { actor: { kind: 'person', id: sam.id }, at });
+  A.reviewCopy(A.saveCopy({ name: 'Text', product: 'company', language: 'en', text: words }, ruth).copy.id, true, rolf); assert.deepEqual(codes(sms('2027-01-12T12:00:00Z')), ['channel_off', 'supplier_permit'], 'texts have rules of their own, see phone.js'); setSetting('texts_on', '1'); const { savePermit, decidePermit } = await import('../src/phone-rules.js'); savePermit({ channel: 'sms', supplier: 'Sample', document: 'Letter 1', valid_to: '2099-12-31' }, ruth); decidePermit(1, true, rolf);
+  assert.deepEqual(codes(sms('2027-01-12T22:00:00Z')), ['quiet']); assert.ok(sms('2027-01-12T12:00:00Z').allowed);
   C.pause(person, true, sam); assert.deepEqual(codes(check()), ['paused']); C.pause(person, false, sam);
   A.saveRule(rule({ effect: 'block', lawyer: '', document: '', to: '', reason: 'New court ruling' }), ruth); assert.ok(!check().allowed, 'a block counts at once'); const b = A.rules().find((x) => x.effect === 'block'); assert.throws(() => A.withdrawRule(b.id, ruth, 'Settled'), /Someone else/); A.withdrawRule(b.id, rolf, 'Settled'); assert.ok(check().allowed);
   run("UPDATE crm_people SET country='IT' WHERE id=?", person); assert.ok(codes(check()).includes('licence_missing')); run("UPDATE crm_people SET country='NP' WHERE id=?", person); assert.ok(codes(check()).includes('country_banned')); run("UPDATE crm_people SET country='DE' WHERE id=?", person);
