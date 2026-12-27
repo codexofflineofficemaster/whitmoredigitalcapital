@@ -10,6 +10,7 @@ process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'wdc-invest-'));
 Object.assign(process.env, { NODE_ENV: 'test', SITE_URL: 'https://invest.example.test', APP_SECRET: 'test-only-secret-not-for-use-outside-unit-tests-123456', WHITMORE_SANDBOX: '0' });
 const { app } = await import('../src/app.js');
 const { db, run, one, all, now, setSetting } = await import('../src/db.js');
+await (await import('./licence-helper.js')).openEverywhere();
 const { sha, seal, newTotpSecret, totpNow } = await import('../src/security.js');
 const m = await import('../src/money.js'), v = await import('../src/invest.js'), co = await import('../src/company.js');
 const { checkBooks, atomic, move, balance, toAtomic } = await import('../src/ledger.js');

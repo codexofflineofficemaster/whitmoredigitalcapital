@@ -3,6 +3,7 @@ import { all, one, run, now, setting, audit, db } from './db.js';
 import { sendTemplate, link, canSend } from './mail.js';
 import { touch } from './sources.js';
 import { workday } from './worktime.js';
+import { crmData, forgetPeople, linkAccount } from './crm.js';
 
 export const STAGES = { new: 'New', talking: 'Talking', call: 'Call booked', account: 'Opened an account', customer: 'Customer', closed: 'Closed' };
 export const LEAD_KINDS = { person: 'Person', company: 'Company', adviser: 'Adviser or partner' };
@@ -59,6 +60,7 @@ export function openedAccount(c, src, heard) {
 export function confirmedAccount(c) {
   const l = one('SELECT * FROM sales_leads WHERE email=?', c.email);
   if (l) { run('UPDATE sales_leads SET customer_id=? WHERE id=?', c.id, l.id); advance(l.id, 'account'); }
+  linkAccount(c);
 }
 export const ownerEmail = (owner) => (owner && one('SELECT email FROM admins WHERE id=? AND disabled=0', owner)?.email) || setting('alert_email');
 export function tellSales(owner, title, message, path) { const to = ownerEmail(owner); if (to) sendTemplate('sales_alert', to, { title, message, link: link(path) }); }
@@ -81,11 +83,13 @@ export const salesData = (email, customerId) => {
     calls: l ? all('SELECT starts,minutes,phone,topic,status,created FROM sales_calls WHERE lead_id=? ORDER BY id', l.id) : [],
     webinars: all('SELECT w.title,w.starts,s.created FROM sales_seats s JOIN sales_webinars w ON w.id=s.webinar_id WHERE s.email=?', email),
     email_series: all('SELECT series,sent AS emails_sent,status,created FROM sales_runs WHERE email=?', email),
+    records: crmData(email, customerId),
     review: one('SELECT name,rating,body,status,reason,reply,created FROM sales_reviews WHERE customer_id=?', customerId) || null,
   };
 };
 /** Part of closing an account or deleting an enquiry. Runs inside the caller's transaction. Totals stay, without the person. */
 export function forgetSales({ email, customerId = null }) {
+  forgetPeople({ email, customer: customerId });
   const l = one('SELECT id FROM sales_leads WHERE email=?', email);
   if (l) { run('UPDATE sales_touches SET lead_id=NULL WHERE lead_id=?', l.id); run('DELETE FROM sales_leads WHERE id=?', l.id); }
   run('DELETE FROM sales_seats WHERE email=?', email); run('DELETE FROM sales_runs WHERE email=?', email);

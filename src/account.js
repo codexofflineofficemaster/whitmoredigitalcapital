@@ -15,7 +15,7 @@ import { sendTemplate, link } from './mail.js';
 import { openTicket, addMessage, answer, history, ref } from './tickets.js';
 import { isEmail } from './public.js';
 import { humanBox, isHuman, NOT_HUMAN } from './human.js';
-import { openCountries } from './pages.js';
+import { joinCountries } from './pages.js';
 import { personalData, closeAccount, hasRetainedRecords } from './privacy.js';
 import { platformCustomer } from './platform-web.js';
 import { documentCustomer } from './documents-web.js';
@@ -36,7 +36,7 @@ import { statementCustomer } from './statements-web.js';
 import { moneyOpen } from './money.js';
 
 export const account = Router();
-export { openCountries };
+
 const box = (req, title, body, msg) => page(req, { title, index: false, cls: 'entry', body: h`${hero(title)}<section class="wrap band narrow">${msg}${body}</section>` });
 const PW = 'minlength="12" maxlength="200" autocomplete="new-password"';
 const badPw = (p) => (typeof p !== 'string' || p.length < 12 || p.length > 200 ? 'Use a password of at least 12 characters.' : /^(.)\1+$|password|123456|qwerty/i.test(p) ? 'That password is too easy to guess.' : '');
@@ -45,7 +45,7 @@ export { badPw, PW, box };
 const regForm = (v = {}) => h`<form method="post" class="form"><fieldset class="pick"><legend>Account for</legend><label><input type="radio" name="kind" value="person" ${raw(v.kind !== 'company' ? 'checked' : '')}> Me</label><label><input type="radio" name="kind" value="company" ${raw(v.kind === 'company' ? 'checked' : '')}> A company</label></fieldset>
 ${field('Full name', 'name', { value: v.name, attrs: 'autocomplete="name" maxlength="80"' })}<div class="only-company">${field('Company name', 'company', { value: v.company, optional: true, attrs: 'autocomplete="organization" maxlength="120"' })}</div>
 ${field('Email', 'email', { type: 'email', value: v.email, attrs: 'autocomplete="email" maxlength="200"' })}
-<label>Country<select name="country" required><option value="">Choose</option>${Object.entries(openCountries()).map(([r, l]) => h`<optgroup label="${r}">${l.map((c) => [countryName(c), c]).sort().map(([n, c]) => h`<option value="${c}" ${raw(v.country === c ? 'selected' : '')}>${n}</option>`)}</optgroup>`)}</select></label>
+<label>Country<select name="country" required><option value="">Choose</option>${Object.entries(joinCountries()).map(([r, l]) => h`<optgroup label="${r}">${l.map((c) => [countryName(c), c]).sort().map(([n, c]) => h`<option value="${c}" ${raw(v.country === c ? 'selected' : '')}>${n}</option>`)}</optgroup>`)}</select></label>
 ${select('Home currency', 'currency', CURRENCIES.map((c) => [c, c]), v.currency || 'USD')}
 ${field('Password', 'password', { type: 'password', hint: 'At least 12 characters', attrs: PW })}
 ${select('How did you hear about us?', 'heard', HEARD_OPTIONS, v.heard || '')}
@@ -56,7 +56,7 @@ account.post('/register', limit('register', 8, 60), async (req, res) => {
   const b = req.body;
   const email = String(b.email || '').toLowerCase().trim();
   const err = !b.name?.trim() ? 'Please enter your name.' : !isEmail(email) ? 'Please enter a valid email address.' : b.kind === 'company' && !b.company?.trim() ? 'Please enter the company name.'
-    : !Object.values(openCountries()).flat().includes(b.country) ? 'Whitmore is not available in that country.' : !CURRENCIES.includes(b.currency) ? 'Please choose a currency.' : !b.agree ? 'Please accept the terms.' : badPw(b.password);
+    : !Object.values(joinCountries()).flat().includes(b.country) ? 'Whitmore is not available in that country.' : !CURRENCIES.includes(b.currency) ? 'Please choose a currency.' : !b.agree ? 'Please accept the terms.' : badPw(b.password);
   if (err) return res.status(400).send(box(req, 'Create an account', regForm(b), note('bad', err)));
   if (!(await isHuman(req))) return res.status(400).send(box(req, 'Create an account', regForm(b), note('bad', NOT_HUMAN)));
   const pw = await hashPassword(b.password);

@@ -25,7 +25,7 @@ export function compose(x, email) {
 }
 export const queue = (to, subject, body, kind = 'note', lang = '') => {
   const html = design(body), one = subject.replace(/[\r\n]+/g, ' ');
-  run('INSERT INTO outbox(recipient,subject,html,text,kind,status,created) VALUES(?,?,?,?,?,?,?)', to, say(lang, one), lang ? translate(lang, html) : html, lang ? asText(translate(lang, md(body).toString())) : plain(body), kind, 'queued', now());
+  return Number(run('INSERT INTO outbox(recipient,subject,html,text,kind,status,created) VALUES(?,?,?,?,?,?,?)', to, say(lang, one), lang ? translate(lang, html) : html, lang ? asText(translate(lang, md(body).toString())) : plain(body), kind, 'queued', now()).lastInsertRowid);
 };
 /** The plain version of a translated email, made from its HTML. */
 const asText = (html) => decode(html.replace(/<a [^>]*href="([^"]*)"[^>]*>(.*?)<\/a>/g, '$2: $1').replace(/<li>/g, '- ').replace(/<br>|<\/(?:li|tr)>/g, '\n').replace(/<\/(?:p|h\d|ul|ol|table)>/g, '\n\n').replace(/<[^>]+>/g, '')).replace(/\n{3,}/g, '\n\n').trim();
@@ -36,7 +36,7 @@ const CONVO = new Set(['reply', 'received']);
 export function sendTemplate(key, to, vars, lang = languageOf(to)) {
   const t = one('SELECT * FROM templates WHERE key=?', key);
   const body = fill(t.body, vars);
-  queue(to, fill(t.subject, vars), body, CONVO.has(key) ? 'reply' : 'note', lang);
+  return queue(to, fill(t.subject, vars), body, CONVO.has(key) ? 'reply' : 'note', lang);
 }
 /** Marketing to one person, with the link to leave. `why` says in the email what they did to receive it. */
 export function queueMarketing(email, subject, body, why) {
@@ -70,6 +70,7 @@ export async function flushOutbox(t = null) {
   try {
     // Notifications and replies go before marketing.
     for (const m of all("SELECT * FROM outbox WHERE status='queued' AND coalesce(next_at,0)<=? ORDER BY newsletter_id IS NOT NULL OR kind='series', id LIMIT 20", Date.now())) {
+      if (m.ai_ticket && one('SELECT handler FROM tickets WHERE id=?', m.ai_ticket)?.handler !== 'ai') { run("UPDATE outbox SET status='skipped',error='A person took over before it left.' WHERE id=?", m.id); continue; }
       const news = m.newsletter_id && one('SELECT * FROM newsletters WHERE id=?', m.newsletter_id);
       // Someone may have left after the newsletter was queued.
       if (m.newsletter_id && (!news || one('SELECT unsubscribed FROM contacts WHERE email=?', m.recipient)?.unsubscribed !== 0)) { run("UPDATE outbox SET status='skipped' WHERE id=?", m.id); continue; }
@@ -96,18 +97,22 @@ export async function flushOutbox(t = null) {
 }
 
 /** Turn one incoming email into a new ticket, or a reply on an existing one. Returns what was stored, or null. */
-export async function receive(source, { openTicket, addMessage }) {
+export async function receive(source, { openTicket, addMessage, replied, bounced }) {
   const m = await simpleParser(source);
+  // Our sales emails carry their own number, so an answer or a bounce finds the right one, also from another address.
+  const mine = (s) => String(s || '').match(/\bwdc-([0-9a-f-]{36})@/)?.[1], answers = mine([m.inReplyTo, m.references].flat().join(' '));
   const from = m.from?.value?.[0];
   const auto = String(m.headers.get('auto-submitted') || 'no').toLowerCase();
   const own = [msAddress(), (setting('smtp_from').match(/[^\s<>]+@[^\s<>]+/) || [''])[0].toLowerCase()];
+  if (/^(mailer-daemon|postmaster)@/i.test(from?.address || '')) { const raw = String(source), id = mine(raw); if (id) bounced?.(id, raw); return null; }
   // Auto-replies and our own address are skipped, otherwise two robots could answer each other forever.
   if (!from?.address || auto !== 'no' || /mailer-daemon|no-?reply/i.test(from.address) || own.includes(from.address.toLowerCase()) || m.headers.get('precedence')) return null;
   const text = (m.text || '').split(/\n(?:On .+wrote:|-{2,} ?Original Message|From: )/)[0].split('\n').filter((l) => !l.startsWith('>')).join('\n').trim().slice(0, 20000) || '(no text)';
   const ref = (m.subject || '').match(/\[WDC-(\d+)\]/);
   const t = ref && one('SELECT * FROM tickets WHERE id=? AND lower(email)=?', Number(ref[1]), from.address.toLowerCase());
   if (t) { addMessage(t.id, 'customer', text); return { ticket: t.id, fresh: false }; }
-  const id = openTicket({ subject: (m.subject || 'Email').slice(0, 200), category: 'support', channel: 'email', email: from.address.toLowerCase(), name: (from.name || from.address).slice(0, 80), body: text });
+  const id = openTicket({ subject: (m.subject || 'Email').slice(0, 200), category: 'support', channel: 'email', email: from.address.toLowerCase(), name: (from.name || from.address).slice(0, 80), body: text, quiet: !!answers });
+  if (answers) replied?.(id, answers);
   return { ticket: id, fresh: true };
 }
 let polling = false;

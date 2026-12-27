@@ -1,4 +1,5 @@
 /** Product, trust and company pages. Wording lives in copy.js and is edited in admin. */
+import { excluded } from './markets.js';
 import { Router } from 'express';
 import { h, md, money, raw, anchor, headings, date, when } from './html.js';
 import { page, hero } from './views.js';
@@ -43,6 +44,8 @@ export const healthTool = () => h`<form class="tool" id="health-tool" data-warn=
 export const PAGES = new Map();
 export const list = (path, title, desc, body = () => '') => PAGES.set(path, { title, get desc() { return say(desc); }, body });
 export const add = (path, title, desc, body, schema = []) => { list(path, title, desc, body); pages.get(path, (req, res) => res.send(page(req, { title, desc: say(desc), schema: [crumbs(['Home', '/'], [title, path]), ...(typeof schema === 'function' ? schema() : schema)], body: body(req) }))); };
+/** Where people can register: the open countries without those marked as banned. The page about a banned country stays, with its warning. */
+export const joinCountries = () => Object.fromEntries(Object.entries(openCountries()).map(([r, l]) => [r, l.filter((c) => !excluded(c))]));
 export const openCountries = () => { const off = setting('countries_off').split(','); return Object.fromEntries(Object.entries(REGIONS).map(([r, l]) => [r, l.filter((c) => !off.includes(c))])); };
 const questions = (key) => block(key).replace(/\r/g, '').split(/\n{2,}/).map((x) => { const [q, ...a] = x.trim().split('\n'); return [q, a.join('\n')]; }).filter(([q, a]) => q && a);
 export const accordion = (key, n = 99) => h`<div class="qa">${questions(key).slice(0, n).map(([q, a]) => h`<details><summary>${q}</summary>${md(a)}</details>`)}</div>`;
@@ -59,7 +62,7 @@ export const addSource = (f) => sources.push(f);
 export const extraPages = () => sources.flatMap((f) => f());
 const LEGAL = new Set(['/terms', '/privacy', '/cookies', '/risk', '/disclosures', '/aml-policy', '/acceptable-use', '/electronic-documents', '/legal', '/complaints']);
 export const legalDate = (path) => LEGAL.has(path) && h`<p class="fine">Current version: ${setting('legal_date')}</p>`;
-const countries = () => h`<section class="tint"><div class="wrap band"><h2>Countries where you can register</h2><div class="lands">${Object.entries(openCountries()).map(([r, l]) => h`<div><h3>${r} <small>${l.length}</small></h3><p>${l.map((c) => [plainName(c), slugOf(c)]).sort((a, b) => a[0].localeCompare(b[0])).map(([n, s], i) => h`${i ? ', ' : ''}<a href="/countries/${s}">${n}</a>`)}</p></div>`)}</div><p class="fine">Being on this list means that you can open an account. It does not mean that a service is available or permitted in your country.</p></div></section>`;
+const countries = () => h`<section class="tint"><div class="wrap band"><h2>Countries where you can register</h2><div class="lands">${Object.entries(joinCountries()).map(([r, l]) => h`<div><h3>${r} <small>${l.length}</small></h3><p>${l.map((c) => [plainName(c), slugOf(c)]).sort((a, b) => a[0].localeCompare(b[0])).map(([n, s], i) => h`${i ? ', ' : ''}<a href="/countries/${s}">${n}</a>`)}</p></div>`)}</div><p class="fine">Being on this list means that you can open an account. It does not mean that a service is available or permitted in your country.</p></div></section>`;
 for (const p of longPages) add(p.route, p.title, p.desc, () => h`${hero(block(`${p.key}_heading`), block(`${p.key}_intro`))}${p.route === '/who-can-join' && countries()}${doc(block(`${p.key}_text`), legalDate(p.route))}${p.route === '/deposits-and-withdrawals' && coinBand('tint')}${related(p.related)}`);
 
 // ---- One page for each investment plan and loan

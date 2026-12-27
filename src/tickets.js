@@ -4,6 +4,7 @@ import { is } from './live.js';
 import { aiBarred, outside, soon } from './channels.js';
 import { sendTemplate, link } from './mail.js';
 import { tidyNotes } from './people.js';
+import { tell } from './signals.js';
 
 export const ref = (id) => `WDC-${id}`;
 /** Tells the team there is something new. The customer's words stay in admin. At most 20 an hour, so a flood of messages cannot fill an inbox. */
@@ -18,12 +19,12 @@ export function startConversation({ email, name, subject, body, adminId, signatu
   sendReply(one('SELECT * FROM tickets WHERE id=?', id), 'agent', body, adminId, signature);
   return id;
 }
-export function openTicket({ subject, category, channel, email, name, body, customerId = null, token = null }) {
+export function openTicket({ subject, category, channel, email, name, body, customerId = null, token = null, quiet = false }) {
   const id = Number(run(`INSERT INTO tickets(id,subject,category,channel,status,customer_id,email,name,token,created,updated) VALUES(${NEXT_TICKET},?,?,?,?,?,?,?,?,?,?)`,
     subject, category, channel, 'open', customerId, email, name, token, now(), now()).lastInsertRowid);
   run('INSERT INTO messages(ticket_id,author,body,created) VALUES(?,?,?,?)', id, 'customer', body, now());
-  if (channel !== 'chat') sendTemplate('received', email, { name, ref: ref(id) });
-  tellTeam(id, category, channel);
+  if (channel !== 'chat' && !quiet) sendTemplate('received', email, { name, ref: ref(id) });
+  tellTeam(id, category, channel); tell('message', id);
   return id;
 }
 export function addMessage(ticketId, author, body, adminId = null, intake = 0) {
@@ -34,14 +35,16 @@ export function addMessage(ticketId, author, body, adminId = null, intake = 0) {
   if (goes) soon(channel);
   if (author === 'agent') run("UPDATE tickets SET handler='person',wants=0,stage=NULL WHERE id=?", ticketId);
   if (['customer', 'agent', 'ai'].includes(author)) run('UPDATE tickets SET status=?,updated=? WHERE id=?', author === 'customer' ? 'open' : 'waiting', now(), ticketId);
+  if (author === 'customer') tell('message', ticketId);
 }
 export const history = (id, inside = false) => all(`SELECT * FROM messages WHERE ticket_id=? ${inside ? '' : "AND author IN ('customer','agent','ai','bot','event')"} ORDER BY id`, id);
 export function sendReply(t, author, body, adminId = null, signature = '') {
+  if (author === 'agent') tell('answered', { ticket: t.id, body, admin: adminId });
   run("DELETE FROM messages WHERE ticket_id=? AND author='draft'", t.id);
   addMessage(t.id, author, body, adminId);
   // A chat reply also goes by email when the person has left the website.
-  if (outside(t.channel)) return; // Already on its way there.
-  if (t.channel !== 'chat' || (t.email && !is('visitor', t.id))) sendTemplate('reply', t.email, { ref: ref(t.id), subject: t.channel === 'chat' ? 'Your chat with Whitmore' : t.subject, message: body, signature: signature || 'Whitmore AI assistant\nThis reply was written by AI. Reply "person" to reach our team.' });
+  if (outside(t.channel) || t.channel === 'social') return; // Already on its way there. A comment on a social network is answered there by hand.
+  if (t.channel !== 'chat' || (t.email && !is('visitor', t.id))) { const mail = sendTemplate('reply', t.email, { ref: ref(t.id), subject: t.channel === 'chat' ? 'Your chat with Whitmore' : t.subject, message: body, signature: signature || 'Whitmore AI assistant\nThis reply was written by AI. Reply "person" to reach our team.' }); if (author === 'ai') run('UPDATE outbox SET ai_ticket=? WHERE id=?', t.id, mail); }
 }
 /** Complaints are kept as a record of how they were handled, so only a super admin may delete one. */
 export const mayDelete = (t, admin) => admin.can('remove') && (t.category !== 'complaint' || admin.role === 'super');
@@ -69,16 +72,20 @@ export async function answer(id, draftOnly = false) {
   if (aiBarred(t)) return 'refused';
   const talk = () => history(id).filter((m) => m.author !== 'event' && !m.intake), before = talk(), gone = () => !one('SELECT 1 FROM tickets WHERE id=?', id);
   if (!before.length) return 'stale';
+  // When a person gave this back, AI gets their goal, limits and summary. In a sales deal it writes only drafts: src/inbox.js sends reviewed answers.
+  const deal = one('SELECT deal_id FROM inbox WHERE ticket_id=?', id)?.deal_id ?? null, back = one('SELECT goal,limits,summary,until FROM ai_handbacks WHERE ended IS NULL AND (ticket_id=? OR deal_id=?) ORDER BY id DESC LIMIT 1', id, deal);
+  const sendable = !t.hold && !(job === 'sales' && deal) && !(back && back.until <= now());
   // Once a person has replied, AI only drafts, so it never talks over the team.
   const personInvolved = t.handler === 'person';
   if (!draftOnly) working.add(id); // A draft for the team must not show the customer that someone is typing.
   try {
-    const r = await draftReply(t, before);
+    const r = await draftReply(t, before, back);
     if (gone() || talk().length !== before.length) return 'stale';
-    const send = !draftOnly && !personInvolved && one('SELECT handler FROM tickets WHERE id=?', id).handler !== 'person' && !r.needsHuman && !r.problems.length && (r.mode === 'auto' || (r.mode === 'semi' && r.simple));
+    const at = one('SELECT handler,rev,hold FROM tickets WHERE id=?', id);
+    const send = !draftOnly && !personInvolved && sendable && at.handler !== 'person' && at.rev === t.rev && !at.hold && !r.needsHuman && !r.problems.length && (r.mode === 'auto' || (r.mode === 'semi' && r.simple));
     if (send) { sendReply(t, 'ai', r.reply); return 'sent'; }
     run("DELETE FROM messages WHERE ticket_id=? AND author='draft'", id);
-    addMessage(id, 'draft', r.reply);
+    addMessage(id, 'draft', r.reply); tell('draft', { ticket: id, body: r.reply, source: 'ai' });
     if (r.problems.length) addMessage(id, 'note', `AI draft held back. ${r.problems.join(' ')}`);
     return 'draft';
   } catch (e) {

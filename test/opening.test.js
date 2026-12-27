@@ -9,6 +9,7 @@ process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'wdc-opening-'));
 process.env.NODE_ENV = 'test';
 const { app } = await import('../src/app.js');
 const { db, one, run, now, setSetting, STEPS, blockRaw } = await import('../src/db.js');
+await (await import('./licence-helper.js')).openEverywhere();
 const { sha } = await import('../src/security.js');
 const { BLOCKS, STATUS } = await import('../src/defaults.js');
 const { say, openStatus, siteOpen } = await import('../src/opening.js');

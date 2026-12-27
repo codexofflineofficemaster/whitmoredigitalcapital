@@ -8,6 +8,8 @@ import { need, limit, endAll, endSession, startSession } from './auth.js';
 import { checkClaims } from './claims.js';
 import { canSend, canRead } from './mail.js';
 import { draftNewsletter } from './ai.js';
+import { leave } from './suppression.js';
+import { optOutAddress } from './crm.js';
 import { audience, blocked, compose, sendNow, sendTest } from './newsletter.js';
 import { startConversation, ref } from './tickets.js';
 import { hashPassword, checkPassword } from './security.js';
@@ -88,7 +90,7 @@ ${x.id && h`<fieldset class="panel"><legend>Send it</legend>${field('Send later,
   });
   admin.post('/contacts/off', need('contacts'), (req, res) => {
     const c = one('SELECT * FROM contacts WHERE id=?', Number(req.body.id) || 0);
-    if (c) { run('UPDATE contacts SET unsubscribed=1 WHERE id=?', c.id); audit(req.admin, 'Unsubscribed contact', c.email); }
+    if (c) { leave(c.email, 'Entered by staff'); optOutAddress('email', c.email, 'Taken off the contact list.'); audit(req.admin, 'Unsubscribed contact', c.email); }
     res.redirect('/admin/contacts?ok=1');
   });
 
@@ -152,6 +154,7 @@ ${x.id && h`<fieldset class="panel"><legend>Send it</legend>${field('Send later,
       line('Google search report', ...(setting('google_on') === '1' && googleReady() ? seen('google_search', true, '') : [true, 'Not connected. It is optional, under Search and AI.'])),
       line('Investments', ...seen('investments', true, 'Not checked yet.')),
       line('Loans', ...seen('loans', true, 'Not checked yet.')),
+      ...(() => { const x = H.worker, ok = !!x?.ok_at && Date.now() - Date.parse(x.ok_at) < 5 * 60e3; return [line('Worker for AI jobs', ok, x?.ok_at ? `Last seen ${when(x.ok_at)}` : 'Not started yet.')]; })(),
       line('Payment provider', ...(connected() ? seen('payments', true, '') : [true, 'Not connected.'])),
       ...feeds.map((f) => line(f.name, f.ok, f.text)),
       line('Backups', copy && Date.now() - copy < 36 * 36e5, copy ? `Newest copy ${when(copy.toISOString())}` : 'No backup found on this server.'),

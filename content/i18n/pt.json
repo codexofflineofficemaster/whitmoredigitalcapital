@@ -3315,5 +3315,9 @@
  "Avalanche (AVAX)": "Avalanche (AVAX)",
  "Polkadot (DOT)": "Polkadot (DOT)",
  "Stellar (XLM)": "Stellar (XLM)",
- "Polygon (POL)": "Polygon (POL)"
+ "Polygon (POL)": "Polygon (POL)",
+ "Deposits are not open in your country.": "Os depósitos não estão disponíveis no seu país.",
+ "Investments are not open in your country.": "Os investimentos não estão disponíveis no seu país.",
+ "Loans are not open in your country.": "Os empréstimos não estão disponíveis no seu país.",
+ "Deposits are not open in your country": "Os depósitos não estão disponíveis no seu país"
 }

@@ -15,6 +15,7 @@ import { LIVE, channelName, outside } from './channels.js';
 import { gaveEmail } from './people.js';
 import { isHuman } from './human.js';
 import { nowText, state } from './hours.js';
+import { tell } from './signals.js';
 
 export const chat = Router();
 const get = (id) => one('SELECT * FROM tickets WHERE id=?', id);
@@ -67,7 +68,7 @@ export function finish(id) {
   run('UPDATE tickets SET stage=NULL WHERE id=?', id);
   const t = get(id);
   say(id, 'bot', `Thank you${t.name === 'Visitor' ? '' : `, ${first(t)}`}. Your ticket number is **${ref(id)}**.`, 1);
-  tellTeam(id, t.category, t.channel);
+  tellTeam(id, t.category, t.channel); tell('message', id);
   if (aiReady()) alertTeam({ title: `New chat ${ref(id)}`, body: `${channelName(t.channel)}. Open it to watch or take over.`, url: `/admin/chat#${id}`, tag: `chat-${id}` });
   return false;
 }

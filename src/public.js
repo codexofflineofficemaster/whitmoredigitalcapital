@@ -1,3 +1,5 @@
+import { leave } from './suppression.js';
+import { optOutAddress } from './crm.js';
 import { Router } from 'express';
 import { h, raw, money, date, md } from './html.js';
 import { always, nowText, week, zoneName, closedDays } from './hours.js';
@@ -14,7 +16,7 @@ import { openTicket, answer, ref } from './tickets.js';
 import { openStatus, siteOpen } from './opening.js';
 import { changedOn } from './seo.js';
 import { readyIn, address } from './i18n/index.js';
-import { pages, PAGES, add, list, crumbs, terms, doc, related, accordion, legalDate, coinBand, planPages, openCountries, publicPages, useLoanTool, span, shortest } from './pages.js';
+import { pages, PAGES, add, list, crumbs, terms, doc, related, accordion, legalDate, coinBand, planPages, joinCountries, publicPages, useLoanTool, span, shortest } from './pages.js';
 import { link, sendTemplate } from './mail.js';
 import { sourceOf, touch, CHANNELS } from './sources.js';
 import { leadFrom, cleanName } from './sales.js';
@@ -43,7 +45,7 @@ useLoanTool(loanTool);
 const EARN = [['Digital asset investments', 'Holding established assets for long-term growth.', 'Loses when prices fall.'], ['Institutional lending', 'Interest from asset-backed loans and private credit.', 'Loses when a borrower fails.'], ['Blockchain participation', 'Rewards for helping to run eligible networks.', 'Loses when the token falls or the network penalises a mistake.'], ['Quantitative strategies', 'Rule-based trading on small, repeated differences.', 'Loses when markets behave in new ways.']];
 list('/', 'Home', block('home_intro'));
 pub.get('/', (req, res) => {
-  const latest = all("SELECT slug,title,summary,topic FROM articles WHERE status='published' ORDER BY id LIMIT 4"), cards = coinCards(4), stories = news(5, 2), lands = openCountries();
+  const latest = all("SELECT slug,title,summary,topic FROM articles WHERE status='published' ORDER BY id LIMIT 4"), cards = coinCards(4), stories = news(5, 2), lands = joinCountries();
   res.send(page(req, { title: setting('company_name'), cls: 'home', desc: block('home_intro'), schema: [org(), { '@context': 'https://schema.org', '@type': 'WebSite', name: setting('company_name'), url: SITE_URL }],
     body: h`<section class="hero"><div class="wrap"><div><h1>${block('home_title')}</h1><p>${block('home_intro')}</p><p class="row"><a class="btn light" href="/plan-finder">Find a plan</a><a class="quiet" href="/register">Create an account</a></p></div></div>${seal}</section>${strip()}
 <nav class="wrap doors" aria-label="Start here"><a href="/invest"><b>Invest</b><span>Share in a plan's actual results, up or down.</span></a><a href="/fixed-term"><b>Fix a rate</b><span>Commit crypto for ${span()}.</span></a><a href="/loans"><b>Borrow</b><span>Raise cash without selling your crypto.</span></a><a href="/companies"><b>For companies</b><span>Treasury reserves and working capital.</span></a></nav>
@@ -146,7 +148,7 @@ pub.all('/unsubscribe', (req, res) => {
   const { e = '', s = '' } = req.query;
   if (sign(`unsub:${e}`) !== s) return res.status(400).send(page(req, { title: 'Link not valid', index: false, body: hero('This link is not valid', 'Contact us and we will remove you by hand.') }));
   if (req.method === 'POST') {
-    run("INSERT INTO contacts(email,source,unsubscribed,created) VALUES(?,'unsubscribe',1,?) ON CONFLICT(email) DO UPDATE SET unsubscribed=1", e, now());
+    leave(e, 'Link in an email'); optOutAddress('email', e, 'They used the link to unsubscribe.');
     return res.send(page(req, { title: 'Unsubscribed', index: false, body: hero('You are unsubscribed', 'We will not send you marketing emails again.') }));
   }
   res.send(page(req, { title: 'Unsubscribe', index: false, body: h`${hero('Stop marketing emails', e)}<form method="post" class="wrap band"><button class="btn">Unsubscribe</button></form>` }));
