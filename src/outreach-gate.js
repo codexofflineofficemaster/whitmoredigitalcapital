@@ -87,9 +87,9 @@ export function mayContact(lead, channel, campaign = null, text = '', { actor = 
   if (most && one("SELECT count(*) n FROM outreach_items WHERE person_id=? AND state IN ('sending','sent','unknown') AND id IS NOT ? AND coalesce(sent,updated)>?", d.person_id, item, new Date(Date.parse(at) - 7 * 864e5).toISOString()).n >= most) add('often', `This person was contacted ${most} times in the last seven days.`);
   return finish(m, { actor, action, at, person: d.person_id, deal: d.id, item, channel, campaign, save });
 }
-/** For a landing page or an advert, which has a product, an audience and a country, but no person. */
+/** For a landing page, a social post or an advert, which has a product, an audience and a country, but no person. */
 export function mayPublish({ product, audience, country, channel, campaign = null, text = '' }, { actor = { kind: 'job' }, at = now(), save = true } = {}) {
-  if (!['page', 'advert'].includes(channel) || !Object.hasOwn(PRODUCTS, product)) throw Object.assign(new Error('Unknown product or channel.'), { status: 404 });
+  if (!['page', 'advert', 'social'].includes(channel) || !Object.hasOwn(PRODUCTS, product)) throw Object.assign(new Error('Unknown product or channel.'), { status: 404 });
   return finish(market({ product, audience, country, channel, campaign, text, at }), { actor, action: 'publish check', at, channel, campaign, save });
 }
 function finish({ out, rule, licences, copy }, { actor, save, ...o }) {

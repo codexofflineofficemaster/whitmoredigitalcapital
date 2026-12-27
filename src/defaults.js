@@ -33,12 +33,14 @@ export const SETTINGS = {
   sales_follow_days: '1', reviews_on: '1', reviews_ask_days: '30',
   whatsapp_phone: '', whatsapp_account: '', whatsapp_token: '', whatsapp_secret: '', whatsapp_verify: '', whatsapp_number: '', whatsapp_hook: '', whatsapp_public: '1', whatsapp_ask: '0',
   support_hours: '', fraud_large_usd: '10000', fraud_per_day: '3', fraud_small_usd: '50', fraud_new_days: '7', fraud_quiet_hours: '24', status_since: '', status_slot: '',
+  ads_on: '0', social_on: '0', ads_month_max: '0',
   offsite_endpoint: '', offsite_region: '', offsite_bucket: '', offsite_id: '', offsite_secret: '', offsite_code: '', offsite_code_ok: '', offsite_on: '0',
 };
 export const PROVIDERS = { anthropic: 'Anthropic', openai: 'OpenAI', deepseek: 'DeepSeek' };
 export const JOBS = { chat: 'Live chat, Telegram and WhatsApp', support: 'Email and support tickets', sales: 'Sales questions', marketing: 'Marketing articles' };
 export const MODES = { auto: 'Auto', semi: 'Semi-auto', manual: 'Manual' };
 export const PERMS = {
+  ads: 'Adverts: starting them and their spending limits (real money)',
   tickets: 'Tickets and chat', remove: 'Delete tickets and chats', customers: 'Customers', documents: 'Customer documents and templates', plans: 'Plans and loans', content: 'Pages and articles', email: 'Email designs and outbox',
   kyc_review: 'Identity and compliance reviewer (opens identity documents)', proof: 'Compliance and proof pages', money: 'Deposits, withdrawals and investments (real money)', loans: 'Loan applications, documents and payouts (real money)', fraud: 'Fraud alerts',
   sales: 'Enquiries, calls, webinars, reviews and channel reports', sales_manage: 'Sales manager: every deal, assigning, imports and exports', rules: 'Licences, legal approvals, wording, consent and the sales log', contacts: 'Newsletters, email series and contacts', ai: 'AI settings', settings: 'Company, email server, messaging apps and countries', audit: 'Activity log',

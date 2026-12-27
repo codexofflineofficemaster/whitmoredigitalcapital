@@ -13,6 +13,8 @@ import { remindTeam, countCustomers } from './sales.js';
 import { syncLeads } from './crm.js';
 import { remindRecords } from './crm-web.js';
 import { afterRestart } from './outreach.js';
+import { publishDue, contentRestart } from './content.js';
+import { watchAdverts } from './campaigns.js';
 import { remindCalls } from './calls.js';
 import { sendSeries } from './series.js';
 import { askForReviews } from './reviews.js';
@@ -39,7 +41,8 @@ const every = (ms, f) => setInterval(() => Promise.resolve(f()).catch((e) => con
 every(5e3, flushOutbox);
 every(60e3, () => pollInbox({ openTicket, addMessage, answer }));
 every(60e3, sendDue);
-afterRestart();
+afterRestart(); contentRestart();
+every(60e3, publishDue); every(60e3, watchAdverts);
 for (const f of [remindTeam, countCustomers, syncLeads, remindRecords, remindCalls, remindWebinars, sendSeries]) every(60e3, f);
 every(36e5, askForReviews);
 every(60e3, refreshDue);
