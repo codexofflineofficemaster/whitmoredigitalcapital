@@ -97,18 +97,22 @@ export async function flushOutbox(t = null) {
 }
 
 /** Turn one incoming email into a new ticket, or a reply on an existing one. Returns what was stored, or null. */
-export async function receive(source, { openTicket, addMessage }) {
+export async function receive(source, { openTicket, addMessage, replied, bounced }) {
   const m = await simpleParser(source);
+  // Our sales emails carry their own number, so an answer or a bounce finds the right one, also from another address.
+  const mine = (s) => String(s || '').match(/\bwdc-([0-9a-f-]{36})@/)?.[1], answers = mine([m.inReplyTo, m.references].flat().join(' '));
   const from = m.from?.value?.[0];
   const auto = String(m.headers.get('auto-submitted') || 'no').toLowerCase();
   const own = [msAddress(), (setting('smtp_from').match(/[^\s<>]+@[^\s<>]+/) || [''])[0].toLowerCase()];
+  if (/^(mailer-daemon|postmaster)@/i.test(from?.address || '')) { const raw = String(source), id = mine(raw); if (id) bounced?.(id, raw); return null; }
   // Auto-replies and our own address are skipped, otherwise two robots could answer each other forever.
   if (!from?.address || auto !== 'no' || /mailer-daemon|no-?reply/i.test(from.address) || own.includes(from.address.toLowerCase()) || m.headers.get('precedence')) return null;
   const text = (m.text || '').split(/\n(?:On .+wrote:|-{2,} ?Original Message|From: )/)[0].split('\n').filter((l) => !l.startsWith('>')).join('\n').trim().slice(0, 20000) || '(no text)';
   const ref = (m.subject || '').match(/\[WDC-(\d+)\]/);
   const t = ref && one('SELECT * FROM tickets WHERE id=? AND lower(email)=?', Number(ref[1]), from.address.toLowerCase());
   if (t) { addMessage(t.id, 'customer', text); return { ticket: t.id, fresh: false }; }
-  const id = openTicket({ subject: (m.subject || 'Email').slice(0, 200), category: 'support', channel: 'email', email: from.address.toLowerCase(), name: (from.name || from.address).slice(0, 80), body: text });
+  const id = openTicket({ subject: (m.subject || 'Email').slice(0, 200), category: 'support', channel: 'email', email: from.address.toLowerCase(), name: (from.name || from.address).slice(0, 80), body: text, quiet: !!answers });
+  if (answers) replied?.(id, answers);
   return { ticket: id, fresh: true };
 }
 let polling = false;

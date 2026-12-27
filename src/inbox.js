@@ -14,7 +14,7 @@ import { checkClaims } from './claims.js';
 import { askJson } from './ai.js';
 import { mayContact, modeFor, record } from './outreach-gate.js';
 import { prepare, attempt, cancelWaiting, getItem } from './outreach.js';
-import { PRODUCTS, productName } from './approvals.js';
+import { PRODUCTS, CHANNELS as CHANNELS_OUT, productName } from './approvals.js';
 import { ownerEmail, tellSales, getLead } from './sales.js';
 import { canSend, sendTemplate, link } from './mail.js';
 import { state } from './hours.js';
@@ -217,7 +217,7 @@ export function brief(kind, id) {
   const m = kind === 'call' ? one('SELECT c.*,l.name lead,r.person_id,r.deal_id FROM sales_calls c JOIN sales_leads l ON l.id=c.lead_id LEFT JOIN crm_refs r ON r.lead_id=c.lead_id WHERE c.id=?', Number(id) || 0) : one('SELECT * FROM crm_meetings WHERE id=?', Number(id) || 0); if (!m) return undefined;
   const p = m.person_id && C.getPerson(m.person_id), d = p && ((m.deal_id && C.getDeal(m.deal_id)) || C.openDeal(p.id)), talks = p ? all("SELECT t.* FROM tickets t JOIN inbox i ON i.ticket_id=t.id WHERE i.person_id=? AND i.sales=1 AND t.category IN ('support','sales') ORDER BY t.id", p.id) : [], asked = [], sent = [];
   for (const t of talks) for (const x of history(t.id)) if (x.author === 'customer' && !x.intake) asked.push({ at: x.created, text: x.body, ticket: t.id }); else if (['agent', 'ai'].includes(x.author)) sent.push({ at: x.created, text: x.body, who: x.author === 'ai' ? 'AI' : 'Our team' });
-  if (p) for (const x of all("SELECT * FROM outreach_items WHERE person_id=? AND state='sent' AND campaign IS NOT NULL ORDER BY sent", p.id)) sent.push({ at: x.sent, text: x.text, who: 'Email' });
+  if (p) for (const x of all("SELECT * FROM outreach_items WHERE person_id=? AND state='sent' AND campaign IS NOT NULL ORDER BY sent", p.id)) sent.push({ at: x.sent, text: fillName(x.text, p.name), who: CHANNELS_OUT[x.channel] || 'Message' });
   if (!p) { const l = getLead(m.lead_id); if (l?.interest) asked.push({ at: l.created, text: l.interest }); }
   const open = p ? openQuestions(p.id).map((q) => ({ at: q.created, text: q.text })) : []; if (p) for (const f of PARTS) { const x = f(p); asked.push(...(x?.asked || [])); sent.push(...(x?.sent || [])); open.push(...(x?.open || [])); }
   const gate = d && mayContact(d.id, 'email', null, undefined, { save: false }), handed = p && one("SELECT body FROM crm_events WHERE person_id=? AND kind='handover' ORDER BY id DESC LIMIT 1", p.id)?.body;
