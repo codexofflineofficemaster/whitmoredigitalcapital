@@ -1,0 +1,5 @@
+# Two findings that were looked at and are not secrets. Each line names one finding in one commit, so a new one is still reported.
+# A made-up exchange key in a test.
+0fad0f9c6ee8ab5624a083b792eb184832d3b015:test/money.test.js:generic-api-key:64
+# The public token in the address where the European Union publishes its sanctions list.
+57460453255a23c1da04180684699254094b2617:src/sanctions.js:generic-api-key:75
