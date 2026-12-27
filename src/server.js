@@ -1,3 +1,4 @@
+import { fork } from 'node:child_process';
 import { app } from './app.js';
 import { PORT, HOST } from './env.js';
 import { run, one } from './db.js';
@@ -18,6 +19,9 @@ import { runMail, bounced } from './sequences.js';
 import { endHandbacks } from './ownership.js';
 import { publishDue, contentRestart } from './content.js';
 import { watchAdverts } from './campaigns.js';
+import { planDue } from './planner.js';
+import { work } from './jobs.js';
+import { report } from './health.js';
 import { leadsDue, leadsRestart } from './lead-sources.js';
 import { remindCalls } from './calls.js';
 import { sendTexts, remindByText, remindMeetings } from './texts.js';
@@ -53,6 +57,11 @@ for (const f of [remindTeam, countCustomers, syncLeads, remindRecords, remindCal
 every(30e3, sendTexts); every(5 * 60e3, syncCalendars);
 every(36e5, forgetRecordings); every(36e5, forgetPhone);
 every(60e3, publishDue); every(60e3, watchAdverts);
+every(60e3, planDue); every(20e3, () => work('app'));
+// Work that waits for an AI provider has a process of its own. If it stops, it starts again, later each time it stops quickly.
+let pause = 1e3, worker = null;
+const startWorker = () => { const began = Date.now(); worker = fork(new URL('./worker.js', import.meta.url)); worker.on('error', (e) => report('worker', e)); worker.once('exit', (n) => { report('worker', `The worker stopped (${n ?? 'killed'}).`); pause = Date.now() - began > 60e3 ? 1e3 : Math.min(pause * 2, 5 * 60e3); setTimeout(startWorker, pause); }); };
+startWorker(); process.on('exit', () => worker?.kill());
 every(36e5, askForReviews);
 every(36e5, leadsDue);
 every(60e3, refreshDue);
