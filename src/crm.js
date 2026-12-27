@@ -334,6 +334,7 @@ export const crmData = (email, customer) => peopleOf(email, customer).map((p) =>
   name: p.name, country: p.country, region: p.region, type: AUDIENCES[p.audience], job: p.job, time_zone: p.zone, company: one('SELECT name FROM crm_companies WHERE id=?', p.company_id)?.name ?? null, came_from: p.source, opted_out: p.opted_out, created: p.created,
   addresses: pointsOf(p.id).map((x) => ({ kind: x.kind, value: x.value, source: x.source, added: x.created })), deals: dealsOf(p.id).map((d) => ({ product: productName(d.line), stage: STAGES[d.stage], about: d.interest, created: d.created })),
   consents: all('SELECT channel,purpose,words,place,given,withdrawn FROM consents WHERE person_id=?', p.id), meetings: all('SELECT starts,minutes,topic,status FROM crm_meetings WHERE person_id=?', p.id),
+  email_campaigns: all('SELECT c.name,r.state,r.why,r.created FROM campaign_people r JOIN campaigns c ON c.id=r.campaign_id WHERE r.person_id=?', p.id),
   messages: all('SELECT channel,text,state,why,sent,created FROM outreach_items WHERE person_id=?', p.id), decisions: all('SELECT at,action,outcome,channel FROM outreach_log WHERE person_id=? ORDER BY id', p.id),
 }));
 /** Runs inside the caller's transaction. The coded opt-outs stay, and so does the log, which holds only numbers. */

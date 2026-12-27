@@ -85,7 +85,7 @@ Rules that later phases can rely on:
 
 ## Not built yet
 
-- Nothing sends sales messages. Later phases pass a `send` function for each channel.
+- Email follow-up, the inbox and taking over are described in [inbox-and-email.md](inbox-and-email.md). Other channels pass their own `send` function.
 - The check for forbidden claims reads English. Texts in other languages depend on the second person.
 - There are no separate roles for marketing or partners.
 - Companies cannot be merged yet, only people.
