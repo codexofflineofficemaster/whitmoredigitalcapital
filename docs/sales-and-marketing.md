@@ -3,10 +3,16 @@
 | Area | Staff page | Public page |
 | --- | --- | --- |
 | Enquiries and follow-ups | `/admin/sales` | Contact page, "Investment plans or loans" and "adviser or partner" |
-| Calls | `/admin/calls` | `/book-a-call` |
+| Customer records, after the move from the enquiries (see [sales-records.md](sales-records.md)) | `/admin/crm` | |
+| Shared inbox, email campaigns and meeting briefs (see [inbox-and-email.md](inbox-and-email.md)) | `/admin/inbox` | |
+| Licences, Go live, banned countries, approvals, wording and the stop button | `/admin/go-live`, `/admin/licences`, `/admin/bans`, `/admin/approvals`, `/admin/wording`, `/admin/outreach` | |
+| Lead sources, lists with consent, partners and supplier terms (see [lead-sourcing.md](lead-sourcing.md)) | `/admin/leads`, `/admin/supplier-terms` | |
+| Booked calls | `/admin/calls` | `/book-a-call` |
+| Phone calls, texts, meeting setup and notes, call quality (see [calls-and-meetings.md](calls-and-meetings.md)) | `/admin/phone`, `/admin/phone/settings`, `/admin/meetings`, `/admin/quality` | `/meeting/…`, a private link |
 | Webinars | `/admin/webinars` | `/webinars` |
 | Reviews | `/admin/reviews` | `/reviews`, written at `/account/review` |
 | Channel report, tagged links, advertising spend | `/admin/channels` | |
+| Daily plan, suggestions, queue, AI roles and the six reports (see [automation-and-reports.md](automation-and-reports.md)) | `/admin/today`, `/admin/reports` | `/partner/…`, a private link |
 | Welcome and follow-up emails | `/admin/series` | |
 
 The Email series page uses the "Newsletters, email series and contacts" permission. The others use "Enquiries, calls, webinars, reviews and channel reports".
@@ -23,7 +29,7 @@ The Email series page uses the "Newsletters, email series and contacts" permissi
 - `salesSchema` runs at every start and can be repeated safely, so it takes no number in `STEPS`.
 - Visits are matched in memory for up to a day, using a keyed code of the IP address and browser. The key is lost at restart. Only daily totals reach the database. Nothing is stored on the visitor's device.
 - Every email in a series goes through `queueMarketing`, which adds the unsubscribe link. `flushOutbox` checks again before sending.
-- Finding and contacting leads automatically is not built. The build plan leaves it for later.
+- Finding leads is described in [lead-sourcing.md](lead-sourcing.md). A person starts every search, and nothing there contacts anyone.
 
 ## Country pages
 

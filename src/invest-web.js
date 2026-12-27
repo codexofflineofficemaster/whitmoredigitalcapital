@@ -11,6 +11,7 @@ import { STEPS, step } from './company.js';
 import { askNote } from './company-web.js';
 import { today, months } from './dates.js';
 import { convertOn } from './convert.js';
+import { customerMay, notHere } from './markets.js';
 import { links } from './links.js';
 import * as m from './money.js';
 import * as v from './invest.js';
@@ -37,13 +38,13 @@ export function investCustomer(account, tabs) {
   const RISK = h`<p class="fine">You could lose some or all of your money. Not a bank deposit and not FDIC insured. <a href="/risk">Read the risks</a></p>`;
   const offer = (p, kind) => h`<article class="offer"><h3>${p.name}</h3><div class="term">${months(v.planLength(p))}</div><p>${p.about}</p><dl><div><dt>Smallest amount</dt><dd>${money(p.minimum)}</dd></div>${kind === 'fixed' ? h`<div><dt>Rate</dt><dd>${p.rate}% a year</dd></div>` : h`<div><dt>Return</dt><dd>Changes, can be negative</dd></div>`}</dl><div class="row"><a class="btn" href="${url}/join/${kind}/${p.slug}">Join</a><a href="${kind === 'fixed' ? '/fixed-term' : `/invest/${p.slug}`}">Read about it</a></div></article>`;
   account.get(url, open, (req, res) => {
-    const mine = v.investments(req.customer.id), plans = v.offers('invest'), fixed = v.offers('fixed');
+    const mine = v.investments(req.customer.id), here = customerMay('investments', req.customer.id), plans = here ? v.offers('invest') : [], fixed = here ? v.offers('fixed') : [];
     res.send(tabs(req, 'Investments', h`${card('Your investments', mine.length ? investList(mine) : h`<div class="empty-box">${icon('plans')}<b>You have no investments yet</b><p>Each one is listed here with its value, its end date and every monthly result, up or down.</p></div>`)}
 ${plans.length > 0 && h`<h2 class="heading">Investment plans</h2><div class="offers">${plans.map((p) => offer(p, 'invest'))}</div>`}
 ${fixed.length > 0 && h`<h2 class="heading">Fixed terms</h2><div class="offers">${fixed.map((p) => offer(p, 'fixed'))}</div>`}
-${!plans.length && !fixed.length && h`<p class="note">No plan is open to join today.</p>`}${RISK}`, '', h`<a class="btn plain" href="/plan-finder">Find a plan</a>`));
+${!plans.length && !fixed.length && h`<p class="note">${here ? 'No plan is open to join today.' : notHere('investments')}</p>`}${RISK}`, '', h`<a class="btn plain" href="/plan-finder">Find a plan</a>`));
   });
-  const plan = (req) => ['invest', 'fixed'].includes(req.params.kind) && v.offers(req.params.kind).find((p) => p.slug === req.params.slug);
+  const plan = (req) => customerMay('investments', req.customer.id) && ['invest', 'fixed'].includes(req.params.kind) && v.offers(req.params.kind).find((p) => p.slug === req.params.slug);
   const form = (req, msg = '') => {
     const { kind } = req.params, p = plan(req), own = holdings(req.customer.id).filter((a) => a.available > 0n), n = v.planLength(p), c = req.customer;
     return tabs(req, `Join ${p.name}`, h`<div class="grid2">${card('How much', h`${!m.accountReady(c) ? h`<p>Confirm your email and turn on two-step login first.</p><p><a class="btn" href="/account/settings">Settings</a></p>` : own.length ? h`${askNote(c)}<form method="post" class="form"><input type="hidden" name="id" value="${randomUUID()}">${select('From your balance', 'asset', own.map((a) => [a.asset, `${m.assetName(a.asset)}, ${fromAtomic(a.asset, a.available)} available`]), req.body?.asset)}${field('Amount', 'amount', { value: req.body?.amount, hint: `At least ${money(p.minimum)} in value. ${kind === 'fixed' ? 'You get back the same currency.' : 'It stays in this currency, and the monthly percentage is applied to it.'}`, attrs: 'inputmode="decimal" maxlength="50" autocomplete="off"' })}<label class="check"><input type="checkbox" name="agree" value="1" required> <span>I can leave this money for ${months(n)}, and I understand that I could lose some or all of it.</span></label><button class="btn">Join ${p.name}</button></form>` : h`<p>You need money in your wallet first.</p><p><a class="btn" href="/account/wallet/deposit">Deposit</a></p>`}${own.length > 0 && convertOn() && h`<p class="fine">Would you rather invest in dollars or another currency? <a href="/account/wallet/convert">Convert first</a></p>`}`)}
@@ -81,7 +82,7 @@ ${q.missing.length > 0 && card('Results to publish', h`<p>These months are over,
 ${card('Invested now', totals.size ? h`<ul class="list">${[...totals].map(([a, n]) => h`<li><b>${m.units(a, n)}</b><span>${m.network(a)}</span></li>`)}</ul>` : h`<p class="empty">Nothing is invested yet.</p>`)}
 ${card('Open investments', q.open.length ? table(['Customer', 'Plan', 'Value', 'State', 'Ends'], q.open.map((x) => [who(x), h`${x.plan_name}${x.rate && h`<br><small>${x.rate}% a year</small>`}`, m.units(x.asset, x.value), x.status === 'signing' ? 'Waiting for signature' : investState(x), x.end_day ? date(x.end_day) : ''])) : h`<p class="empty">None yet.</p>`)}
 ${card('Finished', q.ended.length ? table(['Customer', 'Plan', 'Put in', 'Paid back', 'Result'], q.ended.map((x) => [who(x), x.plan_name, m.units(x.asset, x.principal), m.units(x.asset, x.paid), x.status === 'ended' ? 'Ended' : 'Cancelled'])) : h`<p class="empty">None yet.</p>`)}
-${req.admin.role === 'super' && card('Open or close', h`<form method="post" class="form">${select('Investing', 'on', [[0, 'Off'], [1, 'On, for every customer']], setting('invest_on'))}<button class="btn">Save</button></form><p class="fine">Plans, minimums and fixed rates are on <a href="/admin/plans">Plans and loans</a>. A fixed term is offered only when it has a rate.</p>`)}`, msg);
+${req.admin.role === 'super' && card('Open or close', h`<form method="post" class="form">${select('Investing', 'on', [[0, 'Off'], [1, 'On, in the countries that are live']], setting('invest_on'))}<button class="btn">Save</button></form><p class="fine">Plans, minimums and fixed rates are on <a href="/admin/plans">Plans and loans</a>. A fixed term is offered only when it has a rate.</p>`)}`, msg);
   };
   admin.get('/investments', perm, (req, res) => res.send(screen(req)));
   admin.post('/investments', need('super'), (req, res) => { try { v.switchInvesting(req.admin.id, req.body.on); res.redirect(303, `${url}?ok=1`); } catch (e) { if (!e.status) throw e; res.status(e.status).send(screen(req, note('bad', e.message))); } });

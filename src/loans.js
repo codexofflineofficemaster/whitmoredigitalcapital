@@ -8,6 +8,7 @@ import { all, one, run, now, plans, setting, setSetting, audit } from './db.js';
 import { ASSETS, isCash, fail, atomic, move, balance, toAtomic, fromAtomic } from './ledger.js';
 import { ready, staff, superAdmin, log, tell, symbol, units, twoPerson, UUID } from './money.js';
 import { identified, cleared, checkTransaction, transactionClear } from './compliance.js';
+import { ensure, customerMay } from './markets.js';
 import { links } from './links.js';
 import { freshPrice } from './market.js';
 import { micro, once } from './invest.js';
@@ -77,6 +78,7 @@ export function saveApplication(customer, b, id) {
   const c = ready(customer, true);
   if (!UUID.test(String(id))) fail('Please start again.');
   const old = loan(id);
+  if (!old) ensure('loans', customer);
   if (old && old.customer_id !== customer) fail('Please start again.', 409);
   if (old && !editable(old)) fail('This application is no longer open for changes.', 409);
   const p = loanOffers().find((x) => x.slug === (b.plan ?? old?.plan_slug));
@@ -99,6 +101,7 @@ export function submitApplication(customer, id) {
   ready(customer, true); const l = owned(customer, id), gaps = missingPapers(l);
   if (!editable(l)) fail('This application has already been sent.', 409);
   if (!loansOpen()) fail('Loan applications are closed at the moment.', 503);
+  if (l.status === 'draft') ensure('loans', customer);
   links.cleared(customer);
   identified(customer);
   if (gaps.length) fail(`Add these documents first: ${gaps.join('; ')}.`);
@@ -180,6 +183,7 @@ export function decide(admin, id, action, { amount, message } = {}) {
     if (action !== 'approve' && !said) fail('Write the reason. The customer sees it.');
     if (action === 'approve') {
       if (one('SELECT disabled FROM customers WHERE id=?', l.customer_id).disabled) fail('This customer account is blocked.');
+      if (!customerMay('loans', l.customer_id)) fail('Loans are not open in the country of this customer. See Go live.', 409);
       const sum = amount ? amountOf(amount, 'the amount') : BigInt(l.asked), p = plans('loan', true).find((x) => x.slug === l.plan_slug);
       if (sum > BigInt(l.asked) || (p && num(sum) < p.min)) fail(`Approve between $${(p?.min ?? 1).toLocaleString('en-US')} and the ${usd(l.asked)} that was asked for.`);
       run("UPDATE money_loans SET status='approved',amount=?,message=?,decided_by=?,decided=?,updated=? WHERE id=?", String(sum), said || null, admin, now(), now(), id);

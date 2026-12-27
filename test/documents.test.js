@@ -9,6 +9,7 @@ process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'wdc-documents-'));
 process.env.APP_SECRET = 'test-only-secret-for-document-tests-1234567890';
 const { app } = await import('../src/app.js');
 const { db, run, one, all, now, setSetting } = await import('../src/db.js');
+await (await import('./licence-helper.js')).openEverywhere();
 const sec = await import('../src/security.js');
 const { makeToken } = await import('../src/auth.js');
 const { checkClaims } = await import('../src/claims.js');

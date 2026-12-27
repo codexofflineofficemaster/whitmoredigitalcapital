@@ -11,6 +11,13 @@ import { salesSchema } from './sales-schema.js';
 import { moneySchema } from './money-schema.js';
 import { safetySchema } from './safety-schema.js';
 import { complianceSchema } from './compliance-schema.js';
+import { rulesSchema } from './rules-schema.js';
+import { crmSchema } from './crm-schema.js';
+import { phoneSchema } from './phone-schema.js';
+import { inboxSchema } from './inbox-schema.js';
+import { contentSchema } from './content-schema.js';
+import { leadsSchema } from './leads-schema.js';
+import { automationSchema } from './automation-schema.js';
 import { productsSchema } from './products-schema.js';
 
 export const db = new DatabaseSync(process.env.DB_FILE || path.join(DATA_DIR, 'whitmore.db'));
@@ -58,7 +65,7 @@ export const run = (sql, ...a) => prep(sql).run(...a);
 export const NEXT_TICKET = '(SELECT max((SELECT coalesce(max(id),0) FROM tickets),(SELECT ticket FROM gone))+1)';
 export const now = () => new Date().toISOString();
 
-const SECRET = new Set(['smtp_pass', 'imap_pass', 'push_private', 'anthropic_key', 'openai_key', 'deepseek_key', 'telegram_token', 'whatsapp_token', 'whatsapp_secret', 'turnstile_secret', 'ms_secret', 'ms_refresh', 'nowpayments_key', 'nowpayments_ipn', 'offsite_secret', 'offsite_code', 'google_key']);
+const SECRET = new Set(['smtp_pass', 'imap_pass', 'push_private', 'anthropic_key', 'openai_key', 'deepseek_key', 'telegram_token', 'whatsapp_token', 'whatsapp_secret', 'turnstile_secret', 'ms_secret', 'ms_refresh', 'nowpayments_key', 'nowpayments_ipn', 'offsite_secret', 'offsite_code', 'google_key', 'sales_mail_key', 'sales_mail_hook', 'phone_token', 'calendar_google_secret', 'calendar_ms_secret']);
 export function setting(key) {
   const row = one('SELECT value FROM settings WHERE key=?', key);
   if (!row) return SETTINGS[key] ?? '';
@@ -204,7 +211,11 @@ try {
   STEPS.slice(done).forEach((step) => step());
   if (done < STEPS.length) db.exec(`PRAGMA user_version=${STEPS.length}`);
   documentStore(db); run('INSERT OR IGNORE INTO templates VALUES(?,?,?)', 'document', TEMPLATES.document.subject, TEMPLATES.document.body);
+  rulesSchema(db); crmSchema(db); contentSchema(db); leadsSchema(db);
   salesSchema(db); // Safe to repeat, so it has no number of its own.
+  phoneSchema(db);
+  inboxSchema(db);
+  automationSchema(db);
   // Real deposits, withdrawals and their ledger. Safe to repeat, so it runs at every start and does not depend on the step count.
   moneySchema(db); productsSchema(db); safetySchema(db);
   run('INSERT OR IGNORE INTO templates VALUES(?,?,?)', 'money', TEMPLATES.money.subject, TEMPLATES.money.body);

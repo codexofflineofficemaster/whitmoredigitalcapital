@@ -61,7 +61,10 @@ test('countries: the team can write the rules with a source, and go back', async
   assert.equal((await boss('/admin/countries/PE', { ...v, sources: 'no address' })).status, 400); assert.equal((await boss('/admin/countries/PE', { ...v, read: '' })).status, 400); assert.equal((await boss('/admin/countries/PE', { ...v, rules: 'Whitmore is licensed by the central bank.' })).status, 400);
   assert.equal((await boss('/admin/countries/PE', v)).status, 302); const r = (await c('/countries/peru')).text; assert.ok(!r.includes('noindex') && r.includes('https://example.com/x'));
   assert.equal((await boss('/admin/countries/NG', v)).to, '/admin/countries'); await boss('/admin/countries/PE', { do: 'reset' }); assert.match((await c('/countries/peru')).text, /noindex/);
-  assert.match((await boss('/admin/countries')).text, /open in 8 countries where crypto services are banned/);
+  assert.ok(!(await boss('/admin/countries')).text.includes('say different things'), 'the pages and the bans agree from the start');
+  const { excluded, setBan } = await import('../src/markets.js'), why = { reason: 'The law changed, says the regulator.', source: 'https://regulator.example.test/notice' };
+  setBan('QA', false, why, { id: 1, name: 'Admin', role: 'super' }); assert.equal(excluded('QA'), false); assert.match((await boss('/admin/countries')).text, /say different things for:<\/b> Qatar/);
+  setBan('QA', true, why, { id: 1, name: 'Admin', role: 'super' }); assert.ok(!(await boss('/admin/countries')).text.includes('say different things'));
 });
 test('country drafts: every country without rules has one, only admin sees it, and saving it publishes it', async () => {
   const c = client(), codes = Object.values(REGIONS).flat(), strip = (s) => s.replace(/&#?\w+;|['’]/g, '');
