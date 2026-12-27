@@ -5,7 +5,7 @@
 import { all, one, run, now, setting } from './db.js';
 import { serviceOpen, excluded, COUNTRIES } from './markets.js';
 import { plainName } from './countries.js';
-import { PRODUCTS, CHANNELS, approvalFor, approvedCopy } from './approvals.js';
+import { PRODUCTS, CHANNELS, approvalFor, approvedCopy, approvedAnywhere } from './approvals.js';
 import { checkClaims } from './claims.js';
 import { suppressed } from './suppression.js';
 import { wall, validZone } from './worktime.js';
@@ -32,10 +32,13 @@ export const restart = (id, why, who) => run('UPDATE sales_stops SET restarted=?
 export function record({ actor, action, outcome, reasons = [], person = null, deal = null, item = null, channel = null, campaign = null, rule = null, licences = [], copy = null, at = now() }) {
   return Number(run('INSERT INTO outreach_log(at,actor,action,outcome,reasons,person_id,deal_id,item_id,channel,campaign,rule,rule_version,licences,copy_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)', at, actor, action, outcome, JSON.stringify(reasons), person, deal, item, channel, campaign === null ? null : String(campaign), rule?.rule ?? null, rule?.version ?? null, JSON.stringify(licences), copy).lastInsertRowid);
 }
+/** Rules that belong to one channel, such as a do-not-call list. f({ deal, channel, points, purpose, actor, at, text, add }) calls add(code, reason) for each reason to say no. */
+const CHECKS = [];
+export const addCheck = (f) => { CHECKS.push(f); };
 const actorName = (a) => (a?.kind === 'person' ? `admin:${a.id}` : a?.kind || 'job');
 
 /** Rules that hold for a message to one person and for something published to many. */
-function market({ product, audience, country, region, channel, campaign, text, at }) {
+function market({ product, audience, country, region, channel, campaign, text, at, service = false }) {
   const out = [], add = (code, reason) => out.push({ code, reason }), licences = []; let rule = null, copy = null;
   const stop = stopped(['all', `channel:${channel}`, ...(campaign ? [`campaign:${campaign}`] : [])]);
   if (stop) add('stopped', `Outreach is stopped: ${stop.reason}`);
@@ -45,12 +48,13 @@ function market({ product, audience, country, region, channel, campaign, text, a
   else if (excluded(country)) add('country_banned', `${plainName(country)} is marked as a country where these services are banned.`);
   else if (setting('countries_off').split(',').includes(country)) add('country_closed', `${plainName(country)} is closed in Settings.`);
   else {
-    for (const s of ['outreach', ...PRODUCTS[product].needs]) { const x = serviceOpen(s, country, { region, at }); if (x.allowed) { if (!licences.includes(x.licence.id)) licences.push(x.licence.id); } else add(x.code, x.reason); }
-    const a = approvalFor({ product, audience, country, channel, at }); rule = a.rule || null; if (a.code) add(a.code, a.reason);
+    for (const s of ['outreach', ...(service ? [] : PRODUCTS[product].needs)]) { const x = serviceOpen(s, country, { region, at }); if (x.allowed) { if (!licences.includes(x.licence.id)) licences.push(x.licence.id); } else add(x.code, x.reason); }
+    if (!service) { const a = approvalFor({ product, audience, country, channel, at }); rule = a.rule || null; if (a.code) add(a.code, a.reason); }
   }
-  if (text !== undefined) {
+  // null stands for an email about their own meeting, whose words are fixed in defaults.js. Every other message needs approved words.
+  if (text !== undefined && !(text === null && service && channel === 'email')) {
     const claims = checkClaims(text); if (claims.length) add('claims', claims[0]);
-    copy = approvedCopy(text, product); if (!copy) add('text', 'These exact words have not been approved for this product.');
+    copy = service ? approvedAnywhere(text) : approvedCopy(text, product); if (!copy) add('text', service ? 'These exact words have not been approved.' : 'These exact words have not been approved for this product.');
   }
   return { out, add, licences, rule, copy };
 }
@@ -63,28 +67,30 @@ function quiet(zone, at) {
 export const PASSING = new Set(['quiet', 'often']);
 /**
  * lead: the number of a deal. channel: one of CHANNELS with an address. campaign: its number, if there is one. text: the approved words, before names are filled in.
+ * purpose: 'sales', or 'service' for something the person asked for, such as a reminder of their meeting, or 'booked' for a call at the time they chose. The last two need no legal approval for selling, but the stop button, the switch, the country, an opt-out and approved words count for them as well.
  * o.actor: { kind: 'person', id } or { kind: 'ai' } or { kind: 'job' }. Returns { allowed, outcome, reasons: [{ code, reason }], rule, licences, copy, at, log }.
  */
-export function mayContact(lead, channel, campaign = null, text = '', { actor = { kind: 'job' }, at = now(), item = null, action = 'check', save = true } = {}) {
+export function mayContact(lead, channel, campaign = null, text = '', { actor = { kind: 'job' }, at = now(), item = null, action = 'check', save = true, purpose = 'sales' } = {}) {
   const d = one('SELECT d.*,p.country,p.region,p.audience,p.zone,p.opted_out,p.paused,p.source FROM crm_deals d JOIN crm_people p ON p.id=d.person_id WHERE d.id=?', Number(lead) || 0);
   if (!d || !Object.hasOwn(POINT, channel)) throw Object.assign(new Error('Unknown deal or channel.'), { status: 404 });
-  const m = market({ product: d.line, audience: d.audience, country: d.country, region: d.region, channel, campaign, text, at }), { out, add } = m;
-  if (d.paused) add('paused', 'Selling to this person is paused, and a person looks after them.');
-  if (['customer', 'closed'].includes(d.stage)) add('deal_over', 'This deal is finished.');
+  const m = market({ product: d.line, audience: d.audience, country: d.country, region: d.region, channel, campaign, text, at, service: purpose !== 'sales' }), { out, add } = m, sales = purpose === 'sales';
+  if (d.paused && sales) add('paused', 'Selling to this person is paused, and a person looks after them.');
+  if (sales && ['customer', 'closed'].includes(d.stage)) add('deal_over', 'This deal is finished.');
   if (!d.source) add('source', 'Nobody recorded where this contact came from.');
   const points = all('SELECT kind,value,code FROM crm_points WHERE person_id=?', d.person_id), kind = POINT[channel];
   if (!points.some((p) => p.kind === kind)) add('no_address', `There is no ${{ email: 'email address', phone: 'phone number', profile: 'profile link' }[kind]} for this person.`);
   // An opt-out by one address stops them all.
   if (d.opted_out || points.some((p) => suppressed(p.kind, p.value, channel))) add('opted_out', 'This person asked us not to contact them.');
-  if (!m.rule || m.rule.consent) { if (!one('SELECT 1 FROM consents WHERE person_id=? AND channel=? AND purpose=? AND withdrawn IS NULL', d.person_id, channel, d.line)) add('consent', `There is no consent on record for ${CHANNELS[channel].toLowerCase()} about ${PRODUCTS[d.line].name.toLowerCase()}.`); }
-  if (d.owner_kind === null) add('no_owner', 'Nobody handles this deal yet. Take it first.');
+  if (purpose === 'service') { if (kind === 'phone' && !one("SELECT 1 FROM consents WHERE person_id=? AND channel=? AND purpose='service' AND withdrawn IS NULL", d.person_id, channel)) add('consent', 'This person did not ask for reminders this way.'); } else if (sales && (!m.rule || m.rule.consent)) { if (!one('SELECT 1 FROM consents WHERE person_id=? AND channel=? AND purpose=? AND withdrawn IS NULL', d.person_id, channel, d.line)) add('consent', `There is no consent on record for ${CHANNELS[channel].toLowerCase()} about ${PRODUCTS[d.line].name.toLowerCase()}.`); }
+  if (!sales) { /* Nobody has to own a reminder. */ } else if (d.owner_kind === null) add('no_owner', 'Nobody handles this deal yet. Take it first.');
   else if (actor.kind === 'person' && !(d.owner_kind === 'person' && d.owner_id === actor.id)) add('owner', 'Someone else handles this deal.');
   else if (actor.kind === 'ai' && d.owner_kind !== 'ai') add('owner', 'A person handles this deal, so AI does not write.');
-  if (actor.kind === 'ai' && modeFor({ campaign, channel, employee: d.owner_id, lead: d.id }) !== 'ai') add('mode', 'The mode in force does not let AI send.');
+  if (sales && actor.kind === 'ai' && modeFor({ campaign, channel, employee: d.owner_id, lead: d.id }) !== 'ai') add('mode', 'The mode in force does not let AI send.');
   if (kind === 'phone' && !validZone(d.zone)) add('zone', 'The time zone of this person is not known.');
-  else if (kind === 'phone' && quiet(d.zone, at)) add('quiet', 'It is outside the hours for contact where this person lives.');
+  else if (kind === 'phone' && purpose !== 'booked' && quiet(d.zone, at)) add('quiet', 'It is outside the hours for contact where this person lives.');
   const most = Number(setting('sales_week_max')) || 0;
-  if (most && one("SELECT count(*) n FROM outreach_items WHERE person_id=? AND state IN ('sending','sent','unknown') AND id IS NOT ? AND coalesce(sent,updated)>?", d.person_id, item, new Date(Date.parse(at) - 7 * 864e5).toISOString()).n >= most) add('often', `This person was contacted ${most} times in the last seven days.`);
+  if (sales && most && one("SELECT count(*) n FROM outreach_items WHERE purpose='sales' AND person_id=? AND state IN ('sending','sent','unknown') AND id IS NOT ? AND coalesce(sent,updated)>?", d.person_id, item, new Date(Date.parse(at) - 7 * 864e5).toISOString()).n >= most) add('often', `This person was contacted ${most} times in the last seven days.`);
+  for (const f of CHECKS) f({ deal: d, channel, points, purpose, actor, at, text, add: (code, reason) => out.some((r) => r.code === code) || add(code, reason) });
   return finish(m, { actor, action, at, person: d.person_id, deal: d.id, item, channel, campaign, save });
 }
 /** For a landing page or an advert, which has a product, an audience and a country, but no person. */

@@ -13,7 +13,11 @@ import { isEmail } from './public.js';
 import { cleanName } from './sales.js';
 import { sourceOf, heardOf, HEARD_OPTIONS } from './sources.js';
 import { office, clock, dayName, speak } from './worktime.js';
-import { callMinutes, freeTimes, bookCall, moveCall, cancelCall, getCall, callFile, callLink, how as callHow } from './calls.js';
+import { TEXT_ME } from './texts.js';
+import { LANGUAGES, routed } from './meeting-hosts.js';
+import { COUNTRIES, excluded } from './markets.js';
+import { plainName } from './countries.js';
+import { hosts, callMinutes, freeTimes, bookCall, moveCall, cancelCall, getCall, callFile, callLink, how as callHow } from './calls.js';
 import * as W from './webinars.js';
 import { HOLD, reviewsOn, myReview, saveReview, published, score } from './reviews.js';
 
@@ -28,6 +32,10 @@ const file = (res, name, text) => res.set({ 'Content-Type': 'text/calendar; char
 
 // ---- Booking a call
 const TALK = ['Investment plans', 'Fixed terms', 'Loans', 'An account for a company', 'Working with us as an adviser', 'Something else'];
+const LINE = { 'Investment plans': 'investments', 'Fixed terms': 'investments', Loans: 'loans', 'An account for a company': 'company', 'Working with us as an adviser': 'partners', 'Something else': 'education' };
+/** What the visitor chose, so that the call goes to someone who handles it. */
+const wants = (v) => ({ line: LINE[v.topic], language: Object.hasOwn(LANGUAGES, v.language || '') ? v.language : undefined, country: COUNTRIES.includes(v.country) ? v.country : undefined });
+const texting = () => setting('texts_on') === '1' && !!setting('text_reminder');
 const PHONE = /^\+?[\d ().-]{7,24}$/;
 const digits = (s) => s.replace(/\D/g, '').length;
 /** Days with their free times. The script turns this into a day picker in the visitor's own time zone. */
@@ -38,10 +46,11 @@ function picker(times, chosen) {
 }
 const promises = () => h`<ul><li>It is free, and you do not need an account.</li><li>It takes about ${callMinutes()} minutes.</li><li>Nobody will ask for a password, a two-step code, a recovery phrase or a payment.</li><li>We explain how things work. We do not give personal financial advice.</li></ul>`;
 function bookPage(req, v = {}, msg) {
-  const times = freeTimes(), c = req.customer, needPhone = !setting('calls_link');
-  return page(req, { title: 'Book a call', desc: 'Choose a time to talk to a person at Whitmore Digital Capital.', schema: [crumbs(['Home', '/'], ['Book a call', '/book-a-call'])], body: h`${hero('Book a call', 'Talk to a person about plans, loans or an account. Choose a time that suits you.')}<section class="wrap band sides"><div>${msg}${!times.length ? h`<h2>No times are open right now</h2><p><a class="btn" href="/contact?topic=sales">Send us a message instead</a></p>` : h`<form method="post" class="form">${picker(times, v.starts)}
+  const ask = routed(hosts()), sel = { topic: v.topic ?? req.query.topic, language: v.language ?? req.query.language, country: v.country ?? req.query.country ?? req.customer?.country }, chosen = !ask || LINE[sel.topic], times = chosen ? freeTimes(0, ask ? wants(sel) : {}) : [], c = req.customer, needPhone = !setting('calls_link');
+  const first = ask && h`<form method="get" action="/book-a-call" class="form"><div class="form cols">${select('What is it about?', 'topic', TALK.map((t) => [t, t]), sel.topic)}${select('Language', 'language', Object.entries(LANGUAGES), sel.language || 'en')}${select('Where you live', 'country', [['', 'Choose'], ...COUNTRIES.map((x) => [x, plainName(x)]).sort((a, b) => a[1].localeCompare(b[1]))], sel.country || '')}</div><button class="btn ${chosen ? 'plain' : ''}">Show the free times</button></form>`;
+  return page(req, { title: 'Book a call', desc: 'Choose a time to talk to a person at Whitmore Digital Capital.', schema: [crumbs(['Home', '/'], ['Book a call', '/book-a-call'])], body: h`${hero('Book a call', 'Talk to a person about plans, loans or an account. Choose a time that suits you.')}<section class="wrap band sides"><div>${msg}${first}${!chosen ? '' : !times.length ? h`<h2>No times are open right now</h2><p><a class="btn" href="/contact?topic=sales">Send us a message instead</a></p>` : h`<form method="post" class="form">${picker(times, v.starts)}
 <div class="form cols">${field('Your name', 'name', { value: v.name ?? c?.name, attrs: 'autocomplete="name" maxlength="80"' })}${field('Email', 'email', { type: 'email', value: v.email ?? c?.email, attrs: 'autocomplete="email" maxlength="200"' })}${field(needPhone ? 'Phone number we should call' : 'Phone number, in case the link fails', 'phone', { type: 'tel', value: v.phone, optional: !needPhone, hint: 'With the country code, for example +44', attrs: 'autocomplete="tel" maxlength="24"' })}${field('Company', 'company', { value: v.company ?? c?.company, optional: true, hint: 'If the call is about one', attrs: 'autocomplete="organization" maxlength="120"' })}</div>
-${select('What is it about?', 'topic', TALK.map((t) => [t, t]), v.topic)}${select('How did you hear about us?', 'heard', HEARD_OPTIONS, v.heard || '')}${consent(h`I accept the <a href="/terms" target="_blank">terms of use</a> and the <a href="/privacy" target="_blank">privacy notice</a>.`)}${zoneBox}${trap}${humanBox({ req })}<button class="btn">Book the call</button></form>${script()}`}</div>
+${ask ? ['topic', 'language', 'country'].map((k) => h`<input type="hidden" name="${k}" value="${sel[k] || ''}">`) : select('What is it about?', 'topic', TALK.map((t) => [t, t]), v.topic)}${texting() && h`<label class="check"><input type="checkbox" name="text" value="1" ${raw(v.text ? 'checked' : '')}> <span>${TEXT_ME}</span></label>`}${select('How did you hear about us?', 'heard', HEARD_OPTIONS, v.heard || '')}${consent(h`I accept the <a href="/terms" target="_blank">terms of use</a> and the <a href="/privacy" target="_blank">privacy notice</a>.`)}${zoneBox}${trap}${humanBox({ req })}<button class="btn">Book the call</button></form>${script()}`}</div>
 <aside><h3>Good to know</h3>${promises()}<p><a href="/avoid-scams">How to tell that it is really us</a></p></aside></section>` });
 }
 list('/book-a-call', 'Book a call', 'Choose a time to talk to a person at Whitmore Digital Capital.', () => h`<p>Choose a day and time on this page. ${setting('calls_link') ? 'The call is by video, and the link comes by email.' : 'We phone you at that time.'} You can move or cancel it with the link in the email.</p>${promises()}`);
@@ -53,16 +62,17 @@ salesPages.post('/book-a-call', limit('book', 10, 60), async (req, res) => {
   if (!b.starts) return bad('Please choose a time.');
   if (!name || !isEmail(b.email)) return bad('Please give your name and a valid email address.');
   if ((phone || !setting('calls_link')) && (!PHONE.test(phone) || digits(phone) < 7)) return bad('Please give a phone number we can call, with the country code.');
+  if (b.country && excluded(b.country)) return bad(`We do not offer our services in ${plainName(b.country)}.`);
   if (!b.agree) return bad('Please tick the box to accept the terms and the privacy notice.');
   if (!(await isHuman(req))) return bad(NOT_HUMAN);
-  const mail = b.email.toLowerCase(), r = bookCall({ email: mail, name, company: String(b.company || '').trim().slice(0, 120) || null, phone, topic: TALK.includes(b.topic) ? b.topic : null, starts: String(b.starts), zone: b.zone, src: sourceOf(req), heard: heardOf(b.heard), customerId: req.customer?.email === mail ? req.customer.id : null });
+  const mail = b.email.toLowerCase(), r = bookCall({ email: mail, name, company: String(b.company || '').trim().slice(0, 120) || null, phone, topic: TALK.includes(b.topic) ? b.topic : null, starts: String(b.starts), zone: b.zone, src: sourceOf(req), heard: heardOf(b.heard), want: wants(b), textOk: b.text === '1' && texting(), customerId: req.customer?.email === mail ? req.customer.id : null });
   if (r.error) return bad(r.error);
   return says(req, res, 'Your call is booked', '', h`<section class="wrap band"><p class="big-time">${speak(r.call.starts, r.call.zone)}</p><p>${callHow(r.call)}</p><p>The details are on their way to ${r.call.email}. That email also has a link to move or cancel the call.</p><p class="row"><a class="btn" href="${callLink(r.call.id).replace('?', '/calendar?')}">Add it to my calendar</a><a href="/learn">Read a guide while you wait</a></p></section>`);
 });
 // The signed link in the email is the only way to a booking.
 const mine = (req, res, next) => { const c = sign(`call:${req.params.id}`) === req.query.s && getCall(req.params.id); if (!c) return says(req, res, 'This link does not work', 'It may be incomplete, or the booking has been deleted. Contact us and we will help.', '', 404); req.call = c; return next(); };
 const callPage = (req, res, msg, code = 200) => {
-  const c = req.call, open = c.status === 'booked' && Date.parse(c.starts) > Date.now(), here = callLink(c.id), times = open ? freeTimes(c.id).filter((t) => t !== c.starts) : [];
+  const c = req.call, open = c.status === 'booked' && Date.parse(c.starts) > Date.now(), here = callLink(c.id), times = open ? freeTimes(c.id, { line: c.line, language: c.language, country: c.country }).filter((t) => t !== c.starts) : [];
   return says(req, res, open ? 'Your call' : c.status === 'cancelled' ? 'This call is cancelled' : 'This call is over', '', h`<section class="wrap band narrow">${msg}<p class="big-time">${speak(c.starts, c.zone)}</p>${open ? h`<p>${callHow(c)}</p><p class="row"><a class="btn" href="${here.replace('?', '/calendar?')}">Add it to my calendar</a></p><form method="post" action="${here}" class="form"><button class="btn plain" name="do" value="cancel">Cancel the call</button></form>${times.length > 0 && h`<h2>Move it</h2><form method="post" action="${here}" class="form">${picker(times)}${zoneBox}<button class="btn" name="do" value="move">Move the call</button></form>${script()}`}` : h`<p><a class="btn" href="/book-a-call">Book another call</a></p>`}</section>`, code);
 };
 salesPages.get('/call/:id', limit('call', 60, 10), mine, (req, res) => callPage(req, res));

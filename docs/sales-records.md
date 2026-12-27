@@ -54,6 +54,8 @@ It checks the stop button, the outreach switch, the ban, the licence, the legal 
 
 `suppressed(kind, value)` and `suppress(...)` are in `src/suppression.js`. Leaving the newsletter closes every channel.
 
+A channel can add rules of its own with `addCheck()`. Phone calls, texts and WhatsApp do so, see [calls-and-meetings.md](calls-and-meetings.md). `purpose` is `sales`, or `service` for a reminder the person asked for, or `booked` for a call at the time they chose.
+
 ## Customer records
 
 | Table | One row is | Important columns |

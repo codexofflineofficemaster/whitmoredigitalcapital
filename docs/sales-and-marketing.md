@@ -6,7 +6,8 @@
 | Customer records, after the move from the enquiries (see [sales-records.md](sales-records.md)) | `/admin/crm` | |
 | Shared inbox, email campaigns and meeting briefs (see [inbox-and-email.md](inbox-and-email.md)) | `/admin/inbox` | |
 | Licences, Go live, banned countries, approvals, wording and the stop button | `/admin/go-live`, `/admin/licences`, `/admin/bans`, `/admin/approvals`, `/admin/wording`, `/admin/outreach` | |
-| Calls | `/admin/calls` | `/book-a-call` |
+| Booked calls | `/admin/calls` | `/book-a-call` |
+| Phone calls, texts, meeting setup and notes, call quality (see [calls-and-meetings.md](calls-and-meetings.md)) | `/admin/phone`, `/admin/phone/settings`, `/admin/meetings`, `/admin/quality` | `/meeting/…`, a private link |
 | Webinars | `/admin/webinars` | `/webinars` |
 | Reviews | `/admin/reviews` | `/reviews`, written at `/account/review` |
 | Channel report, tagged links, advertising spend | `/admin/channels` | |
