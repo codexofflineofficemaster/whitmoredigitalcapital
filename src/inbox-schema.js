@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS inbox(id INTEGER PRIMARY KEY AUTOINCREMENT, ticket_id
   person_id INTEGER REFERENCES crm_people(id) ON DELETE SET NULL, deal_id INTEGER REFERENCES crm_deals(id) ON DELETE SET NULL, label TEXT NOT NULL DEFAULT 'question', label_by TEXT, why TEXT NOT NULL DEFAULT '', risk TEXT,
   sales INTEGER NOT NULL DEFAULT 1, campaign_id INTEGER, seen INTEGER NOT NULL DEFAULT 0, reminded TEXT, raised TEXT, created TEXT NOT NULL, updated TEXT NOT NULL, CHECK((ticket_id IS NULL)<>(call_id IS NULL)));
 CREATE INDEX IF NOT EXISTS i_inbox_person ON inbox(person_id); CREATE INDEX IF NOT EXISTS i_inbox_deal ON inbox(deal_id);
-CREATE TABLE IF NOT EXISTS inbox_questions(id INTEGER PRIMARY KEY, ticket_id INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE, message_id INTEGER NOT NULL, text TEXT NOT NULL, created TEXT NOT NULL, answered TEXT, answered_by TEXT);
+CREATE TABLE IF NOT EXISTS inbox_questions(id INTEGER PRIMARY KEY, ticket_id INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE, message_id INTEGER NOT NULL, text TEXT NOT NULL, created TEXT NOT NULL, answered TEXT, answered_by TEXT, kept INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS i_inbox_question ON inbox_questions(ticket_id);
 CREATE TABLE IF NOT EXISTS ai_handbacks(id INTEGER PRIMARY KEY, deal_id INTEGER REFERENCES crm_deals(id) ON DELETE CASCADE, ticket_id INTEGER REFERENCES tickets(id) ON DELETE CASCADE, goal TEXT NOT NULL, limits TEXT NOT NULL DEFAULT '',
   summary TEXT NOT NULL DEFAULT '', until TEXT NOT NULL, admin_id INTEGER, created TEXT NOT NULL, ended TEXT, why TEXT, CHECK(deal_id IS NOT NULL OR ticket_id IS NOT NULL));
