@@ -25,7 +25,7 @@ export function compose(x, email) {
 }
 export const queue = (to, subject, body, kind = 'note', lang = '') => {
   const html = design(body), one = subject.replace(/[\r\n]+/g, ' ');
-  run('INSERT INTO outbox(recipient,subject,html,text,kind,status,created) VALUES(?,?,?,?,?,?,?)', to, say(lang, one), lang ? translate(lang, html) : html, lang ? asText(translate(lang, md(body).toString())) : plain(body), kind, 'queued', now());
+  return Number(run('INSERT INTO outbox(recipient,subject,html,text,kind,status,created) VALUES(?,?,?,?,?,?,?)', to, say(lang, one), lang ? translate(lang, html) : html, lang ? asText(translate(lang, md(body).toString())) : plain(body), kind, 'queued', now()).lastInsertRowid);
 };
 /** The plain version of a translated email, made from its HTML. */
 const asText = (html) => decode(html.replace(/<a [^>]*href="([^"]*)"[^>]*>(.*?)<\/a>/g, '$2: $1').replace(/<li>/g, '- ').replace(/<br>|<\/(?:li|tr)>/g, '\n').replace(/<\/(?:p|h\d|ul|ol|table)>/g, '\n\n').replace(/<[^>]+>/g, '')).replace(/\n{3,}/g, '\n\n').trim();
@@ -36,7 +36,7 @@ const CONVO = new Set(['reply', 'received']);
 export function sendTemplate(key, to, vars, lang = languageOf(to)) {
   const t = one('SELECT * FROM templates WHERE key=?', key);
   const body = fill(t.body, vars);
-  queue(to, fill(t.subject, vars), body, CONVO.has(key) ? 'reply' : 'note', lang);
+  return queue(to, fill(t.subject, vars), body, CONVO.has(key) ? 'reply' : 'note', lang);
 }
 /** Marketing to one person, with the link to leave. `why` says in the email what they did to receive it. */
 export function queueMarketing(email, subject, body, why) {
@@ -70,6 +70,7 @@ export async function flushOutbox(t = null) {
   try {
     // Notifications and replies go before marketing.
     for (const m of all("SELECT * FROM outbox WHERE status='queued' AND coalesce(next_at,0)<=? ORDER BY newsletter_id IS NOT NULL OR kind='series', id LIMIT 20", Date.now())) {
+      if (m.ai_ticket && one('SELECT handler FROM tickets WHERE id=?', m.ai_ticket)?.handler !== 'ai') { run("UPDATE outbox SET status='skipped',error='A person took over before it left.' WHERE id=?", m.id); continue; }
       const news = m.newsletter_id && one('SELECT * FROM newsletters WHERE id=?', m.newsletter_id);
       // Someone may have left after the newsletter was queued.
       if (m.newsletter_id && (!news || one('SELECT unsubscribed FROM contacts WHERE email=?', m.recipient)?.unsubscribed !== 0)) { run("UPDATE outbox SET status='skipped' WHERE id=?", m.id); continue; }
