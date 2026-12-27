@@ -54,8 +54,8 @@ const DENIED = /(?<![\p{L}'])(no|not|never|none|nicht|kein\p{L}*|nunca|ningún|n
 export function checkSelling(...texts) {
   const out = checkClaims(...texts);
   for (const s of unmark(texts.join('\n')).split(/(?<=[.!?])\s+|\n+/)) for (const [re, what] of [...SELLS, ...PRESSES]) {
-    // The denial has to stand outside the words that were found: "do not miss it" denies nothing.
-    const m = s.match(re); if (m && !DENIED.test(s.replace(m[0], ' '))) out.push(`This reads as claiming ${what}. Text: "${s.trim().slice(0, 140)}"`);
+    // A denial excuses only a guarantee, a risk or a licence ("returns are not guaranteed"), and has to stand outside the words that were found. "No fees and 12% a year" is still a rate.
+    const m = s.match(re); if (m && !(['a guarantee', 'no risk', 'a licence'].includes(what) && DENIED.test(s.replace(m[0], ' ')))) out.push(`This reads as claiming ${what}. Text: "${s.trim().slice(0, 140)}"`);
   }
   return [...new Set(out)];
 }
