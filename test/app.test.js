@@ -1,4 +1,4 @@
-import { test, before, after } from 'node:test';
+import { test, before, after, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -6,6 +6,8 @@ import path from 'node:path';
 import http from 'node:http';
 import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
+// Support is closed on Sundays, and the chats then say so. Every test here runs at one fixed moment, a Wednesday morning, whatever the day is.
+mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-23T15:00:00Z') });
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'wdc-'));
 const { app } = await import('../src/app.js');
 const { one, all, run, setSetting, setting, now } = await import('../src/db.js');
