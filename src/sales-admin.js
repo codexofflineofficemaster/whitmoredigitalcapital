@@ -10,10 +10,11 @@ import { isEmail } from './public.js';
 import { csv, download } from './admin-more.js';
 import { SITE_URL } from './env.js';
 import { ref } from './tickets.js';
+import { switched, syncLeads } from './crm.js';
 import { STAGES, LEAD_KINDS, getLead, leadFrom, log, addTask, becameCustomer, deleteLead, cleanName } from './sales.js';
 import { CHANNELS, HEARD, KINDS, channelReport, touch } from './sources.js';
 import { office, speak, wall, moment, workday, ZONES } from './worktime.js';
-import { hours, callsOn, getCall, cancelCall, callOutcome, freeTimes } from './calls.js';
+import { hosts, hours, callsOn, getCall, cancelCall, callOutcome, freeTimes } from './calls.js';
 import { SERIES, steps, isLive, seriesBlocked, vars, hello } from './series.js';
 import * as W from './webinars.js';
 import { HOLD, score } from './reviews.js';
@@ -49,6 +50,13 @@ export function adminSales(admin, { show, table, stopped }) {
 ${table(['Name', 'Stage', 'About', 'Came from', 'Next follow-up', 'Handled by'], list.map((l) => [h`<a href="/admin/sales/${l.id}">${l.name}</a><br><small>${l.company || l.email}</small>`, STAGES[l.stage], l.interest || '', CHANNELS[l.channel], l.due ? h`<span class="${l.due <= now() ? 'late tag' : ''}">${date(l.due)}</span>` : 'None', nameOf(l.owner)]), q ? 'Nobody matches that search.' : 'Nobody here yet.')}
 <details class="edit" data-new ${raw(msg ? 'open' : '')}><summary>Add someone by hand</summary><form method="post" action="/admin/sales" class="form"><p>For people who called or met you and asked to be contacted. They are not added to the newsletter.</p><div class="form cols">${field('Name', 'name', { value: v.name, attrs: 'maxlength="80"' })}${field('Email', 'email', { type: 'email', value: v.email })}${field('Phone', 'phone', { value: v.phone, optional: true, attrs: 'maxlength="24"' })}${field('Company', 'company', { value: v.company, optional: true, attrs: 'maxlength="120"' })}${select('Who they are', 'kind', Object.entries(LEAD_KINDS), v.kind)}${select('Came from', 'channel', Object.entries(CHANNELS), v.channel || 'direct')}</div>${field('What they want', 'interest', { value: v.interest, optional: true, attrs: 'maxlength="120"' })}<button class="btn">Add</button></form></details>`, msg, h`<a class="btn plain" href="/admin/sales/export">Download as a spreadsheet</a>`);
   };
+  // After the switch, the customer records are the only working list. Old links still lead to the right person.
+  admin.use('/sales', (req, res, next) => {
+    if (!switched() || !req.admin.can('sales')) return next();
+    const id = req.path.match(/^\/(\d+)$/)?.[1], from = req.path.startsWith('/from-ticket/');
+    if (id) { syncLeads(); const r = one('SELECT person_id FROM crm_refs WHERE lead_id=?', Number(id)); return res.redirect(303, r ? `/admin/crm/people/${r.person_id}` : '/admin/crm'); }
+    return from ? next() : res.redirect(303, '/admin/crm/deals');
+  });
   admin.get('/sales', may, (req, res) => res.send(enquiries(req)));
   admin.get('/sales/export', may, (req, res) => { audit(req.admin, 'Exported enquiries'); download(res, `whitmore-enquiries-${now().slice(0, 10)}.csv`, 'text/csv; charset=utf-8', csv([['name', 'email', 'phone', 'company', 'type', 'about', 'stage', 'came from', 'campaign', 'said they heard of us through', 'handled by', 'first contact', 'last change'], ...all('SELECT * FROM sales_leads ORDER BY id').map((l) => [l.name, l.email, l.phone, l.company, LEAD_KINDS[l.kind], l.interest, STAGES[l.stage], CHANNELS[l.channel], l.campaign, HEARD[l.heard] || '', nameOf(l.owner), l.created, l.updated])])); });
   admin.post('/sales', may, (req, res) => {
@@ -106,13 +114,13 @@ ${card('Delete', h`<p>Removes this person from enquiries, with their calls, note
   const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
   const callsPage = (req, msg) => {
     const get = (w) => all(`SELECT c.*,l.name FROM sales_calls c JOIN sales_leads l ON l.id=c.lead_id WHERE ${w}`), before = get(`c.status='booked' AND c.starts<='${now()}' ORDER BY c.starts`), next = get(`c.status='booked' AND c.starts>'${now()}' ORDER BY c.starts LIMIT 200`), week = hours(), free = freeTimes().length;
-    const who = (c) => h`<a href="/admin/sales/${c.lead_id}">${c.name}</a><br><small>${c.topic || ''}</small>`;
+    const who = (c) => h`<a href="/admin/sales/${c.lead_id}">${c.name}</a><br><small>${c.topic || ''}${c.host && ` With ${nameOf(c.host)}`}</small>`;
     return show(req, 'Calls', h`<p><span class="state ${free ? 'on' : 'off'}">${!callsOn() ? 'Off' : free ? 'Open' : 'No free times'}</span> ${callsOn() ? `People can choose from ${free} free times.` : 'Nobody can book a call right now.'}</p>
 ${before.length > 0 && card('How did these go?', table(['Time', 'Who', 'Phone', ''], before.map((c) => [speak(c.starts, office()), who(c), c.phone || '', h`<form method="post" action="/admin/calls/${c.id}" class="row"><button class="btn small" name="do" value="done">It took place</button><button class="btn small plain" name="do" value="missed">It did not</button></form>`]), ''))}
 ${card('Coming up', table(['Time', 'Who', 'Phone', 'Their time zone', ''], next.map((c) => [speak(c.starts, office()), who(c), c.phone || '', c.zone.replace(/_/g, ' '), h`<form method="post" action="/admin/calls/${c.id}"><button class="btn small plain" name="do" value="cancel">Cancel and tell them</button></form>`]), 'No calls are booked.'))}
 ${card('When people can book', h`<form method="post" action="/admin/calls" class="form">${select('Call booking', 'calls_on', [[1, 'Open'], [0, 'Closed']], setting('calls_on'))}${select('Your time zone', 'calls_zone', ZONES.includes(office()) ? ZONES.map((z) => [z, z.replace(/_/g, ' ')]) : [[office(), office()], ...ZONES.map((z) => [z, z.replace(/_/g, ' ')])], office(), 'Follow-ups and webinars use it too')}<fieldset><legend>Hours for calls</legend><small>Leave both boxes empty on a day without calls.</small><div class="week">${DAYS.map((d, i) => { const [a = '', z = ''] = (week[i + 1] || '').split('-'); return h`<div><span>${d}</span><input type="time" name="from${i + 1}" value="${a}" aria-label="${d}, from"><input type="time" name="to${i + 1}" value="${z}" aria-label="${d}, to"></div>`; })}</div></fieldset>
 <div class="form cols">${field('Length of a call, in minutes', 'calls_minutes', { type: 'number', value: setting('calls_minutes'), attrs: 'min="10" max="180"' })}${field('Shortest notice, in hours', 'calls_notice', { type: 'number', value: setting('calls_notice'), attrs: 'min="0" max="720"' })}${field('How many days ahead', 'calls_ahead', { type: 'number', value: setting('calls_ahead'), attrs: 'min="1" max="90"' })}</div>
-${area('Days without calls', 'calls_off', setting('calls_off'), { rows: 2, optional: true, hint: 'Holidays, as 2027-01-01, one per line' })}${field('Link to your video room', 'calls_link', { value: setting('calls_link'), optional: true, hint: 'For example from Zoom, Google Meet or Teams. Leave empty to phone people instead.' })}${field('First follow-up after a new question, in working days', 'sales_follow_days', { type: 'number', value: setting('sales_follow_days'), attrs: 'min="1" max="30"' })}<button class="btn">Save</button></form>`)}`, msg, h`<a class="btn plain" href="/book-a-call" target="_blank">See the booking page</a>`);
+${area('Days without calls', 'calls_off', setting('calls_off'), { rows: 2, optional: true, hint: 'Holidays, as 2027-01-01, one per line' })}${team().length > 1 && h`<fieldset><legend>Who holds calls</legend><small>Two people can each have a call at the same time. With nobody ticked, the team shares one calendar.</small><div class="checks">${team().map((a) => h`<label class="check"><input type="checkbox" name="calls_host" value="${a.id}" ${raw(hosts().includes(a.id) ? 'checked' : '')}> <span>${a.name}</span></label>`)}</div></fieldset>`}${field('Link to your video room', 'calls_link', { value: setting('calls_link'), optional: true, hint: 'For example from Zoom, Google Meet or Teams. Leave empty to phone people instead.' })}${field('First follow-up after a new question, in working days', 'sales_follow_days', { type: 'number', value: setting('sales_follow_days'), attrs: 'min="1" max="30"' })}<button class="btn">Save</button></form>`)}`, msg, h`<a class="btn plain" href="/book-a-call" target="_blank">See the booking page</a>`);
   };
   admin.get('/calls', may, (req, res) => res.send(callsPage(req)));
   admin.post('/calls', may, (req, res) => {
@@ -124,7 +132,7 @@ ${area('Days without calls', 'calls_off', setting('calls_off'), { rows: 2, optio
     if (!httpsOnly(text(req, 'calls_link', 400))) return bad('The video link must start with https://');
     for (const [k, low, high] of [['calls_minutes', 10, 180], ['calls_notice', 0, 720], ['calls_ahead', 1, 90], ['sales_follow_days', 1, 30]]) if (!/^\d+$/.test(b[k] || '') || Number(b[k]) < low || Number(b[k]) > high) return bad('One of the numbers is too low or too high.');
     for (const k of ['calls_zone', 'calls_minutes', 'calls_notice', 'calls_ahead', 'calls_link', 'sales_follow_days']) setSetting(k, text(req, k, 400));
-    setSetting('calls_on', b.calls_on === '0' ? '0' : '1'); setSetting('calls_hours', JSON.stringify(week)); setSetting('calls_off', off.join('\n'));
+    setSetting('calls_hosts', [b.calls_host || []].flat().filter((x) => team().some((a) => a.id === Number(x))).join(',')); setSetting('calls_on', b.calls_on === '0' ? '0' : '1'); setSetting('calls_hours', JSON.stringify(week)); setSetting('calls_off', off.join('\n'));
     audit(req.admin, 'Changed settings', 'call booking'); return res.redirect('/admin/calls?ok=1');
   });
   admin.post('/calls/:id', may, (req, res) => {

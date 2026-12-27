@@ -8,6 +8,7 @@ import { icon } from './art.js';
 import { need, limit } from './auth.js';
 import { one, setting } from './db.js';
 import { fromAtomic, balance } from './ledger.js';
+import { customerMay, notHere } from './markets.js';
 import { PROVIDERS, countryName } from './defaults.js';
 import { STEPS, step } from './company.js';
 import { sendFile } from './files.js';
@@ -42,9 +43,9 @@ export function loanCustomer(account, tabs) {
   const act = (screen, work) => (req, res) => { try { res.redirect(303, work(req)); } catch (e) { if (!e.status) throw e; res.status(e.status).send(screen(req, note('bad', e.message))); } };
   const slow = limit('loans', 40, 60, (r) => r.customer.id), PROMISE = h`<p class="fine">You never pay or pledge anything before a person has approved your loan. If anyone asks you to, it is not us.</p>`;
   account.get(url, open, (req, res) => {
-    const mine = l.loans(req.customer.id), offers = l.loanOffers();
+    const mine = l.loans(req.customer.id), here = customerMay('loans', req.customer.id), offers = here ? l.loanOffers() : [];
     res.send(tabs(req, 'Loans', h`${card('Your loans', mine.length ? loanList(mine) : h`<div class="empty-box">${icon('loan')}<b>You have no loans</b><p>A loan shows here with what you owe, the next payment, and the health of the crypto you pledged.</p></div>`)}
-${offers.length ? h`<h2 class="heading">Loan options</h2><div class="offers">${offers.map((p) => h`<article class="offer"><h3>${p.name}</h3><div class="term">${months(p.months)}</div><p>${p.about}</p><dl><div><dt>Amount</dt><dd>${money(p.min)} to ${money(p.max)}</dd></div><div><dt>Interest</dt><dd>${p.rate}% a year</dd></div><div><dt>Crypto to pledge</dt><dd>${p.security}% of the loan</dd></div><div><dt>Arrangement fee</dt><dd>${setting('loan_fee')}%</dd></div></dl><div class="row">${p.slug === 'business' && req.customer.kind !== 'company' ? h`<span>For company accounts</span>` : h`<a class="btn" href="${url}/apply/${p.slug}">Apply</a>`}<a href="/loans/${p.slug}">Read about it</a></div></article>`)}</div>` : h`<p class="note">New applications are closed at the moment.</p>`}${PROMISE}`, '', h`<a class="btn plain" href="/loan-health">Test a price fall</a>`));
+${offers.length ? h`<h2 class="heading">Loan options</h2><div class="offers">${offers.map((p) => h`<article class="offer"><h3>${p.name}</h3><div class="term">${months(p.months)}</div><p>${p.about}</p><dl><div><dt>Amount</dt><dd>${money(p.min)} to ${money(p.max)}</dd></div><div><dt>Interest</dt><dd>${p.rate}% a year</dd></div><div><dt>Crypto to pledge</dt><dd>${p.security}% of the loan</dd></div><div><dt>Arrangement fee</dt><dd>${setting('loan_fee')}%</dd></div></dl><div class="row">${p.slug === 'business' && req.customer.kind !== 'company' ? h`<span>For company accounts</span>` : h`<a class="btn" href="${url}/apply/${p.slug}">Apply</a>`}<a href="/loans/${p.slug}">Read about it</a></div></article>`)}</div>` : h`<p class="note">${here ? 'New applications are closed at the moment.' : notHere('loans')}</p>`}${PROMISE}`, '', h`<a class="btn plain" href="/loan-health">Test a price fall</a>`));
   });
   const micros = (v) => (v ? fromAtomic('USDT:tron', v) : '');
   const form = (req, msg = '') => {
@@ -55,7 +56,7 @@ ${area('What is the loan for?', 'purpose', b.purpose ?? a.purpose ?? '', { rows:
 <label class="check"><input type="checkbox" name="ai_ok" value="1" ${(b.ai_ok ?? String(old?.ai_ok ?? '')) === '1' ? h`checked` : ''}> <span>AI may read my application and documents and write a summary for our team. A person decides either way.</span></label><button class="btn">Save and add documents</button></form>`)}
 ${card('What happens next', h`<ol><li>You add your documents and send the application.</li><li>A person reads it and decides. AI cannot approve or decline.</li><li>If it is approved, you read the terms and pledge your crypto.</li><li>The loan is paid into your Whitmore balance in USDT.</li></ol>${PROMISE}`)}</div>`, msg, back);
   };
-  const offer = (req, _res, next) => (l.loanOffers().some((p) => p.slug === req.params.slug) ? next() : next('route'));
+  const offer = (req, _res, next) => (customerMay('loans', req.customer.id) && l.loanOffers().some((p) => p.slug === req.params.slug) ? next() : next('route'));
   const own = (req, _res, next) => { const x = l.loan(req.params.id); if (x?.customer_id !== req.customer.id) return next('route'); req.loan = x; next(); };
   const save = (req) => `${url}/${l.saveApplication(req.customer.id, req.body, req.loan?.id || req.body.id).id}`;
   account.get(`${url}/apply/:slug`, open, offer, (req, res) => res.send(form(req)));
@@ -112,7 +113,7 @@ ${card('2. Loans to pay out', rows(q.pay, (x) => `Pledged ${m.units(x.pledge_ass
 ${card('Running loans', q.active.length ? h`<p>${l.usd(lent)} is lent out. The weakest security is first.</p>${table(['Customer', 'Owed', 'Security', 'Late', 'Ends'], q.active.map((x) => [h`<a href="${url}/${x.id}">${who(x)}</a>`, l.usd(x.owes), x.health.ratio === null ? healthText.unknown : `${pct(x.health.ratio)}, ${healthText[x.health.state].toLowerCase()}`, x.late.sum > 0n ? `${l.usd(x.late.sum)}, ${x.late.days} days` : 'No', date(x.end_day)]))}` : h`<p class="empty">No loans are running.</p>`)}
 ${card('Waiting for the customer', rows(q.waiting, (x) => (x.status === 'changes' ? 'Asked for more' : 'Approved, no pledge yet'), 'Nothing.'))}
 ${card('Closed', rows(q.closed, (x) => ({ repaid: 'Repaid', declined: 'Declined', withdrawn: 'Withdrawn', written_off: 'Written off' })[x.status], 'None yet.'))}
-${req.admin.role === 'super' && card('Rules', h`<form method="post" action="${url}/rules" class="form">${select('New applications', 'on', [[0, 'Closed'], [1, 'Open, for every customer']], setting('loans_on'))}${select('AI summary of each file', 'ai', [['', 'Off'], ...Object.entries(PROVIDERS)], setting('loan_ai'), 'Only when the customer agreed. Anthropic can read the documents too. The others see the application form only.')}<button class="btn">Save</button></form><p class="fine">Interest rates, amounts and security are on <a href="/admin/plans">Plans and loans</a>. A loan is offered only when it has an interest rate.</p>`)}`, msg);
+${req.admin.role === 'super' && card('Rules', h`<form method="post" action="${url}/rules" class="form">${select('New applications', 'on', [[0, 'Closed'], [1, 'Open, in the countries that are live']], setting('loans_on'))}${select('AI summary of each file', 'ai', [['', 'Off'], ...Object.entries(PROVIDERS)], setting('loan_ai'), 'Only when the customer agreed. Anthropic can read the documents too. The others see the application form only.')}<button class="btn">Save</button></form><p class="fine">Interest rates, amounts and security are on <a href="/admin/plans">Plans and loans</a>. A loan is offered only when it has an interest rate.</p>`)}`, msg);
   };
   const detail = (req, msg = '') => {
     const x = l.loan(req.params.id), c = one('SELECT * FROM customers WHERE id=?', x.customer_id), a = l.answers(x), f = l.figures(x), ai = x.ai && JSON.parse(x.ai), kinds = l.papersFor(c.id), g = x.status === 'active' && l.health(x), sell = l.maySell(x), late = l.overdue(x), post = (path, body) => h`<form method="post" action="${url}/${x.id}/${path}" class="form"><input type="hidden" name="key" value="${randomUUID()}">${body}</form>`;

@@ -72,3 +72,7 @@ for (const form of document.querySelectorAll('form.live')) {
     for (const b of btns) b.disabled = false;
   });
 }
+
+// A chosen spreadsheet file goes into the text box beside it, so the person sees the rows before sending them.
+for (const f of document.querySelectorAll('input[type=file][data-into]')) f.addEventListener('change', async () => { const box = f.form.elements[f.dataset.into]; if (f.files[0]) { const s = await f.files[0].text(); box.value = s.startsWith('PK') ? '' : s; box.setCustomValidity(s.startsWith('PK') ? 'This is an Excel workbook. In Excel, choose Save as, then CSV.' : ''); box.reportValidity(); } });
+for (const f of document.querySelectorAll('input[type=file][data-into]')) f.form.elements[f.dataset.into].addEventListener('input', (e) => e.target.setCustomValidity(''));

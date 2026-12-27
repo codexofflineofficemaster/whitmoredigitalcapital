@@ -8,6 +8,8 @@ import { need, limit, endAll, endSession, startSession } from './auth.js';
 import { checkClaims } from './claims.js';
 import { canSend, canRead } from './mail.js';
 import { draftNewsletter } from './ai.js';
+import { leave } from './suppression.js';
+import { optOutAddress } from './crm.js';
 import { audience, blocked, compose, sendNow, sendTest } from './newsletter.js';
 import { startConversation, ref } from './tickets.js';
 import { hashPassword, checkPassword } from './security.js';
@@ -88,7 +90,7 @@ ${x.id && h`<fieldset class="panel"><legend>Send it</legend>${field('Send later,
   });
   admin.post('/contacts/off', need('contacts'), (req, res) => {
     const c = one('SELECT * FROM contacts WHERE id=?', Number(req.body.id) || 0);
-    if (c) { run('UPDATE contacts SET unsubscribed=1 WHERE id=?', c.id); audit(req.admin, 'Unsubscribed contact', c.email); }
+    if (c) { leave(c.email, 'Entered by staff'); optOutAddress('email', c.email, 'Taken off the contact list.'); audit(req.admin, 'Unsubscribed contact', c.email); }
     res.redirect('/admin/contacts?ok=1');
   });
 

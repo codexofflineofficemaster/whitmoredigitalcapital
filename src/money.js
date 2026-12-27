@@ -3,6 +3,7 @@
  * Deposits are automatic: NOWPayments reports a payment, we ask NOWPayments ourselves, and the amount that arrived is credited once.
  * Withdrawals are manual: the customer asks, staff approve, pay from the company wallet outside this software, then press Completed.
  */
+import { customerMay, notHere } from './markets.js';
 import crypto from 'node:crypto';
 import { all, one, run, now, setting, setSetting, audit } from './db.js';
 import { SETTINGS } from './defaults.js';
@@ -93,9 +94,12 @@ function read(d, data) {
   if (!d.parent_id && (data.order_id !== d.id || String(data.price_currency).toLowerCase() !== 'usd' || decimal(String(data.price_amount)) !== decimal(d.price_usd))) bad();
   return { id, status: data.payment_status, paid: exact(d.asset, data.actually_paid ?? '0') };
 }
+export const mayDeposit = (customer) => customerMay('deposits', customer) || !!one("SELECT 1 FROM money_loans WHERE customer_id=? AND status IN ('approved','pledged','active')", customer);
 export async function createDeposit(customer, asset, usd, id) {
   ready(customer, true); identified(customer);
   if (!depositsOpen()) fail('Deposits are not switched on yet.', 503);
+  // Someone with an approved or running loan can always add money: to pledge, to repay, or to keep the loan healthy.
+  if (!mayDeposit(customer)) fail(notHere('deposits'), 403);
   if (!UUID.test(String(id)) || !Object.hasOwn(CODES, asset)) fail('Choose a coin from the list.');
   if (typeof usd !== 'string' || !/^(0|[1-9]\d{0,6})(\.\d{1,2})?$/.test(usd) || !Number(usd)) fail('Enter an amount in US dollars, for example 25 or 1.50.');
   const least = smallest().list[asset]?.usd;

@@ -9,6 +9,7 @@ import { verificationExport } from './verification.js';
 import { hasRetainedRecords } from './retention.js';
 import { documentsExport, releaseDocuments } from './documents.js';
 import { salesData, forgetSales } from './sales.js';
+import { suppress } from './suppression.js';
 export { hasRetainedRecords } from './retention.js';
 
 export function personalData(id, { includeVerification = false } = {}) {
@@ -43,7 +44,7 @@ export function closeAccount(id) {
     run(`DELETE FROM messages WHERE ticket_id IN (${gone})`, id); run(`DELETE FROM tickets WHERE id IN (${gone})`, id);
     run('UPDATE tickets SET customer_id=NULL WHERE customer_id=?', id);
     run("DELETE FROM sessions WHERE kind='customer' AND user_id=?", id); run("DELETE FROM tokens WHERE purpose IN ('verify','reset') AND user_id=?", id);
-    run('DELETE FROM outbox WHERE recipient=? AND newsletter_id IS NULL', c.email); run('UPDATE contacts SET unsubscribed=1,name=NULL,company=NULL WHERE email=?', c.email);
+    run('DELETE FROM outbox WHERE recipient=? AND newsletter_id IS NULL', c.email); run('UPDATE contacts SET unsubscribed=1,name=NULL,company=NULL WHERE email=?', c.email); suppress('email', c.email, { reason: 'Closed their account', source: 'Account' });
     run('DELETE FROM account_events WHERE customer_id=?', id); run("DELETE FROM fraud_alerts WHERE customer_id=? AND status<>'confirmed'", id);
     // An address that was never confirmed may belong to somebody else, whose enquiry stays.
     forgetSales({ email: c.verified ? c.email : '', customerId: id });
