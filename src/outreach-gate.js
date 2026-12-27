@@ -93,9 +93,9 @@ export function mayContact(lead, channel, campaign = null, text = '', { actor = 
   for (const f of CHECKS) f({ deal: d, channel, points, purpose, actor, at, text, add: (code, reason) => out.some((r) => r.code === code) || add(code, reason) });
   return finish(m, { actor, action, at, person: d.person_id, deal: d.id, item, channel, campaign, save });
 }
-/** For a landing page or an advert, which has a product, an audience and a country, but no person. */
+/** For a landing page, a social post or an advert, which has a product, an audience and a country, but no person. */
 export function mayPublish({ product, audience, country, channel, campaign = null, text = '' }, { actor = { kind: 'job' }, at = now(), save = true } = {}) {
-  if (!['page', 'advert'].includes(channel) || !Object.hasOwn(PRODUCTS, product)) throw Object.assign(new Error('Unknown product or channel.'), { status: 404 });
+  if (!['page', 'advert', 'social'].includes(channel) || !Object.hasOwn(PRODUCTS, product)) throw Object.assign(new Error('Unknown product or channel.'), { status: 404 });
   return finish(market({ product, audience, country, channel, campaign, text, at }), { actor, action: 'publish check', at, channel, campaign, save });
 }
 function finish({ out, rule, licences, copy }, { actor, save, ...o }) {

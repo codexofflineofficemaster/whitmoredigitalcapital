@@ -11,7 +11,7 @@ export const PRODUCTS = {
   partners: { name: 'Licensed partners', needs: [] }, education: { name: 'General education', needs: [] },
 };
 export const AUDIENCES = { private: 'Private people', professional: 'Professional investors', company: 'Companies', adviser: 'Advisers and partners' };
-export const CHANNELS = { email: 'Email', call: 'Phone call', sms: 'Text message', whatsapp: 'WhatsApp', linkedin: 'LinkedIn', page: 'Landing page', advert: 'Advert' };
+export const CHANNELS = { email: 'Email', call: 'Phone call', sms: 'Text message', whatsapp: 'WhatsApp', linkedin: 'LinkedIn', page: 'Landing page', advert: 'Advert', social: 'Social post' };
 export const productName = (p) => PRODUCTS[p]?.name || p;
 const wrong = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
 const read = (r) => r && { ...r, audiences: JSON.parse(r.audiences), countries: JSON.parse(r.countries), channels: JSON.parse(r.channels) };

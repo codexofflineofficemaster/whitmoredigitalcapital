@@ -91,3 +91,4 @@ Rules that later phases can rely on:
 - The check for forbidden claims reads English. Texts in other languages depend on the second person.
 - There are no separate roles for marketing or partners.
 - Companies cannot be merged yet, only people.
+- The content calendar and adverts are described in `docs/content-and-ads.md`.

@@ -42,7 +42,7 @@ export function sendReply(t, author, body, adminId = null, signature = '') {
   run("DELETE FROM messages WHERE ticket_id=? AND author='draft'", t.id);
   addMessage(t.id, author, body, adminId);
   // A chat reply also goes by email when the person has left the website.
-  if (outside(t.channel)) return; // Already on its way there.
+  if (outside(t.channel) || t.channel === 'social') return; // Already on its way there. A comment on a social network is answered there by hand.
   if (t.channel !== 'chat' || (t.email && !is('visitor', t.id))) { const mail = sendTemplate('reply', t.email, { ref: ref(t.id), subject: t.channel === 'chat' ? 'Your chat with Whitmore' : t.subject, message: body, signature: signature || 'Whitmore AI assistant\nThis reply was written by AI. Reply "person" to reach our team.' }); if (author === 'ai') run('UPDATE outbox SET ai_ticket=? WHERE id=?', t.id, mail); }
 }
 /** Complaints are kept as a record of how they were handled, so only a super admin may delete one. */

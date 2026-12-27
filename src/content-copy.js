@@ -1,0 +1,32 @@
+/** Risk texts and the fixed words on landing pages. The risk text becomes part of the words that a second person approves, so whoever approves a translation has read it too. */
+const EN = 'Crypto prices can fall quickly.', M = {
+  en: { title: 'The risks', line: 'Your capital is at risk.', learn: 'General information, not advice.', invest: `${EN} You could lose some or all of the money you put in. Your money may be locked when you want it. No plan promises a result, and no government scheme covers a loss.`, loans: `${EN} If the value of your security falls too far, it may be sold and you could lose it. You must still repay the loan with interest. Costs can be higher than you expect.`, general: `${EN} You could lose some or all of the money you put in. This page is general information and not advice.` },
+  es: { title: 'Los riesgos', line: 'Su capital está en riesgo.', learn: 'Información general, no es asesoramiento.', invest: 'Los precios de las criptomonedas pueden caer rápidamente. Podría perder una parte o la totalidad del dinero que aporte. Es posible que no pueda disponer de su dinero cuando lo necesite. Ningún plan promete un resultado y ningún sistema público cubre las pérdidas.', loans: 'Los precios de las criptomonedas pueden caer rápidamente. Si el valor de los activos que entregue baja demasiado, pueden venderse y podría perderlos. Deberá devolver igualmente el préstamo con intereses. Los costes pueden ser más altos de lo que espera.', general: 'Los precios de las criptomonedas pueden caer rápidamente. Podría perder una parte o la totalidad del dinero que aporte. Esta página es información general y no es asesoramiento.' },
+  pt: { title: 'Os riscos', line: 'O seu capital está em risco.', learn: 'Informação geral, não é aconselhamento.', invest: 'Os preços das criptomoedas podem cair rapidamente. Você pode perder parte ou todo o dinheiro que aplicar. O seu dinheiro pode ficar bloqueado quando precisar dele. Nenhum plano promete um resultado e nenhum sistema público cobre perdas.', loans: 'Os preços das criptomoedas podem cair rapidamente. Se o valor dos ativos que entregou cair demais, eles podem ser vendidos e você pode perdê-los. Ainda terá de pagar o empréstimo com juros. Os custos podem ser maiores do que espera.', general: 'Os preços das criptomoedas podem cair rapidamente. Você pode perder parte ou todo o dinheiro que aplicar. Esta página é informação geral e não é aconselhamento.' },
+  fr: { title: 'Les risques', line: 'Votre capital est exposé à un risque.', learn: 'Information générale, pas un conseil.', invest: "Les prix des cryptomonnaies peuvent chuter rapidement. Vous pouvez perdre une partie ou la totalité de l'argent versé. Votre argent peut être bloqué au moment où vous en avez besoin. Aucun plan ne promet un résultat et aucun dispositif public ne couvre les pertes.", loans: "Les prix des cryptomonnaies peuvent chuter rapidement. Si la valeur des actifs que vous avez engagés baisse trop, ils peuvent être vendus et vous pouvez les perdre. Vous devrez quand même rembourser le prêt avec les intérêts. Les coûts peuvent dépasser vos attentes.", general: "Les prix des cryptomonnaies peuvent chuter rapidement. Vous pouvez perdre une partie ou la totalité de l'argent versé. Cette page est une information générale et ne constitue pas un conseil." },
+  de: { title: 'Die Risiken', line: 'Ihr Kapital ist einem Risiko ausgesetzt.', learn: 'Allgemeine Information, keine Beratung.', invest: 'Die Preise von Kryptowerten können schnell fallen. Sie können einen Teil oder das gesamte eingesetzte Geld verlieren. Ihr Geld kann gebunden sein, wenn Sie es brauchen. Kein Plan verspricht ein Ergebnis, und kein staatliches System deckt einen Verlust.', loans: 'Die Preise von Kryptowerten können schnell fallen. Sinkt der Wert Ihrer Sicherheit zu stark, kann sie verkauft werden und Sie können sie verlieren. Sie müssen das Darlehen trotzdem mit Zinsen zurückzahlen. Die Kosten können höher sein als erwartet.', general: 'Die Preise von Kryptowerten können schnell fallen. Sie können einen Teil oder das gesamte eingesetzte Geld verlieren. Diese Seite ist eine allgemeine Information und keine Beratung.' },
+};
+export const LANGS = { en: 'English', es: 'Spanish', pt: 'Portuguese', fr: 'French', de: 'German' };
+/** What has to stand at the end of the words. long: a landing page. Otherwise a post or an advert. */
+export function riskText(product, language, long) {
+  const m = M[language] || M.en;
+  if (!long) return product === 'education' ? m.learn : m.line;
+  return `## ${m.title}\n\n${m[{ investments: 'invest', company: 'invest', loans: 'loans' }[product] || 'general']}`;
+}
+const WHO = {
+  en: ['private people', 'professional investors only', 'companies', 'advisers and partners'], es: ['particulares', 'inversores profesionales únicamente', 'empresas', 'asesores y socios'],
+  pt: ['particulares', 'apenas investidores profissionais', 'empresas', 'consultores e parceiros'], fr: ['les particuliers', 'les investisseurs professionnels uniquement', 'les entreprises', 'les conseillers et partenaires'],
+  de: ['Privatpersonen', 'ausschließlich professionelle Anleger', 'Unternehmen', 'Berater und Partner'],
+};
+const FRAME = {
+  en: ['This page is for {who}, in this country: {where}.', 'Licence', 'Look it up in the public register', 'Create an account', 'Read our guides', 'Read the risks in full'],
+  es: ['Esta página es para {who}, en este país: {where}.', 'Licencia', 'Consultarla en el registro público', 'Crear una cuenta', 'Leer nuestras guías', 'Leer todos los riesgos'],
+  pt: ['Esta página é para {who}, neste país: {where}.', 'Licença', 'Consultar no registo público', 'Criar uma conta', 'Ler os nossos guias', 'Ler todos os riscos'],
+  fr: ['Cette page est destinée à {who}, dans ce pays : {where}.', 'Licence', 'La consulter dans le registre public', 'Créer un compte', 'Lire nos guides', 'Lire tous les risques'],
+  de: ['Diese Seite richtet sich an {who}, in diesem Land: {where}.', 'Lizenz', 'Im öffentlichen Register nachsehen', 'Konto erstellen', 'Unsere Ratgeber lesen', 'Alle Risiken lesen'],
+};
+export function frame(language, audience, country) {
+  const l = Object.hasOwn(FRAME, language) ? language : 'en', [who, licence, register, join, learn, risks] = FRAME[l];
+  const where = new Intl.DisplayNames([l], { type: 'region' }).of(country), whom = WHO[l][['private', 'professional', 'company', 'adviser'].indexOf(audience)];
+  return { who: who.replace('{who}', whom).replace('{where}', where), licence, register, join, learn, risks };
+}
