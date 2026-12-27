@@ -5,6 +5,7 @@
 | Enquiries and follow-ups | `/admin/sales` | Contact page, "Investment plans or loans" and "adviser or partner" |
 | Customer records, after the move from the enquiries (see [sales-records.md](sales-records.md)) | `/admin/crm` | |
 | Licences, Go live, banned countries, approvals, wording and the stop button | `/admin/go-live`, `/admin/licences`, `/admin/bans`, `/admin/approvals`, `/admin/wording`, `/admin/outreach` | |
+| Lead sources, lists with consent, partners and supplier terms (see [lead-sourcing.md](lead-sourcing.md)) | `/admin/leads`, `/admin/supplier-terms` | |
 | Calls | `/admin/calls` | `/book-a-call` |
 | Webinars | `/admin/webinars` | `/webinars` |
 | Reviews | `/admin/reviews` | `/reviews`, written at `/account/review` |
@@ -25,4 +26,4 @@ The Email series page uses the "Newsletters, email series and contacts" permissi
 - `salesSchema` runs at every start and can be repeated safely, so it takes no number in `STEPS`.
 - Visits are matched in memory for up to a day, using a keyed code of the IP address and browser. The key is lost at restart. Only daily totals reach the database. Nothing is stored on the visitor's device.
 - Every email in a series goes through `queueMarketing`, which adds the unsubscribe link. `flushOutbox` checks again before sending.
-- Finding and contacting leads automatically is not built. The build plan leaves it for later.
+- Finding leads is described in [lead-sourcing.md](lead-sourcing.md). A person starts every search, and nothing there contacts anyone.

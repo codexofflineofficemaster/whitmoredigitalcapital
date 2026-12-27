@@ -13,6 +13,7 @@ import { safetySchema } from './safety-schema.js';
 import { complianceSchema } from './compliance-schema.js';
 import { rulesSchema } from './rules-schema.js';
 import { crmSchema } from './crm-schema.js';
+import { leadsSchema } from './leads-schema.js';
 import { productsSchema } from './products-schema.js';
 
 export const db = new DatabaseSync(process.env.DB_FILE || path.join(DATA_DIR, 'whitmore.db'));
@@ -206,7 +207,7 @@ try {
   STEPS.slice(done).forEach((step) => step());
   if (done < STEPS.length) db.exec(`PRAGMA user_version=${STEPS.length}`);
   documentStore(db); run('INSERT OR IGNORE INTO templates VALUES(?,?,?)', 'document', TEMPLATES.document.subject, TEMPLATES.document.body);
-  rulesSchema(db); crmSchema(db);
+  rulesSchema(db); crmSchema(db); leadsSchema(db);
   salesSchema(db); // Safe to repeat, so it has no number of its own.
   // Real deposits, withdrawals and their ledger. Safe to repeat, so it runs at every start and does not depend on the step count.
   moneySchema(db); productsSchema(db); safetySchema(db);

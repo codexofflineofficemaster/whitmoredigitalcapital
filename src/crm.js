@@ -9,6 +9,7 @@ import { codeOf, normal, suppressCode, suppressedCode, suppressed, liftCode, lea
 import { mayContact, record, POINT, PASSING } from './outreach-gate.js';
 import { cancelWaiting } from './outreach.js';
 import { serviceOpen } from './markets.js';
+import { ownAddresses, joinFacts, gathered } from './lead-facts.js';
 import { validZone } from './worktime.js';
 
 export const STAGES = { new: 'New', allowed: 'Allowed', talking: 'Talking', qualified: 'Qualified', meeting: 'Meeting', decision: 'Decision', account: 'Account', customer: 'Customer', closed: 'Closed' };
@@ -83,6 +84,7 @@ export function addPerson({ name, email = '', phone = '', profile = '', company 
     if (old) run("UPDATE crm_people SET country=coalesce(country,?),region=CASE WHEN region='' THEN ? ELSE region END,company_id=coalesce(company_id,?),job=CASE WHEN job='' THEN ? ELSE job END,zone=CASE WHEN zone='' THEN ? ELSE zone END,customer_id=coalesce(customer_id,?),inbound=coalesce(inbound,?),updated=? WHERE id=?", land, clip(region, 60).toUpperCase(), firm, clip(job, 80), validZone(zone) ? zone : '', customer, inbound ? at : null, now(), old.id);
     else person = id(run('INSERT INTO crm_people(name,match,country,region,audience,company_id,job,zone,source,campaign,inbound,customer_id,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)', n, m, land, clip(region, 60).toUpperCase(), Object.hasOwn(AUDIENCES, audience) ? audience : 'private', firm, clip(job, 80), validZone(zone) ? zone : '', from, clip(campaign, 80), inbound ? at : null, customer, at, now()));
     for (const [k, v] of points) addPoint(person, k, v, from);
+    if (inbound) ownAddresses(person, codes);
     if (!getPerson(person).customer_id && email) { const c = one('SELECT id FROM customers WHERE email=? AND verified=1', normal('email', email)); if (c) run('UPDATE crm_people SET customer_id=? WHERE id=?', c.id, person); }
     const d = addDeal(person, line, { interest, owner, company: firm, at, stage });
     return { id: person, deal: d.id, fresh: !old, freshDeal: d.fresh };
@@ -249,6 +251,7 @@ export function merge(intoId, fromId, admin) {
     const into = getPerson(intoId), from = getPerson(fromId); if (!into || !from || into.id === from.id) wrong('Choose two different people.');
     if (into.customer_id && from.customer_id && into.customer_id !== from.customer_id) wrong('Both have an account of their own, so they cannot be merged.', 409);
     const out = into.opted_out || from.opted_out || [...pointsOf(into.id), ...pointsOf(from.id)].some((p) => suppressed(p.kind, p.value)) ? into.opted_out || from.opted_out || now() : null;
+    joinFacts(into.id, from.id);
     for (const p of pointsOf(from.id)) { const same = one('SELECT id FROM crm_points WHERE person_id=? AND kind=? AND code=?', into.id, p.kind, p.code); if (same) { run('UPDATE outreach_items SET point_id=? WHERE point_id=?', same.id, p.id); run('DELETE FROM crm_points WHERE id=?', p.id); } else run('UPDATE crm_points SET person_id=? WHERE id=?', into.id, p.id); }
     for (const d of all('SELECT * FROM crm_deals WHERE person_id=?', from.id)) {
       const same = !['customer', 'closed'].includes(d.stage) && one(`SELECT * FROM crm_deals WHERE person_id=? AND line=? AND ${OPEN}`, into.id, d.line);
@@ -258,7 +261,7 @@ export function merge(intoId, fromId, admin) {
       for (const t of ['crm_moves', 'crm_events', 'crm_tasks', 'crm_meetings', 'crm_refs', 'outreach_items']) run(`UPDATE ${t} SET deal_id=? WHERE deal_id=?`, same.id, d.id);
       run('INSERT INTO crm_merged VALUES(?,?,?,?,?)', 'deal', d.id, same.id, admin.id, now()); run('DELETE FROM crm_deals WHERE id=?', d.id);
     }
-    for (const t of ['crm_events', 'crm_tasks', 'crm_meetings', 'consents', 'crm_refs', 'outreach_items']) run(`UPDATE ${t} SET person_id=? WHERE person_id=?`, into.id, from.id);
+    for (const t of ['crm_events', 'crm_tasks', 'crm_meetings', 'consents', 'crm_refs', 'outreach_items', 'lead_facts']) run(`UPDATE ${t} SET person_id=? WHERE person_id=?`, into.id, from.id);
     run("UPDATE crm_people SET country=coalesce(country,?),region=CASE WHEN region='' THEN ? ELSE region END,company_id=coalesce(company_id,?),job=CASE WHEN job='' THEN ? ELSE job END,zone=CASE WHEN zone='' THEN ? ELSE zone END,inbound=coalesce(inbound,?),customer_id=coalesce(customer_id,?),paused=coalesce(paused,?),updated=? WHERE id=?", from.country, from.region, from.company_id, from.job, from.zone, from.inbound, from.customer_id, from.paused, now(), into.id);
     run('INSERT INTO crm_merged VALUES(?,?,?,?,?)', 'person', from.id, into.id, admin.id, now()); run('DELETE FROM crm_apart WHERE a=? OR b=?', from.id, from.id); run('DELETE FROM crm_people WHERE id=?', from.id);
     if (out) { spreadOptOut(into.id, out); run('UPDATE consents SET withdrawn=? WHERE person_id=? AND withdrawn IS NULL', now(), into.id); cancelWaiting({ person: into.id }, 'This person asked us not to contact them.', `admin:${admin.id}`); }
@@ -328,7 +331,7 @@ export function switchOver(admin) { const c = copyOver(admin); if (!c.ok) wrong(
 const peopleOf = (email, customer) => all('SELECT DISTINCT p.* FROM crm_people p LEFT JOIN crm_points t ON t.person_id=p.id WHERE (t.kind=\'email\' AND t.code=?) OR (p.customer_id IS NOT NULL AND p.customer_id=?)', email ? codeOf('email', email) : '', customer ?? -1);
 export const crmData = (email, customer) => peopleOf(email, customer).map((p) => ({
   name: p.name, country: p.country, region: p.region, type: AUDIENCES[p.audience], job: p.job, time_zone: p.zone, company: one('SELECT name FROM crm_companies WHERE id=?', p.company_id)?.name ?? null, came_from: p.source, opted_out: p.opted_out, created: p.created,
-  addresses: pointsOf(p.id).map((x) => ({ kind: x.kind, value: x.value, source: x.source, added: x.created })), deals: dealsOf(p.id).map((d) => ({ product: productName(d.line), stage: STAGES[d.stage], about: d.interest, created: d.created })),
+  addresses: pointsOf(p.id).map((x) => ({ kind: x.kind, value: x.value, source: x.source, added: x.created })), gathered: gathered(p.id), deals: dealsOf(p.id).map((d) => ({ product: productName(d.line), stage: STAGES[d.stage], about: d.interest, created: d.created })),
   consents: all('SELECT channel,purpose,words,place,given,withdrawn FROM consents WHERE person_id=?', p.id), meetings: all('SELECT starts,minutes,topic,status FROM crm_meetings WHERE person_id=?', p.id),
   messages: all('SELECT channel,text,state,why,sent,created FROM outreach_items WHERE person_id=?', p.id), decisions: all('SELECT at,action,outcome,channel FROM outreach_log WHERE person_id=? ORDER BY id', p.id),
 }));

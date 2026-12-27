@@ -54,6 +54,8 @@ It checks the stop button, the outreach switch, the ban, the licence, the legal 
 
 `suppressed(kind, value)` and `suppress(...)` are in `src/suppression.js`. Leaving the newsletter closes every channel.
 
+An address from a supplier also has to be allowed by the terms of that supplier. See [lead-sourcing.md](lead-sourcing.md).
+
 ## Customer records
 
 | Table | One row is | Important columns |
