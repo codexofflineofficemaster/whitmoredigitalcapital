@@ -17,6 +17,8 @@ import { addMessage, history } from './tickets.js';
 import { draftReply } from './ai.js';
 import { aiReady } from './chat.js';
 import { plug } from './channels.js';
+import { active, mayAnswer, needPerson } from './ownership.js';
+import { on } from './signals.js';
 import { nowText } from './hours.js';
 import { tellSales } from './sales.js';
 import { alertTeam } from './push.js';
@@ -131,7 +133,7 @@ export function incomingCall({ ref, from }) {
 }
 /** Finds a person: whoever handles the deal, otherwise the salespeople at work now. AI is silent from here on. */
 function ring(c, words) {
-  run("UPDATE tickets SET handler='person',wants=1,updated=? WHERE id=?", now(), c.ticket_id);
+  needPerson(c.ticket_id, 'human');
   const d = c.deal_id && C.getDeal(c.deal_id), all_ = hosts(), own = d?.owner_kind === 'person' && onDuty(d.owner_id) ? host(d.owner_id).phone : '', phones = own ? [own] : all_.filter((x) => onDuty(x)).map((x) => host(x).phone).filter(Boolean).slice(0, 5);
   if (!phones.length || P.holding()) return nobody(c, words);
   tellTeam(c, 'A caller is waiting for a person', 'Your phone is ringing now.');
@@ -152,7 +154,7 @@ export async function heard({ ref, n, said }, wait = 9000) {
   if (!run('UPDATE phone_calls SET turn=? WHERE id=? AND turn<?', Number(n) || 0, c.id, Number(n) || 0).changes) return JSON.parse(getCall(c.id).last);
   const text = String(said || '').trim().slice(0, 1000), t = ticketOf(c), next = `turn?n=${Number(n) + 1}`; if (!t) return [{ end: true }];
   if (text) addMessage(t.id, 'customer', text);
-  if (t.handler === 'person') return answer(c, ring(c, 'Thank you for waiting.'));
+  const before = active({ ticket: t.id }).rev; if (mayAnswer({ ticket: t.id }, { kind: 'ai' })) return answer(c, ring(c, 'Thank you for waiting.'));
   if (!text) return answer(c, Number(n) > 1 ? ring(c, 'I could not hear you.') : [{ listen: next, words: 'I could not hear you. Please say that again.' }]);
   if (STOP.test(text)) {
     if (c.person_id) C.optOut(c.person_id, { reason: 'They said so on the phone' }); else if (c.code) suppressCode(c.code, 'phone', { reason: 'They asked us to stop', source: 'Phone call' });
@@ -170,15 +172,16 @@ export async function heard({ ref, n, said }, wait = 9000) {
   try { r = await Promise.race([draftReply(t, history(t.id).filter((m) => m.author !== 'event' && !m.intake)), late]); } catch (e) { addMessage(t.id, 'note', `AI could not answer the caller: ${e.message}`.slice(0, 300)); } finally { clearTimeout(timer); }
   // Someone may have taken over, or the caller hung up, while AI was thinking.
   const cur = ticketOf(c); if (!cur || getCall(c.id).state !== 'active') return answer(c, [{ end: true }]);
-  if (cur.handler === 'person' || !r || r.needsHuman || r.problems.length || !(r.mode === 'auto' || (r.mode === 'semi' && r.simple))) return answer(c, ring(c, 'A person can help you better with this.'));
+  if (mayAnswer({ ticket: t.id }, { kind: 'ai' }, before) || !r || r.needsHuman || r.problems.length || !(r.mode === 'auto' || (r.mode === 'semi' && r.simple))) return answer(c, ring(c, 'A person can help you better with this.'));
   const words = speech(r.reply).slice(0, 900); addMessage(t.id, 'ai', words); return answer(c, [{ listen: next, words }]);
 }
 /** After trying to connect a caller with a person. */
 export function afterRing(id, status) {
   const c = getCall(id); if (!c || c.direction !== 'in') return [{ end: true }];
-  if (status === 'completed' || status === 'answered') { set(c.id, 'done'); run('UPDATE tickets SET wants=0 WHERE id=?', c.ticket_id); return [{ end: true }]; }
+  if (status === 'completed' || status === 'answered') { set(c.id, 'done'); run("UPDATE tickets SET wants=0,status='closed' WHERE id=?", c.ticket_id); return [{ end: true }]; }
   return c.state === 'missed' ? [{ end: true }] : nobody(c);
 }
+on('merged', ({ kind, from, into }) => { for (const t of kind === 'person' ? ['phone_calls', 'meeting_notes'] : ['phone_calls']) run(`UPDATE ${t} SET ${kind}_id=? WHERE ${kind}_id=?`, into, from); });
 // What AI said was spoken during the call. Nothing can be written into a phone call afterwards.
 plug('call', { blocked: () => '', send: async (_t, m) => { if (m.author === 'agent') throw new Error('This was a phone call, so a written reply cannot reach them. Phone them from their customer record.'); return null; } });
 

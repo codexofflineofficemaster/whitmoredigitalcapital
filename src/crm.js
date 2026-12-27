@@ -10,6 +10,7 @@ import { mayContact, record, POINT, PASSING } from './outreach-gate.js';
 import { cancelWaiting } from './outreach.js';
 import { serviceOpen } from './markets.js';
 import { validZone } from './worktime.js';
+import { tell } from './signals.js';
 
 export const STAGES = { new: 'New', allowed: 'Allowed', talking: 'Talking', qualified: 'Qualified', meeting: 'Meeting', decision: 'Decision', account: 'Account', customer: 'Customer', closed: 'Closed' };
 /** What has to be true before a deal leaves each stage. Shown to staff; canMove() checks the parts a program can check. */
@@ -116,6 +117,7 @@ export function transfer(dealId, to, rev, admin = null) {
     if (to?.kind !== 'ai') cancelWaiting({ deal: d.id, onlyAi: true }, 'A person took over.', admin ? `admin:${admin.id}` : 'job');
     run('UPDATE sales_leads SET owner=? WHERE id IN (SELECT lead_id FROM crm_refs WHERE deal_id=?)', to?.kind === 'person' ? to.id : null, d.id);
     event(d.person_id, to?.kind === 'person' ? `Handled by ${one('SELECT name FROM admins WHERE id=?', to.id).name}.` : to ? 'Handled by AI.' : 'Back in the shared queue.', { deal: d.id, admin: admin?.id ?? null });
+    tell('owner', { deal: d.id, to });
     return getDeal(d.id);
   });
 }
@@ -192,7 +194,7 @@ export function optOut(person, { reason = 'They asked us to stop', admin = null 
 }
 /** For an address that left through a link: finds the people it belongs to. */
 export function optOutAddress(kind, value, reason) { for (const { person_id } of all('SELECT DISTINCT person_id FROM crm_points WHERE code=?', codeOf(kind, value))) optOut(person_id, { reason }); }
-/** Selling stops when someone seems confused, pressured or in distress. */
+/** Selling stops when someone seems confused, pressured or in distress. admin is null when their own words set it off. */
 export function pause(person, on, admin) {
   run('UPDATE crm_people SET paused=? WHERE id=?', on ? now() : null, person); if (on) cancelWaiting({ person }, 'Selling to this person was paused.', admin ? `admin:${admin.id}` : 'job');
   record({ actor: admin ? `admin:${admin.id}` : 'job', action: 'pause', outcome: on ? 'paused' : 'resumed', person }); event(person, on ? 'Selling is paused. A person looks after them.' : 'Selling is no longer paused.', { admin: admin?.id ?? null });
@@ -258,11 +260,13 @@ export function merge(intoId, fromId, admin) {
       if (!same) { run('UPDATE crm_deals SET person_id=? WHERE id=?', into.id, d.id); continue; }
       if (FLOW.indexOf(d.stage) > FLOW.indexOf(same.stage)) run('UPDATE crm_deals SET stage=?,stage_at=? WHERE id=?', d.stage, d.stage_at, same.id);
       if (same.owner_kind === null && d.owner_kind) run('UPDATE crm_deals SET owner_kind=?,owner_id=?,owner_rev=owner_rev+1 WHERE id=?', d.owner_kind, d.owner_id, same.id);
-      for (const t of ['crm_moves', 'crm_events', 'crm_tasks', 'crm_meetings', 'crm_refs', 'outreach_items', 'phone_calls']) run(`UPDATE ${t} SET deal_id=? WHERE deal_id=?`, same.id, d.id);
+      for (const t of ['crm_moves', 'crm_events', 'crm_tasks', 'crm_meetings', 'crm_refs', 'outreach_items']) run(`UPDATE ${t} SET deal_id=? WHERE deal_id=?`, same.id, d.id);
+      tell('merged', { kind: 'deal', from: d.id, into: same.id });
       run('INSERT INTO crm_merged VALUES(?,?,?,?,?)', 'deal', d.id, same.id, admin.id, now()); run('DELETE FROM crm_deals WHERE id=?', d.id);
     }
-    for (const t of ['crm_events', 'crm_tasks', 'crm_meetings', 'consents', 'crm_refs', 'outreach_items', 'phone_calls', 'meeting_notes']) run(`UPDATE ${t} SET person_id=? WHERE person_id=?`, into.id, from.id);
+    for (const t of ['crm_events', 'crm_tasks', 'crm_meetings', 'consents', 'crm_refs', 'outreach_items']) run(`UPDATE ${t} SET person_id=? WHERE person_id=?`, into.id, from.id);
     run("UPDATE crm_people SET country=coalesce(country,?),region=CASE WHEN region='' THEN ? ELSE region END,company_id=coalesce(company_id,?),job=CASE WHEN job='' THEN ? ELSE job END,zone=CASE WHEN zone='' THEN ? ELSE zone END,inbound=coalesce(inbound,?),customer_id=coalesce(customer_id,?),paused=coalesce(paused,?),updated=? WHERE id=?", from.country, from.region, from.company_id, from.job, from.zone, from.inbound, from.customer_id, from.paused, now(), into.id);
+    tell('merged', { kind: 'person', from: from.id, into: into.id });
     run('INSERT INTO crm_merged VALUES(?,?,?,?,?)', 'person', from.id, into.id, admin.id, now()); run('DELETE FROM crm_apart WHERE a=? OR b=?', from.id, from.id); run('DELETE FROM crm_people WHERE id=?', from.id);
     if (out) { spreadOptOut(into.id, out); run('UPDATE consents SET withdrawn=? WHERE person_id=? AND withdrawn IS NULL', now(), into.id); cancelWaiting({ person: into.id }, 'This person asked us not to contact them.', `admin:${admin.id}`); }
     event(into.id, `Merged with record ${from.id}.`, { admin: admin.id }); audit(admin, 'Merged two people', `Person ${from.id} into ${into.id}`); return into.id;

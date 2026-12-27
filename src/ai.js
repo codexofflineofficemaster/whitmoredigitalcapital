@@ -115,7 +115,8 @@ const STYLE = {
   other: 'This is an email. Use short paragraphs, and a short list only when it makes the answer clearer. Start with the answer, not with thanks. Do not add a signature.',
 };
 export const jobOf = (t) => (t.channel in CHANNELS ? 'chat' : t.category === 'sales' ? 'sales' : 'support');
-export async function draftReply(ticket, history) {
+/** back: what a colleague wrote when they gave the conversation back to AI, or nothing. */
+export async function draftReply(ticket, history, back = null) {
   const job = jobOf(ticket), asked = history.filter((m) => m.author === 'customer').slice(-3).map((m) => m.body).join(' ');
   const system = `You answer customers of Whitmore Digital Capital as its AI assistant. You know the whole website, which is copied below.
 
@@ -136,7 +137,7 @@ Links:
 - The words must be a natural part of the sentence, such as "Our [investment plans](/invest) run from 3 to 24 months." Never write an address yourself, and never write "on the invest page".
 
 ${RULES}
-
+${back ? `\nA colleague gave this conversation back to you. The rules above still come first.\n- Goal: ${back.goal}\n${back.limits ? `- Limits: ${back.limits}\n` : ''}${back.summary ? `- What was agreed so far: ${back.summary}\n` : ''}- Do not ask again what the customer has already answered.\n` : ''}
 ${FACTS()}
 
 The website:
