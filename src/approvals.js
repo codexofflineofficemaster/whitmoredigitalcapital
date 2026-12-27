@@ -2,7 +2,7 @@
 import { all, one, run, now, audit } from './db.js';
 import { COUNTRIES, excluded, day } from './markets.js';
 import { plainName } from './countries.js';
-import { checkClaims } from './claims.js';
+import { checkSelling } from './claims.js';
 import { sha } from './security.js';
 
 /** Product lines are kept apart: an approval for one never opens another. needs: the services that must also be open in the country. */
@@ -86,7 +86,7 @@ export function saveCopy(b, admin) {
   const text = tidy(b.text).slice(0, 20000), name = String(b.name || '').trim().slice(0, 120), old = b.number ? one('SELECT * FROM copy_blocks WHERE number=? ORDER BY version DESC LIMIT 1', Number(b.number)) : null;
   if (!text || !name || !Object.hasOwn(PRODUCTS, b.product) || !/^[a-z]{2}$/.test(b.language || '')) wrong('Fill in the name, product, language and text.');
   if (b.number && !old) wrong('That text does not exist.', 404);
-  const claims = checkClaims(name, text); if (claims.length) return { claims };
+  const claims = checkSelling(name, text); if (claims.length) return { claims };
   if (old && old.print === print(text) && old.product === b.product && old.language === b.language && old.name === name) return { copy: old };
   const number = old?.number ?? one('SELECT coalesce(max(number),0)+1 n FROM copy_blocks').n, version = (old?.version || 0) + 1;
   const id = run('INSERT INTO copy_blocks(number,version,name,product,language,text,print,written_by,written) VALUES(?,?,?,?,?,?,?,?,?)', number, version, name, b.product, b.language, text, print(text), admin.id, now()).lastInsertRowid;

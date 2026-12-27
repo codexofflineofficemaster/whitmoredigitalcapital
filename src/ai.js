@@ -7,6 +7,7 @@ import { checkClaims } from './claims.js';
 import { report } from './health.js';
 import { CHANNELS } from './channels.js';
 import { SITE_URL } from './env.js';
+import { used } from './ai-usage.js';
 import { coinList, publicPages, search } from './pages.js';
 
 /** One call, whichever company's model is switched on. Returns the reply text. */
@@ -21,6 +22,7 @@ async function ask(provider, system, messages, json) {
   if (provider === 'anthropic') {
     const c = new Anthropic({ apiKey: key, timeout: 120000 });
     const r = await c.beta.messages.create({ model, max_tokens: 16000, system, messages, output_config: { effort: 'low' }, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' });
+    used(provider, r.model || model, r.usage?.input_tokens, r.usage?.output_tokens);
     if (r.stop_reason !== 'end_turn') throw new Error(`The model stopped early (${r.stop_reason}).`);
     return r.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
   }
@@ -31,6 +33,7 @@ async function ask(provider, system, messages, json) {
   });
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(`${PROVIDERS[provider]}: ${d.error?.message || r.status}`);
+  used(provider, d.model || model, d.usage?.input_tokens ?? d.usage?.prompt_tokens, d.usage?.output_tokens ?? d.usage?.completion_tokens);
   const text = openai ? (d.output || []).flatMap((o) => o.content || []).filter((c) => c.type === 'output_text').map((c) => c.text).join('') : d.choices?.[0]?.message?.content;
   if (!text?.trim()) throw Object.assign(new Error(`${PROVIDERS[provider]} sent an empty reply.`), { again: true });
   return text;
@@ -49,6 +52,7 @@ async function searchAndAnswer(provider, question) {
     let container;
     for (let i = 0; i < 6; i++) {
       const r = await c.beta.messages.create({ model, max_tokens: 16000, messages, output_config: { effort: 'low' }, tools: [{ type: 'web_search_20260318', name: 'web_search', max_uses: 4 }], ...(container && { container }), betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' });
+      used(provider, r.model || model, r.usage?.input_tokens, r.usage?.output_tokens);
       for (const b of r.content) if (b.type === 'text') { text.push(b.text); for (const x of b.citations || []) if (x.url) links.push(x.url); }
       if (r.stop_reason === 'end_turn') return { text: text.join(''), links };
       if (r.stop_reason !== 'pause_turn') throw new Error(`The model stopped early (${r.stop_reason}).`);
@@ -60,6 +64,7 @@ async function searchAndAnswer(provider, question) {
   const r = await fetch('https://api.openai.com/v1/responses', { method: 'POST', signal: AbortSignal.timeout(300000), headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` }, body: JSON.stringify({ model, input: question, tools: [{ type: 'web_search' }], store: false }) });
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(`${PROVIDERS[provider]}: ${d.error?.message || r.status}`);
+  used(provider, d.model || model, d.usage?.input_tokens, d.usage?.output_tokens);
   const parts = (d.output || []).flatMap((o) => o.content || []).filter((c) => c.type === 'output_text');
   return { text: parts.map((c) => c.text).join(''), links: parts.flatMap((c) => c.annotations || []).filter((a) => a.type === 'url_citation' && a.url).map((a) => a.url) };
 }

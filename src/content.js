@@ -3,13 +3,13 @@ import { all, one, run, now, setting, setSetting, audit, db, lock, NEXT_TICKET }
 import { COUNTRIES, getLicence, isLink } from './markets.js';
 import { PRODUCTS, AUDIENCES, saveCopy, productName } from './approvals.js';
 import { mayPublish } from './outreach-gate.js';
-import { checkClaims } from './claims.js';
+import { checkSelling } from './claims.js';
 import { riskText, LANGS } from './content-copy.js';
 import { NETWORKS, networkName, networkBlocks, connection, held, call, anyReal } from './ad-networks.js';
 import { addSwitch } from './go-live.js';
 import { tellTeam } from './tickets.js';
 import { anchor } from './html.js';
-import { askJson } from './ai.js';
+import { askFor } from './ai-roles.js';
 import { SITE_URL } from './env.js';
 
 const wrong = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
@@ -33,16 +33,13 @@ export function stage(x) {
 export const pageUrl = (x) => `/p/${x.slug}`;
 
 // ---- Words
-/** Languages other than English have no full wording check, so the plainest forbidden claims are looked for here. A second person still reads everything. */
-const OTHER = [[/garant/i, 'a guarantee'], [/sin riesgo|sem risco|sans risque|ohne risiko|risikofrei|risikolos/i, 'no risk'], [/(rend|ertr[aä]g|ganan|gain|lucro|retorno|zins)[^.!?]{0,40}\d\s?%|\d\s?%[^.!?]{0,40}(rend|ertr[aä]g|ganan|gain|lucro|retorno)/i, 'a specific return'], [/licencia|licenciad|licença|licence|agré[ée]|lizenz|zugelassen|regulad|régulé|reguliert|autorizad|autorisé/i, 'a licence']];
 const DENIES = /(^|\s)(no|not|never|none|nicht|kein\w*|nunca|ningún|ninguna|não|nenhum\w*|ne|pas|aucune?|without)(?=\s|$)/i;
 /** What the public words of Whitmore must not say, beyond claims.js. A page shows the licence itself, from the record. */
-export function wordProblems(text, language = 'en') {
-  const out = checkClaims(text);
+export function wordProblems(text) {
+  const out = checkSelling(text);
   for (const s of String(text).split(/(?<=[.!?])\s+|\n+/)) {
     if (DENIES.test(s)) continue;
     if (/\b(whitmore|we|our)\b/i.test(s) && /\b(licen[cs]\w*|regulated|authori[sz]ed|registered|supervised)\b/i.test(s)) out.push(`Leave licences out of the words. The page shows the recorded licence by itself. Text: "${s.trim().slice(0, 140)}"`);
-    if (language !== 'en') for (const [re, what] of OTHER) if (re.test(s)) out.push(`This reads as claiming ${what}. Text: "${s.trim().slice(0, 140)}"`);
   }
   return [...new Set(out)];
 }
@@ -59,7 +56,7 @@ export function saveWords({ kind, product, language, number, name }, { headline,
   const h1 = String(headline || '').trim().slice(0, 200), text = String(body || '').trim(), most = { advert: 400, post: 1500 }[kind];
   if (!h1 || /\n/.test(h1) || !text) wrong('Write a headline and the text.');
   if (most && text.length > most) wrong(`The text may have ${most} characters.`);
-  const whole = compose({ kind, product, language, headline: h1, body: text }), claims = wordProblems(whole, language), r = claims.length ? { claims } : saveCopy({ number, name, product, language, text: whole }, admin);
+  const whole = compose({ kind, product, language, headline: h1, body: text }), claims = wordProblems(whole), r = claims.length ? { claims } : saveCopy({ number, name, product, language, text: whole }, admin);
   if (r.claims) throw Object.assign(new Error('The site cannot say this.'), { status: 400, claims: r.claims });
   return r.copy;
 }
@@ -108,7 +105,7 @@ export function copyItem(id, b, admin) {
 export function problems(x, { save = false, at = now(), actor } = {}) {
   const c = liveCopy(x.copy), out = [];
   if (!c) return { list: [{ code: 'text', reason: 'A second person has not approved the words yet.' }], licences: [] };
-  const claims = wordProblems(c.text, x.language); if (claims.length) out.push({ code: 'claims', reason: claims[0] });
+  const claims = wordProblems(c.text); if (claims.length) out.push({ code: 'claims', reason: claims[0] });
   if (c.product !== x.product || c.language !== x.language) out.push({ code: 'text', reason: 'The approved words are for another product or language.' });
   if (!hasRisk(c.text, x)) out.push({ code: 'risk', reason: 'The risk text is missing from the end of the approved words. Save the words again.' });
   const licences = new Set();
@@ -185,7 +182,7 @@ export function addSource(b, admin) {
 }
 export const endSource = (id) => run('UPDATE content_sources SET ended=? WHERE id=? AND ended IS NULL', now(), Number(id) || 0);
 /** AI writes from the chosen sources only. The draft waits for a person like any other text, and whoever asked for it cannot approve it. */
-export async function draftItem(id, { brief, sources: chosen }, admin, ask = askJson) {
+export async function draftItem(id, { brief, sources: chosen }, admin, ask = askFor('writer')) {
   const x = getItem(id) || wrong('That item does not exist.', 404), pick = new Set([chosen || []].flat().map(Number)), list = sources().filter((s) => pick.has(s.id));
   if (!list.length) wrong('Choose at least one checked source.');
   const system = `You draft a ${KINDS[x.kind].name.toLowerCase()} for Whitmore Digital Capital, a company that offers crypto investment plans and crypto-backed loans. A person reads it before it is used.

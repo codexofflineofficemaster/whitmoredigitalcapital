@@ -10,7 +10,7 @@ import { addSwitch } from './go-live.js';
 import { NETWORKS, networkName, networkBlocks, connection, call, anyReal } from './ad-networks.js';
 import { getItem, problems as pageProblems, liveCopy, latestCopy, saveWords, wordProblems, hasRisk, split, words, pageUrl } from './content.js';
 import { anchor } from './html.js';
-import { askJson } from './ai.js';
+import { askFor } from './ai-roles.js';
 import { tellSales } from './sales.js';
 import { SITE_URL } from './env.js';
 
@@ -79,7 +79,7 @@ export function campaignProblems(c, { at = now(), save = false, actor } = {}) {
   if (page.state !== 'published') add('page', 'The landing page is not published.'); else for (const r of pageProblems(page, { at }).list) add(r.code, r.reason);
   if (!list.length) add('advert', 'No advert has words that a second person approved.');
   for (const a of list) {
-    const text = liveCopy(a.copy).text, claims = wordProblems(text, page.language); if (claims.length) add('claims', claims[0]);
+    const text = liveCopy(a.copy).text, claims = wordProblems(text); if (claims.length) add('claims', claims[0]);
     if (!hasRisk(text, aim)) add('risk', 'The risk line is missing from an advert. Save its words again.');
     for (const r of mayPublish({ product: page.product, audience: page.audience, country, channel: 'advert', campaign: key(c), text }, { at, save, ...(actor && { actor }) }).reasons) add(r.code, r.reason);
   }
@@ -171,7 +171,7 @@ export function rehearse(c) {
 
 // ---- Ideas from AI. A person decides about each one.
 export const ideas = (id) => all("SELECT * FROM ad_ideas WHERE campaign_id=? AND state='open' ORDER BY id DESC", id).map((x) => ({ ...x, data: JSON.parse(x.data) }));
-export async function askIdeas(id, ask = askJson, at = now()) {
+export async function askIdeas(id, ask = askFor('analyst'), at = now()) {
   const c = getCampaign(id) || wrong('That campaign does not exist.', 404), p = getItem(c.page_id), days = all('SELECT day,spent,shown,clicks FROM ad_spend WHERE campaign_id=? ORDER BY day DESC LIMIT 30', c.id);
   if (!days.length) wrong('There are no results to look at yet.', 409);
   const system = `You look at the results of one advert campaign and suggest at most three changes. A person decides about each. Amounts are US cents. Never promise a return, claim safety, insurance or a licence, or put pressure on the reader. Say so when there is too little data.
@@ -182,7 +182,7 @@ Return only JSON: {"ideas":[{"kind":"limits","why":"...","daily":cents,"monthly"
     const why = String(x?.why || '').trim().slice(0, 500), n = (v) => Number.isSafeInteger(v) && v > 0; let data = null;
     if (x?.kind === 'limits' && n(x.daily) && n(x.monthly) && x.daily <= x.monthly && x.monthly <= companyMax()) data = { daily: x.daily, monthly: x.monthly };
     if (x?.kind === 'pause') data = {};
-    if (x?.kind === 'advert' && x.headline && x.body && !wordProblems(`${x.headline}\n\n${x.body}`, p.language).length) data = { headline: String(x.headline).slice(0, 200), body: String(x.body).slice(0, 400) };
+    if (x?.kind === 'advert' && x.headline && x.body && !wordProblems(`${x.headline}\n\n${x.body}`).length) data = { headline: String(x.headline).slice(0, 200), body: String(x.body).slice(0, 400) };
     if (why && data) { run('INSERT INTO ad_ideas(campaign_id,kind,why,data,created) VALUES(?,?,?,?,?)', c.id, x.kind, why, JSON.stringify(data), at); kept++; }
   }
   return kept;

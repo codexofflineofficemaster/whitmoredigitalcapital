@@ -21,7 +21,10 @@ const OPEN = "stage NOT IN ('customer','closed')";
 const wrong = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
 let depth = 0;
 /** All or nothing, also inside another whole(). */
-export function whole(f) { const n = `crm${++depth}`; db.exec(`SAVEPOINT ${n}`); try { const r = f(); db.exec(`RELEASE ${n}`); return r; } catch (e) { db.exec(`ROLLBACK TO ${n}; RELEASE ${n}`); throw e; } finally { depth--; } }
+export function whole(f) {
+  // The worker writes to the same file, so an outer transaction asks for the write lock at the start and waits its turn, instead of failing half way.
+  if (!db.isTransaction) { db.exec('BEGIN IMMEDIATE'); try { const r = f(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } }
+  const n = `crm${++depth}`; db.exec(`SAVEPOINT ${n}`); try { const r = f(); db.exec(`RELEASE ${n}`); return r; } catch (e) { db.exec(`ROLLBACK TO ${n}; RELEASE ${n}`); throw e; } finally { depth--; } }
 /** A later part that keeps its own things about a person adds them to the copy of their information, and forgets them. { data(person), forget(person) } */
 const PARTS = [];
 export const addPart = (p) => { PARTS.push(p); };

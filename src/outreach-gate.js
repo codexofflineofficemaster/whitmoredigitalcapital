@@ -6,7 +6,7 @@ import { all, one, run, now, setting } from './db.js';
 import { serviceOpen, excluded, COUNTRIES } from './markets.js';
 import { plainName } from './countries.js';
 import { PRODUCTS, CHANNELS, approvalFor, approvedCopy, approvedAnywhere } from './approvals.js';
-import { checkClaims } from './claims.js';
+import { checkSelling } from './claims.js';
 import { suppressed } from './suppression.js';
 import { addressUse } from './lead-facts.js';
 import { wall, validZone } from './worktime.js';
@@ -54,7 +54,7 @@ function market({ product, audience, country, region, channel, campaign, text, a
   }
   // null stands for an email about their own meeting, whose words are fixed in defaults.js. Every other message needs approved words.
   if (text !== undefined && !(text === null && service && channel === 'email')) {
-    const claims = checkClaims(text); if (claims.length) add('claims', claims[0]);
+    const claims = checkSelling(text); if (claims.length) add('claims', claims[0]);
     copy = service ? approvedAnywhere(text) : approvedCopy(text, product); if (!copy) add('text', service ? 'These exact words have not been approved.' : 'These exact words have not been approved for this product.');
   }
   return { out, add, licences, rule, copy };

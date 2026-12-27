@@ -39,6 +39,7 @@ export function addMessage(ticketId, author, body, adminId = null, intake = 0) {
 }
 export const history = (id, inside = false) => all(`SELECT * FROM messages WHERE ticket_id=? ${inside ? '' : "AND author IN ('customer','agent','ai','bot','event')"} ORDER BY id`, id);
 export function sendReply(t, author, body, adminId = null, signature = '') {
+  if (author === 'agent') tell('answered', { ticket: t.id, body, admin: adminId });
   run("DELETE FROM messages WHERE ticket_id=? AND author='draft'", t.id);
   addMessage(t.id, author, body, adminId);
   // A chat reply also goes by email when the person has left the website.
@@ -84,7 +85,7 @@ export async function answer(id, draftOnly = false) {
     const send = !draftOnly && !personInvolved && sendable && at.handler !== 'person' && at.rev === t.rev && !at.hold && !r.needsHuman && !r.problems.length && (r.mode === 'auto' || (r.mode === 'semi' && r.simple));
     if (send) { sendReply(t, 'ai', r.reply); return 'sent'; }
     run("DELETE FROM messages WHERE ticket_id=? AND author='draft'", id);
-    addMessage(id, 'draft', r.reply);
+    addMessage(id, 'draft', r.reply); tell('draft', { ticket: id, body: r.reply, source: 'ai' });
     if (r.problems.length) addMessage(id, 'note', `AI draft held back. ${r.problems.join(' ')}`);
     return 'draft';
   } catch (e) {
