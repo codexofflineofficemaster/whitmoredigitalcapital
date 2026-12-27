@@ -1,4 +1,4 @@
-import { test, before, after } from 'node:test';
+import { test, before, after, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -6,6 +6,9 @@ import path from 'node:path';
 import http from 'node:http';
 import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
+// Every test here runs on a Wednesday at noon in Chicago, while support is open, so the day they really run on makes no difference.
+const OPEN = Date.parse('2026-12-30T18:00:00Z');
+mock.timers.enable({ apis: ['Date'], now: OPEN });
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'wdc-'));
 const { app } = await import('../src/app.js');
 const { one, all, run, setSetting, setting, now } = await import('../src/db.js');
@@ -335,6 +338,21 @@ test('whatsapp: only signed messages count, once, and problems show without stop
     await hook({ contacts: [{ profile: { name: 'Hidden' }, user_id: 'US.9' }], messages: [{ from_user_id: 'US.9', id: 'h1', type: 'text', text: { body: 'hello' } }] }); await soon(() => w.sent.some((m) => m.to === 'US.9'));
     run('UPDATE tickets SET heard=? WHERE id=?', new Date(Date.now() - 25 * 36e5).toISOString(), t.id); assert.match((await boss(`/admin/chat/${t.id}`, { do: 'send', text: 'late' })).text, /within 24 hours/);
   } finally { w.done(); aiOn(false); run("DELETE FROM health WHERE key='whatsapp'"); }
+});
+test('asking for a person: every chat says when the team is back on a Sunday, and that someone will join on a working day', async () => {
+  const { incoming } = await import('../src/conversation.js'), { wantPerson } = await import('../src/chat.js'), soonest = /^A person will join here as soon as they can\./, monday = /^Our team is away now and is back tomorrow at 00:00 \(Chicago time\)\. A person will answer then\./;
+  const said = (id) => T.history(id).filter((m) => m.author === 'event').at(-1).body, again = (id) => { run('UPDATE tickets SET wants=0 WHERE id=?', id); wantPerson(id); return said(id); };
+  mock.timers.setTime(Date.parse('2027-01-03T18:00:00Z'));
+  const site = talk(); await site.say('A question'); await site.say('Sun Day, sunday@example.com'); const ids = [newest().id];
+  const apps = ['telegram', 'whatsapp'].map((channel) => ({ channel, name: channel, command: (word) => word, typing() {}, tell() {} })), who = { key: 'sunday', address: 'sunday', name: 'Sun Day' };
+  for (const app of apps) { incoming(app, who, { text: 'A question' }); incoming(app, who, { text: 'skip' }); ids.push(lastOf(app.channel).id); }
+  try {
+    // Chicago is six hours behind UTC in winter. Support is closed from the first minute of Sunday to the last.
+    for (const [at, want] of [['2027-01-03T05:59:59Z', soonest], ['2027-01-03T06:00:00Z', monday], ['2027-01-03T18:00:00Z', monday], ['2027-01-04T05:59:59Z', monday], ['2027-01-04T06:00:00Z', soonest], ['2027-01-04T18:00:00Z', soonest]]) {
+      mock.timers.setTime(Date.parse(at));
+      for (const id of ids) assert.match(again(id), want, `${one('SELECT channel FROM tickets WHERE id=?', id).channel} at ${at}`);
+    }
+  } finally { mock.timers.setTime(OPEN); for (const app of apps) incoming(app, who, { command: 'erase' }); }
 });
 test('deleting: only with permission, complaints only by a super admin, and a number is never used twice', async () => {
   const staff = agent, v = talk(); await v.say('Please delete me'); await v.say('Del'); await v.say('del@example.com');
