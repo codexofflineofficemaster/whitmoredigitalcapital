@@ -1,0 +1,5 @@
+# Checked by hand: these are not secrets.
+# A made-up key that the test expects to be refused.
+0fad0f9c6ee8ab5624a083b792eb184832d3b015:test/money.test.js:generic-api-key:64
+# The public token in the European Union's own sanctions list address.
+57460453255a23c1da04180684699254094b2617:src/sanctions.js:generic-api-key:75
