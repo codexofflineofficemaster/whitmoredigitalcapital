@@ -101,3 +101,5 @@ export function reviewCopy(id, ok, admin) {
 }
 /** The approved version with exactly these words for this product, or undefined. */
 export const approvedCopy = (text, product) => one("SELECT * FROM copy_blocks WHERE print=? AND product=? AND state='approved'", print(text), product);
+/** The same for words about no product, such as a reminder of a meeting. */
+export const approvedAnywhere = (text) => one("SELECT * FROM copy_blocks WHERE print=? AND state='approved' ORDER BY id DESC LIMIT 1", print(text));

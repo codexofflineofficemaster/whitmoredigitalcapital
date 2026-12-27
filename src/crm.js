@@ -20,6 +20,9 @@ const wrong = (message, status = 400) => { throw Object.assign(new Error(message
 let depth = 0;
 /** All or nothing, also inside another whole(). */
 export function whole(f) { const n = `crm${++depth}`; db.exec(`SAVEPOINT ${n}`); try { const r = f(); db.exec(`RELEASE ${n}`); return r; } catch (e) { db.exec(`ROLLBACK TO ${n}; RELEASE ${n}`); throw e; } finally { depth--; } }
+/** A later part that keeps its own things about a person adds them to the copy of their information, and forgets them. { data(person), forget(person) } */
+const PARTS = [];
+export const addPart = (p) => { PARTS.push(p); };
 const id = (r) => Number(r.lastInsertRowid);
 const clip = (s, n = 200) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 const SUFFIX = /\b(ltd|limited|llc|llp|inc|incorporated|corp|corporation|co|company|gmbh|ag|sa|sas|sarl|srl|spa|bv|nv|oy|ab|as|plc|pte|pty|kk|lda)\b/g;
@@ -191,15 +194,15 @@ export function optOut(person, { reason = 'They asked us to stop', admin = null 
 export function optOutAddress(kind, value, reason) { for (const { person_id } of all('SELECT DISTINCT person_id FROM crm_points WHERE code=?', codeOf(kind, value))) optOut(person_id, { reason }); }
 /** Selling stops when someone seems confused, pressured or in distress. */
 export function pause(person, on, admin) {
-  run('UPDATE crm_people SET paused=? WHERE id=?', on ? now() : null, person); if (on) cancelWaiting({ person }, 'Selling to this person was paused.', `admin:${admin.id}`);
-  record({ actor: `admin:${admin.id}`, action: 'pause', outcome: on ? 'paused' : 'resumed', person }); event(person, on ? 'Selling is paused. A person looks after them.' : 'Selling is no longer paused.', { admin: admin.id });
+  run('UPDATE crm_people SET paused=? WHERE id=?', on ? now() : null, person); if (on) cancelWaiting({ person }, 'Selling to this person was paused.', admin ? `admin:${admin.id}` : 'job');
+  record({ actor: admin ? `admin:${admin.id}` : 'job', action: 'pause', outcome: on ? 'paused' : 'resumed', person }); event(person, on ? 'Selling is paused. A person looks after them.' : 'Selling is no longer paused.', { admin: admin?.id ?? null });
 }
 
 // ---- Meetings
 /** Whether a member of staff is free, over booked calls and meetings together. A call that nobody hosts keeps everyone busy. */
 export function hostFree(host, starts, minutes, { call = 0, meeting = 0 } = {}) {
   const a = Date.parse(starts), b = a + minutes * 60e3, near = new Date(a - 864e5).toISOString(), end = new Date(b).toISOString();
-  return ![...all("SELECT starts,minutes FROM sales_calls WHERE status='booked' AND id<>? AND (host=? OR host IS NULL) AND starts>? AND starts<?", call, host, near, end), ...all("SELECT starts,minutes FROM crm_meetings WHERE status='booked' AND id<>? AND host=? AND starts>? AND starts<?", meeting, host, near, end)].some((x) => Date.parse(x.starts) < b && Date.parse(x.starts) + x.minutes * 60e3 > a);
+  return ![...all("SELECT starts,minutes FROM sales_calls WHERE status='booked' AND id<>? AND (host=? OR host IS NULL) AND starts>? AND starts<?", call, host, near, end), ...all("SELECT starts,minutes FROM crm_meetings WHERE status='booked' AND id<>? AND host=? AND starts>? AND starts<?", meeting, host, near, end), ...all('SELECT starts,(julianday(ends)-julianday(starts))*1440 minutes FROM meeting_busy WHERE admin_id=? AND starts<? AND ends>?', host, end, new Date(a).toISOString())].some((x) => Date.parse(x.starts) < b && Date.parse(x.starts) + x.minutes * 60e3 > a);
 }
 export function bookMeeting({ person, deal, host, starts, minutes, topic, place }, admin) {
   return whole(() => {
@@ -255,10 +258,10 @@ export function merge(intoId, fromId, admin) {
       if (!same) { run('UPDATE crm_deals SET person_id=? WHERE id=?', into.id, d.id); continue; }
       if (FLOW.indexOf(d.stage) > FLOW.indexOf(same.stage)) run('UPDATE crm_deals SET stage=?,stage_at=? WHERE id=?', d.stage, d.stage_at, same.id);
       if (same.owner_kind === null && d.owner_kind) run('UPDATE crm_deals SET owner_kind=?,owner_id=?,owner_rev=owner_rev+1 WHERE id=?', d.owner_kind, d.owner_id, same.id);
-      for (const t of ['crm_moves', 'crm_events', 'crm_tasks', 'crm_meetings', 'crm_refs', 'outreach_items']) run(`UPDATE ${t} SET deal_id=? WHERE deal_id=?`, same.id, d.id);
+      for (const t of ['crm_moves', 'crm_events', 'crm_tasks', 'crm_meetings', 'crm_refs', 'outreach_items', 'phone_calls']) run(`UPDATE ${t} SET deal_id=? WHERE deal_id=?`, same.id, d.id);
       run('INSERT INTO crm_merged VALUES(?,?,?,?,?)', 'deal', d.id, same.id, admin.id, now()); run('DELETE FROM crm_deals WHERE id=?', d.id);
     }
-    for (const t of ['crm_events', 'crm_tasks', 'crm_meetings', 'consents', 'crm_refs', 'outreach_items']) run(`UPDATE ${t} SET person_id=? WHERE person_id=?`, into.id, from.id);
+    for (const t of ['crm_events', 'crm_tasks', 'crm_meetings', 'consents', 'crm_refs', 'outreach_items', 'phone_calls', 'meeting_notes']) run(`UPDATE ${t} SET person_id=? WHERE person_id=?`, into.id, from.id);
     run("UPDATE crm_people SET country=coalesce(country,?),region=CASE WHEN region='' THEN ? ELSE region END,company_id=coalesce(company_id,?),job=CASE WHEN job='' THEN ? ELSE job END,zone=CASE WHEN zone='' THEN ? ELSE zone END,inbound=coalesce(inbound,?),customer_id=coalesce(customer_id,?),paused=coalesce(paused,?),updated=? WHERE id=?", from.country, from.region, from.company_id, from.job, from.zone, from.inbound, from.customer_id, from.paused, now(), into.id);
     run('INSERT INTO crm_merged VALUES(?,?,?,?,?)', 'person', from.id, into.id, admin.id, now()); run('DELETE FROM crm_apart WHERE a=? OR b=?', from.id, from.id); run('DELETE FROM crm_people WHERE id=?', from.id);
     if (out) { spreadOptOut(into.id, out); run('UPDATE consents SET withdrawn=? WHERE person_id=? AND withdrawn IS NULL', now(), into.id); cancelWaiting({ person: into.id }, 'This person asked us not to contact them.', `admin:${admin.id}`); }
@@ -331,10 +334,12 @@ export const crmData = (email, customer) => peopleOf(email, customer).map((p) =>
   addresses: pointsOf(p.id).map((x) => ({ kind: x.kind, value: x.value, source: x.source, added: x.created })), deals: dealsOf(p.id).map((d) => ({ product: productName(d.line), stage: STAGES[d.stage], about: d.interest, created: d.created })),
   consents: all('SELECT channel,purpose,words,place,given,withdrawn FROM consents WHERE person_id=?', p.id), meetings: all('SELECT starts,minutes,topic,status FROM crm_meetings WHERE person_id=?', p.id),
   messages: all('SELECT channel,text,state,why,sent,created FROM outreach_items WHERE person_id=?', p.id), decisions: all('SELECT at,action,outcome,channel FROM outreach_log WHERE person_id=? ORDER BY id', p.id),
+  ...Object.assign({}, ...PARTS.map((x) => x.data(p))),
 }));
 /** Runs inside the caller's transaction. The coded opt-outs stay, and so does the log, which holds only numbers. */
 export function forgetPeople({ email = '', customer = null }) { for (const p of peopleOf(email, customer)) forgetOne(p); }
 export function forgetOne(p) {
+  for (const x of PARTS) x.forget(p);
   if (p.opted_out) spreadOptOut(p.id, p.opted_out);
   // An enquiry left behind would be copied over again.
   for (const { lead_id } of all('SELECT lead_id FROM crm_refs WHERE person_id=?', p.id)) { run('UPDATE sales_touches SET lead_id=NULL WHERE lead_id=?', lead_id); run('DELETE FROM sales_leads WHERE id=?', lead_id); }
