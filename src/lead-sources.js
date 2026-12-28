@@ -10,9 +10,11 @@ import { PRODUCTS, AUDIENCES, CHANNELS, approvalFor } from './approvals.js';
 import { POINT, stopped } from './outreach-gate.js';
 import { addSwitch } from './go-live.js';
 import { suppressed, normal, codeOf } from './suppression.js';
-import { whole, matchKey, companyFor, addPerson, addPoint, addDeal, addConsent, getPerson, getCompany, pointsOf, forgetOne, optOut, event } from './crm.js';
+import { whole, matchKey, companyFor, addPerson, addPoint, addDeal, addConsent, getPerson, getCompany, getDeal, transfer, pointsOf, forgetOne, optOut, event } from './crm.js';
 import { cancelWaiting } from './outreach.js';
-import { connector, connectors, services as wired } from './connectors/index.js';
+import { connector, connectors, services as wired, open as free } from './connectors/index.js';
+import { tradeName } from './connectors/trades.js';
+import { isGeneral } from './site-reader.js';
 import { parseTable } from './csv.js';
 import { isEmail } from './public.js';
 import { tellSales } from './sales.js';
@@ -20,7 +22,7 @@ import { FIELDS, factCode, termsOf, readTerms, ranOut, ownAddresses } from './le
 import { getPartner, partnerWaits } from './partners.js';
 
 export const USES = { companies: 'Look up companies', people: 'Look up people at companies', fill: 'Get contact details for people we name', check: 'Check whether an email address works' };
-export const JOBS = { companies: 'Company search', people: 'People search', fill: 'Contact details', check: 'Address check' };
+export const JOBS = { companies: 'Company search', people: 'People search', fill: 'Contact details', check: 'Address check', office: 'Office address' };
 export const ALLOW = { no: 'Not allowed', consent: 'Only if the person agreed', yes: 'Allowed' };
 /** Outside data is for selling between companies. Private people are never looked up. */
 export const TARGETS = { partners: { name: 'Licensed advisers, about a partnership', audience: 'adviser' }, company: { name: 'Companies, about a company account', audience: 'company' } };
@@ -88,13 +90,13 @@ export function sourceWaits(source, use) {
   if (!t) return 'This source has no confirmed terms.'; if (ranOut(t)) return `The terms of ${t.name} were due for another look on ${t.valid_to}. Read them again and record a new version.`;
   if (use && !t.uses.includes(use)) return `The terms of ${t.name} do not allow this: ${USES[use].toLowerCase()}.`;
   if (l.stopped) return `${t.name} is stopped: ${l.why}`;
-  if (t.practice) return ''; const c = use && connector(t.connector); if (c?.setting && !setting(c.setting)) return `No key for ${t.name} is saved yet.`;
+  if (t.practice) return ''; const c = use && connector(t.connector); if (c?.setting && !setting(c.setting)) return `No key for ${t.name} is saved yet.`; const own = connector(t.connector)?.waits?.(); if (own) return own;
   if (setting('sourcing_on') !== '1') return 'Lead sources are not live yet. A super admin turns them on under Go live.';
   const s = stopped(['all']); return s ? `Outreach is stopped: ${s.reason}` : '';
 }
 
 // ---- Asking a supplier
-const WAIT = () => Number(process.env.LEAD_TIMEOUT_MS) || 20e3;
+const WAIT = (c) => Number(process.env.LEAD_TIMEOUT_MS) || c.wait || 20e3;
 /**
  * One request to a supplier. The most it can cost is set aside first, so two requests at the same time cannot pass the limit together.
  * key: the same key is never asked or paid for twice. save(answer, call) runs in the same step that marks the request as done. Returns the row of the request.
@@ -102,16 +104,16 @@ const WAIT = () => Number(process.env.LEAD_TIMEOUT_MS) || 20e3;
 async function ask(source, job, input, { key, about = '', want = [], admin, asked = null }, save) {
   const old = one('SELECT * FROM lead_calls WHERE key=?', key);
   if (old) { if (old.state === 'asking') wrong('This request is still running. Look again in a moment.', 409); if (old.state !== 'done') wrong(`This request did not work: ${old.error} Start a new one.`, 409); return old; }
-  const no = sourceWaits(source, job); if (no) wrong(no, 409);
+  const no = sourceWaits(source, job === 'office' ? 'companies' : job); if (no) wrong(no, 409);
   const t = termsOf(source), c = connector(t.connector); if (!c?.can.includes(job)) wrong(`${t.name} has no connection for this. Upload a file from it instead.`, 409);
   const n = whole(() => {
-    const max = c.cost(job, want), left = limits(source).credits - spent(source); if (max > left) wrong(`This could use ${max} credits, and ${Math.max(0, left)} are left this month for ${t.name}. A sales manager can change the limit.`, 409);
+    const max = c.cost(job, want), left = limits(source).credits - spent(source); if (max > left) wrong(`This could use ${max} ${c.unit || 'credits'}, and ${Math.max(0, left)} are left this month for ${t.name}. A sales manager can change the limit.`, 409);
     return id(run("INSERT INTO lead_calls(key,source,terms_id,job,about,state,credits,admin_id,at,asked) VALUES(?,?,?,?,?,'asking',?,?,?,?)", key, source, t.id, job, clip(about), max, admin?.id ?? null, now(), asked && lock(JSON.stringify(asked))));
   });
   const stop = new AbortController(); let timer;
   try {
-    const late = new Promise((_, bad) => { timer = setTimeout(() => { stop.abort(); bad(new Error('The supplier took too long.')); }, WAIT()); });
-    const r = await Promise.race([job === 'fill' ? c.fill({ ...input, want }, { signal: stop.signal }) : job === 'check' ? c.check(input, { signal: stop.signal }) : c.search(input, { signal: stop.signal }), late]);
+    const late = new Promise((_, bad) => { timer = setTimeout(() => { stop.abort(); bad(new Error('The supplier took too long.')); }, WAIT(c)); });
+    const r = await Promise.race([job === 'fill' ? c.fill({ ...input, want }, { signal: stop.signal }) : job === 'check' ? c.check(input, { signal: stop.signal }) : job === 'office' ? c.office(input, { signal: stop.signal }) : c.search(input, { signal: stop.signal }), late]);
     whole(() => { save(r, n); run("UPDATE lead_calls SET state='done',credits=?,found=?,ended=? WHERE id=?", Math.max(0, Math.round(Number(r.credits) || 0)), r.rows ? r.rows.length : Object.keys(r.fields || {}).length, now(), n); });
   } catch (e) {
     // Only a clear refusal is free. After anything else the supplier may have charged us, so the credits stay counted.
@@ -136,16 +138,17 @@ export function tidy(r = {}) {
   return { ref: clip(r.ref, 100), name: clip(r.name, 80), company: clip(r.company, 120), job: clip(r.job, 80), country: findCountry(plainCountry(r.country)), email: isEmail(clip(r.email)) ? normal('email', clip(r.email)) : '', phone: /^(\+|00)[\d\s().-]{6,}$/.test(phone) ? phone : '', website: link.test(site) ? site : '', profile: link.test(profile) ? profile : '', type: clip(r.type, 200), number: clip(r.number, 60) };
 }
 const plainCountry = (c) => (/^[A-Za-z]{2}$/.test(c || '') && COUNTRIES.includes(c.toUpperCase()) ? plainName(c.toUpperCase()) : c);
-export async function search({ source, kind, country = '', title = '', company = '', words = '', page = 1, key }, admin) {
-  const c = connector(termsOf(Number(source))?.connector), q = { source: Number(source), kind, country, title: clip(title), company: clip(company), words: clip(words), page: Math.min(100, Math.max(1, Math.floor(Number(page)) || 1)) };
+export async function search({ source, kind, country = '', title = '', company = '', words = '', city = '', trade = '', page = 1, key }, admin) {
+  const c = connector(termsOf(Number(source))?.connector), q = { source: Number(source), kind, country, title: clip(title), company: clip(company), words: clip(words), city: clip(city, 80), trade: tradeName(trade) ? trade : '', page: Math.min(100, Math.max(1, Math.floor(Number(page)) || 1)) };
   if (!['companies', 'people'].includes(kind)) wrong('Choose what to look for.'); if (!key) wrong('Open the search page again.'); if (country && !COUNTRIES.includes(country)) wrong('Choose a country from the list.'); if (country && excluded(country)) wrong(`${plainName(country)} is marked as banned, so nobody is looked up there.`);
-  if (c?.setting) {
-    if (!c.can.includes(kind)) wrong(`${c.name} finds people, not companies.`); if (!country) wrong('Choose a country.');
+  if (c?.setting || c?.open) {
+    if (!c.can.includes(kind)) wrong(`${c.name} does not look for ${kind}.`); if (!country) wrong('Choose a country.');
     const no = sourceWaits(q.source, kind); if (no) wrong(no, 409);
+    const lacks = c.lacks?.(q); if (lacks) wrong(lacks);
     // Nobody is looked up, and nothing is paid, where nobody could be saved.
     if (kind === 'people') { if (c.one && !q.company) wrong(`${c.name} looks inside one company at a time. Write its website or name.`); const shut = Object.keys(TARGETS).map((line) => rowChecks({ country }, { line }).later); if (shut.every((x) => x.length)) wrong(`People in ${plainName(country)} cannot be looked up yet. ${[...new Set(shut.flat())].join(' ')}`, 409); }
   }
-  return ask(q.source, kind, q, { key: `search:${clip(key, 60)}`, about: [q.title, q.company, q.words, country && plainName(country), q.page > 1 && `page ${q.page}`].filter(Boolean).join(', ') || 'Everything', admin, asked: q }, (r, n) => {
+  return ask(q.source, kind, q, { key: `search:${clip(key, 60)}`, about: [q.title, q.company, tradeName(q.trade), q.city, q.words, country && plainName(country), q.page > 1 && `page ${q.page}`].filter(Boolean).join(', ') || 'Everything', admin, asked: q }, (r, n) => {
     for (const x of (r.rows || []).slice(0, 200)) { const d = tidy(x); if (d.name && d.ref) run('INSERT INTO lead_results(call_id,kind,data,created) VALUES(?,?,?,?)', n, kind === 'people' ? 'person' : 'company', lock(JSON.stringify(d)), now()); }
   });
 }
@@ -218,12 +221,12 @@ async function complete(r, c, t, admin) {
   return said;
 }
 /** Saves the chosen results of a search, and gets contact details for them if asked. Pressing the button twice pays and saves once. */
-export async function takeResults(call, ids, { line = 'partners', want = [] }, admin) {
+export async function takeResults(call, ids, { line = 'partners', want = [], mine = false }, admin) {
   const c = getCall(call), t = c && termsOf(c.source); if (!c || !t) wrong('This search is gone. Search again.', 404); if (!Object.hasOwn(TARGETS, line)) wrong('Choose what you want to talk to them about.');
   const no = sourceWaits(c.source, c.job); if (no) wrong(no, 409);
   const list = results(c.id).filter((r) => ids.map(Number).includes(r.id)); if (!list.length) wrong('Choose at least one result.'); if (list.length > MOST) wrong(`Choose at most ${MOST} at a time.`);
-  const hidden = !!connector(t.connector)?.hidden, wants = hidden || [want].flat().includes('email'), out = [];
-  const stops = (r, people) => { const x = rowChecks(r, { line, people }); return [...(r.stop ? [r.stop] : []), ...x.never, ...(t.practice ? [] : x.later)]; };
+  const office = [want].flat().includes('office'), hidden = !!connector(t.connector)?.hidden, wants = hidden || [want].flat().includes('email'), out = [];
+  const stops = (r, people) => { const x = rowChecks(people ? r : { ...r, email: '' }, { line, people }); return [...(r.stop ? [r.stop] : []), ...x.never, ...(t.practice ? [] : x.later)]; };
   const take = async (first) => {
     const people = first.kind === 'person'; let r = first, said = '', stop = stops(r, people); if (stop.length) return { name: r.name, saved: false, said: stop.join(' ') };
     if (people && wants) {
@@ -234,12 +237,35 @@ export async function takeResults(call, ids, { line = 'partners', want = [] }, a
     }
     try {
       const from = fromTerms(t, c.id, r.ref), s = people ? savePersonFrom(r, from, { line, audience: TARGETS[line].audience }) : saveCompany(r, from); run(`UPDATE lead_results SET ${people ? 'person_id' : 'company_id'}=? WHERE id=?`, s.id, r.id);
+      if (!people && office) { const o = await officeOf(s.id, { line, key: `result ${r.id}`, given: isGeneral(r.email) ? { email: r.email, from } : null }, admin); said = o.said; if (o.person) { if (mine) keep(o.deal, admin); return { name: r.name, saved: true, person: o.person, company: s.id, fresh: s.fresh, said }; } }
+      if (people && mine) keep(s.deal, admin);
       return { name: r.name, saved: true, person: people ? s.id : null, company: people ? null : s.id, fresh: s.fresh, said };
     } catch (e) { if (!e.status) throw e; return { name: r.name, saved: false, said: e.message }; }
   };
   // Five at a time, so that a slow service does not keep the team waiting.
   for (let i = 0; i < list.length; i += 5) out.push(...await Promise.all(list.slice(i, i + 5).map(take)));
   audit(admin, 'Saved lead search results', `${t.name}: ${out.filter((o) => o.saved).length} of ${list.length}`); return out;
+}
+/** Gives a deal that nobody handles to the one who found it. */
+function keep(deal, admin) { const d = admin && getDeal(deal); if (d && d.owner_kind === null) transfer(d.id, { kind: 'person', id: admin.id }, d.owner_rev, admin); }
+/** The source that reads company websites, when it is ready. */
+export const websiteSource = () => sources().find((s) => s.connector === 'website') || null;
+/**
+ * Finds the general address of a company, such as info@, and saves it as a contact called "Name (office)". The same rules as for a person count: country, licence, lawyer's approval and opt-outs.
+ * given: an address that the search brought along, with where it came from. Returns { said, person, deal }.
+ */
+export async function officeOf(company, { line = 'company', key, given = null }, admin) {
+  const c = getCompany(company); if (!c) wrong('Company not found.', 404); if (!Object.hasOwn(TARGETS, line)) wrong('Choose what you want to talk to them about.');
+  const known = one("SELECT p.id FROM crm_people p JOIN crm_points q ON q.person_id=p.id AND q.kind='email' WHERE p.company_id=? AND p.name LIKE '%(office)' LIMIT 1", c.id)?.id; if (known) return { said: 'We already have the address of the office.', person: known, deal: one('SELECT id FROM crm_deals WHERE person_id=? ORDER BY id DESC LIMIT 1', known)?.id };
+  const can = (email) => { const x = rowChecks({ country: c.country, email }, { line }); return [...x.never, ...x.later].join(' '); }, stop = can(given?.email || ''); if (stop) return { said: `The email address was not looked up. ${stop}` };
+  let email = given?.email || '', from = given?.from, said = '';
+  if (!email) {
+    const s = websiteSource(); if (!s) return { said: 'No email address yet. A sales manager can switch on "Company websites" under Lead services.' }; if (!c.website) return { said: 'We do not know the website of this company, so no address was looked up.' };
+    try { await ask(s.source, 'office', { name: c.name, website: c.website }, { key: `office:${clip(key, 80)}`, about: `Company ${c.id}`, admin }, (r, n) => { email = isGeneral(r.email) ? normal('email', r.email) : ''; said = r.why || ''; from = fromTerms(s, n, ''); }); } catch (e) { if (!e.status) throw e; return { said: e.message }; }
+    if (!email) return { said: said || 'No address was found.' }; const no = can(email); if (no) return { said: `The address was not saved. ${no}` };
+  }
+  const p = savePersonFrom({ name: `${c.name.slice(0, 70)} (office)`, email, company: c.name, country: c.country, website: c.website }, { ...from, ref: `office:${c.id}` }, { line, audience: TARGETS[line].audience });
+  return { said: `Found: ${email}`, person: p.id, deal: p.deal };
 }
 /** Asks a supplier for the email address of someone we already have. Only the name, company and country leave, or the supplier's own number for them. */
 export async function fillIn(person, source, want, key, admin) {
@@ -283,19 +309,30 @@ export const services = () => wired().map((c) => {
   const last = one('SELECT source FROM data_sources WHERE connector=? ORDER BY source DESC LIMIT 1', c.key)?.source, t = last && termsOf(last), wait = last && one("SELECT * FROM data_sources WHERE source=? AND state='recorded' ORDER BY version DESC LIMIT 1", last), key = !!setting(c.setting), agreed = !!t && !ranOut(t);
   return { c, source: last || null, key, agreed, wait: agreed ? null : wait || null, limits: last ? limits(last) : null, spent: last ? spent(last) : 0, no: last && t ? sourceWaits(last, 'people') : 'x', on: key && agreed && limits(last).credits > 0 && !sourceWaits(last, 'people') };
 });
-const service = (key) => wired().find((c) => c.key === key) || wrong('That service does not exist.', 404);
+const service = (key) => [...wired(), ...free()].find((c) => c.key === key) || wrong('That service does not exist.', 404);
+/** The public sources without a key, in the same shape. */
+export const freeSources = () => free().map((c) => {
+  const last = one('SELECT source FROM data_sources WHERE connector=? ORDER BY source DESC LIMIT 1', c.key)?.source, t = last && termsOf(last), wait = last && one("SELECT * FROM data_sources WHERE source=? AND state='recorded' ORDER BY version DESC LIMIT 1", last), agreed = !!t && !ranOut(t), no = t ? sourceWaits(last, 'companies') : 'x';
+  return { c, source: last || null, key: true, agreed, wait: agreed ? null : wait || null, limits: last ? limits(last) : null, spent: last ? spent(last) : 0, no, own: c.waits?.() || '', on: agreed && limits(last).credits > 0 && !no };
+});
 /** Saves a key after a free test. A key that the service refuses is not saved. Returns what the test said. */
 export async function saveKey(name, value, admin) {
-  const c = service(name), key = String(value || '').trim(), old = setting(c.setting); if (!/^[\x21-\x7e]{8,500}$/.test(key)) wrong('That does not look like a key. Copy it again, without spaces.');
+  const c = service(name); if (!c.setting) wrong('This source needs no key.', 409); const key = String(value || '').trim(), old = setting(c.setting); if (!/^[\x21-\x7e]{8,500}$/.test(key)) wrong('That does not look like a key. Copy it again, without spaces.');
   setSetting(c.setting, key); let said = c.test ? 'The key works.' : 'The key is saved. It is tried at the first search, because this service has no free test.';
   if (c.test) try { await c.test({ signal: AbortSignal.timeout(8000) }); } catch (e) { if (e.refused) { setSetting(c.setting, old); wrong(`${e.message} It was not saved.`); } said = `The key is saved, but could not be tested: ${clip(e.message, 200)}`; }
   audit(admin, 'Saved the key of a lead service', c.name); return said;
 }
-export function dropKey(name, admin) { const c = service(name); setSetting(c.setting, ''); audit(admin, 'Removed the key of a lead service', c.name); }
+export function dropKey(name, admin) { const c = service(name); if (!c.setting) wrong('This source has no key.', 409); setSetting(c.setting, ''); audit(admin, 'Removed the key of a lead service', c.name); }
+/** The public sources in one step: records the terms of each one that nobody has recorded yet. */
+export function startFree(b, admin) {
+  if (b.read !== '1') wrong('Read the rules first, and tick the box.'); const list = freeSources().filter((s) => !s.agreed && !s.wait); if (!list.length) wrong('Nothing is left to record.', 409);
+  whole(() => { for (const { c, limits: l } of list) { const t = agreeService(c.key, { read: '1' }, admin); if (!l?.credits) setLimit(t.source, FREE_MONTH, admin); } });
+}
+export const FREE_MONTH = 300;
 /** Records the terms of a service with everything that is known about it filled in. The same rules apply as for any other source, so a second person confirms them. */
 export function agreeService(name, b, admin) {
   const c = service(name), next = new Date(Date.now() + 365 * 864e5).toISOString().slice(0, 10), old = one('SELECT source FROM data_sources WHERE connector=? ORDER BY source DESC LIMIT 1', c.key)?.source; if (b.read !== '1') wrong('Read the terms first, and tick the box.');
-  return whole(() => { const t = saveTerms({ source: old || '', name: c.name, kind: c.kind, connector: c.key, link: c.terms.link, read_on: day(), valid_to: next, uses: c.terms.uses, use_email: c.terms.email, use_linkedin: 'no', keep_days: b.keep_days || KEEP_DAYS, approval: b.approval }, admin); if (b.credits !== undefined && b.credits !== '') setLimit(t.source, b.credits, admin); return t; });
+  return whole(() => { const t = saveTerms({ source: old || '', name: c.name, kind: c.kind, connector: c.key, link: c.terms.link, read_on: day(), valid_to: next, uses: c.terms.uses, use_email: c.terms.email, use_linkedin: 'no', keep_days: b.keep_days || c.terms.days || KEEP_DAYS, approval: b.approval }, admin); if (b.credits !== undefined && b.credits !== '') setLimit(t.source, b.credits, admin); return t; });
 }
 
 // ---- Lists: people met at an event, people a partner shares, and a file that a supplier or register gave us

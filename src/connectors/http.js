@@ -1,10 +1,10 @@
 /** One request to a lead service. `refused` on an error means that nothing was charged. The words are shown to the team, so they never hold the key or the service's own answer. */
 const no = (message) => Object.assign(new Error(message), { refused: true });
-export async function call(name, url, { method = 'POST', headers = {}, query, body, signal, missing = false } = {}) {
+export async function call(name, url, { method = 'POST', headers = {}, query, body, form, signal, missing = false } = {}) {
   const to = new URL(url); for (const [k, v] of Object.entries(query || {})) for (const x of [v].flat()) if (x !== '' && x != null) to.searchParams.append(k, x);
   let r;
   // The key travels in a header, so a redirect is never followed.
-  try { r = await fetch(to, { method, redirect: 'error', signal, headers: { accept: 'application/json', ...(body ? { 'content-type': 'application/json' } : {}), ...headers }, ...(body ? { body: JSON.stringify(body) } : {}) }); } catch { throw new Error(`${name} could not be reached.`); }
+  try { r = await fetch(to, { method, redirect: 'error', signal, headers: { accept: 'application/json', ...(body ? { 'content-type': 'application/json' } : {}), ...headers }, ...(body ? { body: JSON.stringify(body) } : form ? { body: new URLSearchParams(form) } : {}) }); } catch { throw new Error(`${name} could not be reached.`); }
   const data = await r.json().catch(() => null);
   if (r.ok && data) return { data, headers: r.headers };
   if (missing && [404, 451].includes(r.status)) return { data: null, headers: r.headers };

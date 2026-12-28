@@ -34,7 +34,7 @@ export const SETTINGS = {
   sales_follow_days: '1', reviews_on: '1', reviews_ask_days: '30',
   whatsapp_phone: '', whatsapp_account: '', whatsapp_token: '', whatsapp_secret: '', whatsapp_verify: '', whatsapp_number: '', whatsapp_hook: '', whatsapp_public: '1', whatsapp_ask: '0',
   support_hours: '', fraud_large_usd: '10000', fraud_per_day: '3', fraud_small_usd: '50', fraud_new_days: '7', fraud_quiet_hours: '24', status_since: '', status_slot: '',
-  anthropic_price_in: '', anthropic_price_out: '', openai_price_in: '', openai_price_out: '', deepseek_price_in: '', deepseek_price_out: '', plan_time: '07:30', plan_max: '25', stuck_days: '7', ai_day_max: '20',
+  anthropic_price_in: '', anthropic_price_out: '', openai_price_in: '', openai_price_out: '', deepseek_price_in: '', deepseek_price_out: '', anthropic_price_web: '', openai_price_web: '', plan_time: '07:30', plan_max: '25', stuck_days: '7', ai_day_max: '20',
   ads_on: '0', social_on: '0', ads_month_max: '0',
   offsite_endpoint: '', offsite_region: '', offsite_bucket: '', offsite_id: '', offsite_secret: '', offsite_code: '', offsite_code_ok: '', offsite_on: '0',
 };

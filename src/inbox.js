@@ -27,7 +27,7 @@ const ticket = (id) => one('SELECT * FROM tickets WHERE id=?', id);
 export const getRow = (id) => one('SELECT * FROM inbox WHERE id=?', Number(id) || 0);
 export const rowOf = (ticketId) => one('SELECT * FROM inbox WHERE ticket_id=?', ticketId);
 const live = (t) => t.channel in CHANNELS;
-export const firstName = (s) => (/^(visitor|not given)$/i.test(s || '') ? '' : String(s || '').trim().split(/\s+/)[0]);
+export const firstName = (s) => (/^(visitor|not given)$|\(office\)$/i.test(s || '') ? '' : String(s || '').trim().split(/\s+/)[0]);
 
 // ---- Linking a conversation to a person
 const phoneOf = (box) => { const s = String(box || ''); try { const v = JSON.parse(s); return typeof v === 'object' && v ? v.to || '' : s; } catch { return s; } };

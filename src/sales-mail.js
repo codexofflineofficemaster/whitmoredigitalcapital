@@ -54,7 +54,7 @@ export const lastCheck = dns;
 const wrong = (message) => { throw Object.assign(new Error(message), { refused: true }); };
 /** The first line of an approved text is its subject, so the subject is approved as well. */
 export function readLetter(text) { const m = String(text || '').match(/^Subject:[ \t]*(\S[^\n]*)\n+([\s\S]+)$/i); return m ? { subject: m[1].trim(), body: m[2].trim() } : null; }
-const firstName = (s) => (/^(visitor|not given)$/i.test(s || '') ? '' : String(s || '').trim().split(/\s+/)[0].replace(/[^\p{L}\p{M}'’-]/gu, ''));
+const firstName = (s) => (/^(visitor|not given)$|\(office\)$/i.test(s || '') ? '' : String(s || '').trim().split(/\s+/)[0].replace(/[^\p{L}\p{M}'’-]/gu, ''));
 export const fill = (text, person) => String(text).replace(/ ?\{\{name\}\}/g, () => (firstName(person.name) ? ` ${firstName(person.name)}` : '')).trim();
 /** Everything that would keep this text from leaving as a proper email. */
 export function letterProblem(text) {

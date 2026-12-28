@@ -8,6 +8,7 @@ import { card, bars } from './panel.js';
 import { csv, download } from './admin-more.js';
 import { SITE_URL } from './env.js';
 import { PROVIDERS } from './defaults.js';
+import { WEB_AI } from './ai.js';
 import { sign } from './security.js';
 import { trying } from './inbox-web.js';
 import { office, addDays } from './worktime.js';
@@ -95,12 +96,12 @@ ${top && h`<form method="post" action="/admin/today/roles/${k}" class="form"><in
     };
     return show(req, 'AI roles', h`${tabs(req.admin, '/admin/today/roles')}<p>Every role starts off, with a limit of zero. The whole sales department works without any of them. No role may send a message or publish by itself.${!top && ' A super admin can change them.'}</p>${Object.keys(A.ROLES).filter((k) => A.ROLES[k].ai).map(one_)}
 ${card('Roles that need no AI', table(['Role', 'What it does', 'Stays with people'], Object.values(A.ROLES).filter((r) => !r.ai).map((r) => [h`<a href="${r.link}">${r.name}</a>`, r.does, r.person])))}
-${top && card('What the providers charge', h`<p>US dollars for a million tokens, from the price list of the provider. Without a price a limit cannot be counted, so a role stays off.</p><form method="post" action="/admin/today/roles" class="form"><div class="form cols">${Object.entries(PROVIDERS).flatMap(([k, t]) => [['in', 'read'], ['out', 'written']].map(([d, w]) => field(`${t}, ${w}`, `${k}_price_${d}`, { value: setting(`${k}_price_${d}`), optional: true, attrs: 'inputmode="decimal"' })))}</div><button class="btn small">Save prices</button></form>`)}
+${top && card('What the providers charge', h`<p>US dollars for a million tokens, from the price list of the provider. Searching the web costs extra. Without a price a limit cannot be counted, so a role stays off.</p><form method="post" action="/admin/today/roles" class="form"><div class="form cols">${Object.entries(PROVIDERS).flatMap(([k, t]) => [['in', 'read'], ['out', 'written']].map(([d, w]) => field(`${t}, ${w}`, `${k}_price_${d}`, { value: setting(`${k}_price_${d}`), optional: true, attrs: 'inputmode="decimal"' })))}${WEB_AI.map((k) => field(`${PROVIDERS[k]}, a thousand web searches`, `${k}_price_web`, { value: setting(`${k}_price_web`), optional: true, attrs: 'inputmode="decimal"' }))}</div><button class="btn small">Save prices</button></form>`)}
 ${card('Last questions to AI', table(['When', 'Role', 'About', 'Result', 'Cost'], A.runs(40).map((x) => [when(x.created), A.ROLES[x.role]?.name || x.role, h`${JSON.parse(x.refs).join(', ')}${x.mode === 'test' && ' (test)'}`, h`${{ asking: 'Asking', done: 'Answered', refused: 'Not usable', failed: 'Failed' }[x.result]}${x.why && h`<br><small>${x.why}</small>`}`, x.cost === null ? '' : `${x.cost.toFixed(3)} cents`]), 'No role has asked anything yet.'))}`, msg, h``);
   };
   admin.get('/today/roles', may, manager, (req, res) => res.send(roles(req)));
   admin.post('/today/roles', need('super'), trying(roles, (req) => {
-    const keys = Object.keys(PROVIDERS).flatMap((k) => [`${k}_price_in`, `${k}_price_out`]), v = keys.map((k) => String(req.body[k] ?? '').trim()); if (v.some((x) => x !== '' && !(/^\d+(\.\d+)?$/.test(x) && Number(x) <= 10000))) fail('Write each price as a number, such as 3 or 0.25.');
+    const keys = Object.keys(PROVIDERS).flatMap((k) => [`${k}_price_in`, `${k}_price_out`]).concat(WEB_AI.map((k) => `${k}_price_web`)), v = keys.map((k) => String(req.body[k] ?? '').trim()); if (v.some((x) => x !== '' && !(/^\d+(\.\d+)?$/.test(x) && Number(x) <= 10000))) fail('Write each price as a number, such as 3 or 0.25.');
     keys.forEach((k, i) => setSetting(k, v[i])); audit(req.admin, 'Changed the prices of AI providers'); return '/admin/today/roles?ok=1';
   }));
   admin.post('/today/roles/:role', need('super'), limit('airole', 40, 15), trying(roles, async (req) => {
