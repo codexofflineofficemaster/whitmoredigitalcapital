@@ -7,7 +7,7 @@ import { all, one, run, now, setting } from './db.js';
 import { wall, office, addDays, moment } from './worktime.js';
 import { STAGES, FLOW, isManager } from './crm.js';
 import { CHANNELS } from './sources.js';
-import { isReal } from './ad-networks.js';
+import { spentIn } from './spend.js';
 import { fromAtomic } from './ledger.js';
 import { partnerWaits, partners } from './partners.js';
 
@@ -63,23 +63,15 @@ export function speed(p, owner = null) {
 }
 
 // ---- 3. Channels
-const AD = { google: 'google_ads', meta: 'meta_ads' };
-/** The part of a month's amount that falls into the period. Whole days, because nobody types in more than a month. */
-function typedIn(p) {
-  const out = {}; for (const x of all('SELECT * FROM sales_spend WHERE month BETWEEN ? AND ?', p.from.slice(0, 7), p.to.slice(0, 7))) { const first = `${x.month}-01`, next = new Date(Date.UTC(+x.month.slice(0, 4), +x.month.slice(5), 1)).toISOString().slice(0, 10), size = (Date.parse(next) - Date.parse(first)) / 864e5, a = p.from > first ? p.from : first, b = addDays(p.to, 1) < next ? addDays(p.to, 1) : next; out[x.channel] = (out[x.channel] || 0) + x.amount * Math.max(0, (Date.parse(b) - Date.parse(a)) / 864e5) / size; }
-  return out;
-}
 export function channels(p) {
-  const list = deals(), typed = typedIn(p), ads = {}, touches = new Map(), at = (k, t) => { if (!touches.has(k)) touches.set(k, []); touches.get(k).push(t); };
-  for (const x of all('SELECT c.network,s.spent FROM ad_spend s JOIN ad_campaigns c ON c.id=s.campaign_id WHERE s.day BETWEEN ? AND ?', p.from, p.to)) if (isReal(x.network)) ads[AD[x.network] || 'ads'] = (ads[AD[x.network] || 'ads'] || 0) + x.spent / 100;
+  const list = deals(), spent = spentIn(p.from, p.to), touches = new Map(), at = (k, t) => { if (!touches.has(k)) touches.set(k, []); touches.get(k).push(t); };
   // The touch of a new customer repeats an earlier channel, so it is no contact of its own.
   for (const t of all("SELECT channel,customer_id,lead_id,created FROM sales_touches WHERE kind<>'customer' ORDER BY created,id")) { if (t.lead_id) at(`l${t.lead_id}`, t); if (t.customer_id) at(`c${t.customer_id}`, t); }
   const leadChannel = new Map(all('SELECT id,channel FROM sales_leads').map((l) => [l.id, l.channel]));
   const reach = (d, last) => { const l = [...(touches.get(`l${d.lead}`) || []), ...(d.customer_id ? touches.get(`c${d.customer_id}`) || [] : [])].filter((t) => !d.won || t.created <= d.won).sort((a, b) => (a.created < b.created ? -1 : 1)); return (last ? l.at(-1)?.channel : l[0]?.channel) || leadChannel.get(d.lead) || (/partner/i.test(d.source || '') ? 'partner' : 'ours'); };
   const held = meetings(p).filter((m) => m.status === 'done'), won = customersIn(list, p), rows = [...Object.keys(CHANNELS), 'ours'].map((c) => {
     const side = (last) => { const mine = list.filter((d) => reach(d, last) === c), ids = new Set(mine.map((d) => d.id)); return { leads: mine.filter((d) => inside(p, d.created)).length, qualified: mine.filter((d) => d.qualified && inside(p, d.qualified)).length, meetings: held.filter((m) => ids.has(m.deal_id)).length, customers: won.filter((d) => ids.has(d.id)).length }; };
-    // What a network reported counts before what somebody typed in for the same channel, so nothing counts twice.
-    const cost = ads[c] ?? typed[c] ?? null, basis = c in ads ? 'reported' : c in typed ? 'typed' : ''; const first = side(false), last = side(true), per = (n) => (cost === null || !n ? null : cost / n);
+    const { cost = null, basis = '' } = spent[c] || {}, first = side(false), last = side(true), per = (n) => (cost === null || !n ? null : cost / n);
     return { channel: c, name: CHANNELS[c] || 'Not known, or added by us', cost, basis, first, last, per: Object.fromEntries(Object.keys(first).map((k) => [k, { first: per(first[k]), last: per(last[k]) }])) };
   }).filter((r) => r.cost !== null || Object.values(r.first).some(Boolean) || Object.values(r.last).some(Boolean));
   const sum = (sql, ...a) => one(sql, ...a).n || 0, simulated = setting('phone_supplier') === 'simulated';

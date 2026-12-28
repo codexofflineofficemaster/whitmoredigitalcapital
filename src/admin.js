@@ -18,11 +18,11 @@ import { TOPICS, writeGuide, guideTopics } from './guides.js';
 import { panel, gate, card, bars } from './panel.js';
 import { icon } from './art.js';
 import { is } from './live.js';
-import { adminMore, download } from './admin-more.js';
+import { adminMore } from './admin-more.js';
 import { staffChat } from './staffchat.js';
 import { adminSales, SALES_COUNT, salesToday } from './sales-admin.js';
 import { rulesAdmin } from './rules-web.js';
-import { contentAdmin, CONTENT_COUNT } from './content-web.js';
+import { contentAdmin, calendarNote, CONTENT_COUNT } from './content-web.js';
 import { crmAdmin, CRM_COUNT } from './crm-web.js';
 import { phoneAdmin } from './phone-web.js';
 import { inboxAdmin } from './inbox-web.js';
@@ -31,21 +31,22 @@ import { INBOX_COUNT } from './inbox.js';
 import { leadsAdmin } from './leads-web.js';
 import { automationAdmin, TODAY_COUNT, TEAM_ROLES } from './automation-web.js';
 import { countriesAdmin } from './countries-web.js';
+import { parts } from './system-state.js';
+import { tell } from './signals.js';
+import { customerAdmin } from './customer-web.js';
+import { pointCode, maySeePerson } from './crm.js';
+import { leftNews } from './suppression.js';
 import { searchAdmin, creditFields, readCredit } from './search-admin.js';
 import { messaging } from './messaging.js';
 import { CHANNELS, LIVE, blocked, channelName, outside, aiBarred } from './channels.js';
-import { personalData, closeAccount, hasRetainedRecords } from './privacy.js';
-import { safetyAdmin, fraudCard } from './safety-web.js';
-import { noteEvent } from './fraud.js';
-import { connected as offsiteConnected } from './offsite.js';
+import { safetyAdmin } from './safety-web.js';
 import { platformAdmin } from './platform-web.js';
-import { documentAdmin, customerDocumentsCard } from './documents-web.js';
+import { documentAdmin } from './documents-web.js';
 import { WAITING } from './compliance.js';
 import { proofAdmin } from './proof-web.js';
 import { languagesAdmin } from './i18n/admin.js';
 import { history, sendReply, addMessage, answer, ref, mayDelete, deleteTickets } from './tickets.js';
-import { ofTicket, ofCustomer, addNote, dropNote, notesCard } from './people.js';
-import { parseCsv } from './csv.js';
+import { ofTicket, addNote, dropNote, notesCard } from './people.js';
 import { checkRates } from './rates.js';
 import { COINS, status, newsProblems, refreshPrices, refreshCharts, refreshNews, refreshFx } from './market.js';
 import { thread, badPw, PW } from './account.js';
@@ -135,6 +136,7 @@ automationAdmin(admin, { show, table });
 adminSales(admin, { show, table, stopped });
 searchAdmin(admin, { show, table, stopped });
 countriesAdmin(admin, { show, table, stopped });
+customerAdmin(admin, { show, table });
 languagesAdmin(admin, { show, table });
 platformAdmin(admin, show);
 proofAdmin(admin, show);
@@ -146,14 +148,15 @@ const liveChats = () => { const l = all(`SELECT * FROM tickets WHERE channel IN 
 admin.get('/', (req, res) => {
   if (req.query.live) return res.send(req.admin.can('tickets') ? liveChats().toString() : '');
   const n = (s) => one(s).n, month = new Date(Date.now() - 30 * 864e5).toISOString(), can = req.admin.can;
-  const todo = [[!canSend(), 'Email server is not set up, so emails wait in the outbox.', '/admin/settings', 'settings'], [!['anthropic', 'openai', 'deepseek'].some((p) => setting(`${p}_on`) === '1'), 'No AI provider is switched on, so the live chat cannot answer by itself.', '/admin/ai', 'ai'], [!setting('legal_name'), 'The registered legal name is missing from the legal pages.', '/admin/settings', 'settings'], [!setting('postal_address'), 'Newsletters need a postal address in the email. It is never shown on the website.', '/admin/settings', 'settings'], [!offsiteConnected(), 'Backups are only on this server. Add a copy somewhere else.', '/admin/backups', 'super'], [!setting('support_hours'), 'Customers cannot see your support hours yet.', '/admin/hours', 'settings'], [n("SELECT count(*) n FROM outbox WHERE status='failed'") > 0, 'Some emails could not be sent.', '/admin/email', 'email']].filter(([on, , , p]) => on && can(p));
-  for (const [k, t] of [['mail', 'Email could not be sent'], ['inbox', 'The inbox could not be read'], ['ai', 'The AI did not answer'], ['push', 'A phone alert could not be sent'], ['telegram', 'Telegram has a problem'], ['phone', 'The phone supplier has a problem'], ['calendar', 'A calendar could not be read'], ['whatsapp', 'WhatsApp has a problem'], ['turnstile', 'The robot check had a problem'], ['payments', 'The payment provider did not answer'], ['investments', 'An investment could not be brought up to date'], ['loans', 'A loan could not be checked'], ['offsite_copy', 'The off-site backup failed'], ['offsite_test', 'The backup restore test failed']]) if (can('settings') && one('SELECT error FROM health WHERE key=?', k)?.error) todo.push([true, `${t} at the last try.`, ['telegram', 'whatsapp'].includes(k) ? '/admin/apps' : '/admin/health']);
+  const todo = [[!setting('legal_name'), 'The registered legal name is missing from the legal pages.', '/admin/settings', 'settings'], [!setting('postal_address'), 'Newsletters need a postal address in the email. It is never shown on the website.', '/admin/settings', 'settings'], [!setting('support_hours'), 'Customers cannot see your support hours yet.', '/admin/hours', 'settings']].filter(([on, , , p]) => on && can(p));
+  const faults = can('settings') ? parts().filter((x) => !x.ok) : [];
   const waiting = all(`SELECT * FROM tickets WHERE status='open' AND (channel NOT IN ${LIVE} OR wants=1) ORDER BY updated LIMIT 8`);
   const tile = (i, v, t, u, p, warm) => (can(p) || !p) && h`<a class="tile ${warm ? 'warm' : ''}" href="${u}"><span>${icon(i)}</span><div><b>${v}</b><small>${t}</small></div></a>`;
   res.send(show(req, `Hello, ${req.admin.name.split(' ')[0]}`, h`<div class="tiles">${tile('ticket', n(`SELECT count(*) n FROM tickets WHERE status='open' AND (channel NOT IN ${LIVE} OR wants=1)`), 'waiting for a reply', '/admin/tickets', 'tickets', true)}${tile('spark', n("SELECT count(DISTINCT ticket_id) n FROM messages WHERE author='draft'"), 'AI drafts to review', '/admin/tickets', 'tickets')}${tile('people', n('SELECT count(*) n FROM customers'), 'customers', '/admin/customers', 'customers')}${tile('news', n('SELECT count(*) n FROM contacts WHERE confirmed IS NOT NULL AND unsubscribed=0'), 'newsletter readers', '/admin/newsletters', 'contacts')}</div>
 <div class="grid2"><div>${card('Last 30 days', h`<div class="trio">${bars(daily('customers'), 'New customers')}${bars(daily('tickets'), 'New tickets and chats')}</div>`, { more: h`<small>${one('SELECT count(*) n FROM outbox WHERE sent>?', month).n} emails sent</small>` })}
 ${can('tickets') && card('Waiting longest', table(['Ticket', 'From', 'Last message'], waiting.map((t) => [h`<a href="${t.channel in CHANNELS ? `/admin/chat#${t.id}` : `/admin/tickets/${t.id}`}">${t.subject}</a>`, t.name, when(t.updated)]), 'Nothing is waiting. New questions will appear here.'), { more: h`<a href="/admin/tickets">All tickets</a>` })}</div>
 <div>${can('tickets') && card('Live chat', h`<div id="live-chats">${liveChats()}</div>`, { cls: 'dark', more: h`<a href="/admin/chat">Open the chat app</a>` })}
+${faults.length > 0 && card('Needs attention', h`<ul class="todo">${faults.map((x) => h`<li><a href="${x.url}">${x.name}: ${x.text}</a></li>`)}</ul>`, { more: h`<a href="/admin/health">System health</a>` })}
 ${todo.length > 0 && card('To finish setting up', h`<ul class="todo">${todo.map(([, t, u]) => h`<li><a href="${u}">${t}</a></li>`)}</ul>`)}
 ${can('sales') && salesToday(req.admin)}</div></div>`));
 });
@@ -237,40 +240,6 @@ admin.post('/tickets/:id/set', need('tickets'), getTicket, (req, res) => {
   res.redirect(`/admin/tickets/${req.ticket.id}?ok=1`);
 });
 
-// ---- Customers
-admin.get('/customers', need('customers'), (req, res) => {
-  const q = `%${String(req.query.q || '').trim()}%`;
-  const list = all('SELECT * FROM customers WHERE name LIKE ? OR email LIKE ? OR company LIKE ? ORDER BY id DESC LIMIT 200', q, q, q);
-  res.send(show(req, 'Customers', h`<form class="find"><input name="q" aria-label="Search customers" placeholder="Name, email or company" value="${req.query.q || ''}"><button class="btn small">Search</button></form>${table(['Name', 'Email', 'Country', 'Currency', 'Joined', 'State'], list.map((c) => [h`<a href="/admin/customers/${c.id}">${c.company || c.name}</a>`, c.email, countryName(c.country), c.currency, when(c.created), c.disabled ? 'Blocked' : c.verified ? 'Email confirmed' : 'Email not confirmed']), 'No customers found.')}`));
-});
-admin.get('/customers/:id', need('customers'), (req, res) => {
-  const c = one('SELECT * FROM customers WHERE id=?', Number(req.params.id) || 0);
-  if (!c) return res.status(404).send(show(req, 'Customer not found', ''));
-  const t = all('SELECT * FROM tickets WHERE customer_id=? ORDER BY id DESC', c.id);
-  res.send(show(req, c.company || c.name, h`<dl class="facts"><div><dt>Contact</dt><dd>${c.name}, ${c.email}</dd></div><div><dt>Account</dt><dd>${c.kind === 'company' ? 'Company' : 'Individual'}</dd></div><div><dt>Country</dt><dd>${countryName(c.country)}</dd></div><div><dt>Home currency</dt><dd>${c.currency}</dd></div><div><dt>Email</dt><dd>${c.verified ? 'Confirmed' : 'Not confirmed'}</dd></div><div><dt>Two-step login</dt><dd>${c.totp ? 'On' : 'Off'}</dd></div><div><dt>Accepted terms</dt><dd>${c.accepted || when(c.created)}</dd></div></dl>
-<form method="post" class="row"><button class="btn ${c.disabled ? '' : 'danger'}" name="do" value="${c.disabled ? 'enable' : 'disable'}">${c.disabled ? 'Allow log in again' : 'Block this account'}</button>${c.totp && h`<button class="btn plain" name="do" value="no2fa">Remove two-step login</button>`}</form><p class="row">${req.admin.can('tickets') && h`<a href="/admin/write?to=${c.id}">Write to them</a>`}<a href="/admin/customers/${c.id}/data">Download their information</a></p>${req.admin.can('fraud') && fraudCard(c.id)}${card(`Notes about ${c.name}`, notesCard(ofCustomer(c), `/admin/customers/${c.id}/notes`, req.admin))}${customerDocumentsCard(c, req.admin)}<h2>Tickets</h2>${table(['Reference', 'Subject', 'Status'], t.map((x) => [ref(x.id), req.admin.can('tickets') ? h`<a href="/admin/tickets/${x.id}">${x.subject}</a>` : x.subject, ST[x.status]]), 'No tickets yet.')}<h2>Close this account</h2><p>Deletes the account and its messages for good. Complaints and signed documents are kept. Do this only when the customer asked and you have checked that it is them.</p><form method="post" class="form">${field('Type their email address to confirm', 'confirm', { type: 'email', attrs: 'autocomplete="off"' })}<button class="btn danger" name="do" value="close">Close and delete</button></form>`));
-});
-admin.get('/customers/:id/data', need('customers'), (req, res) => {
-  const id = Number(req.params.id) || 0;
-  if (!one('SELECT 1 FROM customers WHERE id=?', id)) return res.redirect('/admin/customers');
-  audit(req.admin, 'Downloaded customer information', `Customer ${id}`);
-  download(res, `whitmore-customer-${id}.json`, 'application/json; charset=utf-8', JSON.stringify(personalData(id), null, 2));
-});
-admin.post('/customers/:id/notes', need('customers'), (req, res) => { const c = one('SELECT * FROM customers WHERE id=?', Number(req.params.id) || 0); if (!c) return res.redirect('/admin/customers'); saveNote(req, ofCustomer(c)); return res.redirect(`/admin/customers/${c.id}?ok=1`); });
-admin.post('/customers/:id', need('customers'), (req, res) => {
-  const id = Number(req.params.id) || 0, act = req.body.do;
-  const c = one('SELECT * FROM customers WHERE id=?', id);
-  if (!c) return res.redirect('/admin/customers');
-  if (act === 'disable' || act === 'enable') { run('UPDATE customers SET disabled=? WHERE id=?', act === 'disable' ? 1 : 0, id); endAll('customer', id); audit(req.admin, act === 'disable' ? 'Blocked customer' : 'Unblocked customer', c.email); }
-  if (act === 'close') {
-    if (String(req.body.confirm || '').toLowerCase().trim() !== c.email) return res.status(400).send(show(req, 'Not closed', h`<p>The address you typed is not this customer's. <a href="/admin/customers/${id}">Go back</a></p>`));
-    if (hasRetainedRecords(id)) return res.status(409).send(show(req, 'Not closed', h`<p>This customer has verification or test-finance records and needs a formal retention review.</p>`));
-    closeAccount(id); audit(req.admin, 'Closed customer account', `Customer ${id}`); return res.redirect('/admin/customers?ok=1');
-  }
-  if (act === 'no2fa') { run('UPDATE customers SET totp=NULL WHERE id=?', id); noteEvent('twofa_removed', id); endAll('customer', id); audit(req.admin, 'Removed two-step login for customer', c.email); }
-  res.redirect(`/admin/customers/${id}?ok=1`);
-});
-
 // ---- Plans and loans
 const num = (label, name, v, min = 0) => field(label, name, { type: 'number', value: v, attrs: `min="${min}" step="any"` });
 const rateLog = (id) => { const l = all('SELECT * FROM rates WHERE plan_id=? ORDER BY id DESC', id); return l.length > 0 && h`<h3>Rate history</h3><ul class="list">${l.map((r) => h`<li><b>${r.rate ? `${r.rate}% a year` : 'No rate'}</b><span>${r.who}, ${when(r.created)}</span></li>`)}</ul>`; };
@@ -342,7 +311,7 @@ admin.post('/pages', need('content'), (req, res) => {
 
 // ---- Articles
 admin.get('/articles', need('content'), (req, res) => res.send(show(req, 'Articles', h`<form method="post" action="/admin/articles/draft" class="bar">${field('Ask AI to write about', 'topic', { attrs: 'maxlength="200" placeholder="For example, how bitcoin halving works"' })}<button class="btn small">Write it</button><a class="btn small plain" href="/admin/articles/new">Write my own</a></form><p>Marketing AI is in <b>${MODES[setting('job_marketing_mode')]}</b> mode. ${setting('job_marketing_mode') === 'auto' ? 'Articles that pass the wording check are published straight away.' : 'Articles are saved as drafts for you to publish.'}</p><details class="edit"><summary><b>One guide a week</b> ${setting('guide_weekly') === '1' ? `On, ${guideTopics().length} topics left` : 'Off'}</summary><form method="post" action="/admin/articles/weekly" class="form">${select('Write one guide a week from this list', 'on', [[0, 'No'], [1, 'Yes']], setting('guide_weekly'))}${area('Topics, one per line', 'topics', setting('guide_topics'), { rows: 8, optional: true, hint: 'AI takes the first one each week and removes it from the list. The first is written within an hour of saving.' })}<button class="btn">Save</button></form></details>${table(['Title', 'Topic', 'State', 'Updated'], all('SELECT * FROM articles ORDER BY updated DESC').map((a) => [h`<a href="/admin/articles/${a.id}">${a.title}</a>`, a.topic, a.status === 'published' ? 'Published' : 'Draft', when(a.updated)]), 'No articles yet.')}`)));
-const artForm = (req, a, msg) => show(req, a.id ? 'Edit article' : 'New article', h`<form method="post" action="/admin/articles/${a.id || 'new'}" class="form">${field('Title', 'title', { value: a.title, attrs: 'maxlength="120"' })}${area('Summary', 'summary', a.summary || '', { rows: 2, hint: 'One or two sentences that answer the title. Search engines and AI tools quote this.' })}${select('Topic', 'topic', TOPICS.map((t) => [t, t]), a.topic)}${area('Article', 'body', a.body || '', { rows: 24 })}${creditFields(a)}<div class="row"><button class="btn" name="status" value="published">Publish</button><button class="btn plain" name="status" value="draft">${a.status === 'published' ? 'Unpublish and save' : 'Save draft'}</button>${a.status === 'published' && h`<a href="/learn/${a.slug}">View on the site</a>`}</div></form>`, msg);
+const artForm = (req, a, msg) => show(req, a.id ? 'Edit article' : 'New article', h`${calendarNote(req, 'guide', a.id)}<form method="post" action="/admin/articles/${a.id || 'new'}" class="form">${field('Title', 'title', { value: a.title, attrs: 'maxlength="120"' })}${area('Summary', 'summary', a.summary || '', { rows: 2, hint: 'One or two sentences that answer the title. Search engines and AI tools quote this.' })}${select('Topic', 'topic', TOPICS.map((t) => [t, t]), a.topic)}${area('Article', 'body', a.body || '', { rows: 24 })}${creditFields(a)}<div class="row"><button class="btn" name="status" value="published">Publish</button><button class="btn plain" name="status" value="draft">${a.status === 'published' ? 'Unpublish and save' : 'Save draft'}</button>${a.status === 'published' && h`<a href="/learn/${a.slug}">View on the site</a>`}</div></form>`, msg);
 admin.post('/articles/weekly', need('content'), (req, res) => {
   setSetting('guide_weekly', req.body.on === '1' ? '1' : '0'); setSetting('guide_topics', String(req.body.topics || '').replace(/\r/g, '').slice(0, 5000)); setSetting('guide_next', 0);
   audit(req.admin, 'Changed weekly guide', `${req.body.on === '1' ? 'On' : 'Off'}, ${guideTopics().length} topics`); res.redirect('/admin/articles?ok=1');
@@ -366,25 +335,17 @@ admin.post('/articles/:id', need('content'), (req, res) => {
   if (old) run('UPDATE articles SET title=?,summary=?,topic=?,body=?,status=?,updated=? WHERE id=?', a.title, a.summary, a.topic, a.body, st, now(), id);
   else { const s = a.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 70) || 'article'; id = Number(run('INSERT INTO articles(slug,title,summary,topic,body,status,updated) VALUES(?,?,?,?,?,?,?)', one('SELECT 1 FROM articles WHERE slug=?', s) ? `${s}-${Date.now()}` : s, a.title, a.summary, a.topic, a.body, st, now()).lastInsertRowid); }
   run("UPDATE articles SET author_id=?,reviewer_id=?,reviewed=?,published=coalesce(published,?) WHERE id=?", c.author_id, c.reviewer_id, c.reviewed, st === 'published' && old?.status !== 'published' ? now() : null, id);
+  tell('article', id);
   audit(req.admin, st === 'published' ? 'Published article' : 'Saved article draft', a.title);
   res.redirect(`/admin/articles/${id}?ok=1`);
 });
 
 // ---- Marketing contacts
-const contactsPage = (req, msg) => { const q = `%${String(req.query.q || '').trim()}%`; return show(req, 'Contacts', h`<p>People who confirm the newsletter on the website appear here by themselves. <a href="/admin/newsletters">Newsletters</a> go only to them. You can also keep a list of people from elsewhere here. They do not get the newsletter until they confirm it on the website.</p><div class="bar"><form class="find"><input name="q" aria-label="Search contacts" placeholder="Email, name, company or source" value="${req.query.q || ''}"><button class="btn small">Search</button></form><a class="btn small plain" href="/admin/contacts/export">Download all as a spreadsheet</a></div><form method="post" class="form">${field('Where these contacts came from', 'source', { hint: 'For example, newsletter sign-ups at the March event', attrs: 'maxlength="120"' })}<label>Contact file<small>A CSV with an "email" column. "name" and "company" are optional.</small><input type="file" id="csv-file" accept=".csv,text/csv"></label>${area('Or paste the rows', 'csv', '', { rows: 6 })}<label class="check"><input type="checkbox" name="agree" required> <span>These people gave permission to be contacted.</span></label><button class="btn">Add contacts</button></form>${table(['Email', 'Name', 'Company', 'Source', 'Newsletter'], all("SELECT * FROM contacts WHERE email LIKE ? OR coalesce(name,'') LIKE ? OR coalesce(company,'') LIKE ? OR source LIKE ? ORDER BY id DESC LIMIT 300", q, q, q, q).map((c) => [c.email, c.name, c.company, c.source, c.unsubscribed ? 'Unsubscribed' : h`${c.confirmed ? 'Subscribed' : 'Not confirmed'}<form method="post" action="/admin/contacts/off"><input type="hidden" name="id" value="${c.id}"><button class="linkish">Never email</button></form>`]), 'No contacts found.')}`, msg); };
-admin.get('/contacts', need('contacts'), (req, res) => res.send(contactsPage(req)));
-admin.post('/contacts', need('contacts'), (req, res) => {
-  const [head = [], ...rows] = parseCsv(String(req.body.csv || '').replace(/^\uFEFF/, ''));
-  const at = (k) => head.findIndex((x) => x.toLowerCase() === k);
-  if (at('email') < 0 || !req.body.agree || !req.body.source?.trim()) return res.status(400).send(contactsPage(req, note('bad', 'The first row needs a column named "email", and the source and permission boxes must be filled in.')));
-  let added = 0, skipped = 0;
-  db.exec('BEGIN');
-  try {
-    for (const r of rows) { const e = (r[at('email')] || '').toLowerCase(); if (isEmail(e) && run('INSERT INTO contacts(email,name,company,source,created) VALUES(?,?,?,?,?) ON CONFLICT(email) DO NOTHING', e, r[at('name')] ?? null, r[at('company')] ?? null, req.body.source.trim().slice(0, 120), now()).changes) added++; else skipped++; }
-    db.exec('COMMIT');
-  } catch (e) { db.exec('ROLLBACK'); throw e; }
-  audit(req.admin, 'Added contacts', `${added} added, ${skipped} skipped. Source: ${req.body.source}`);
-  res.send(contactsPage(req, note('good', `${added} added. ${skipped} skipped because they were already listed, had unsubscribed or were not valid.`)));
+admin.get('/contacts', need('contacts'), (req, res) => {
+  const q = `%${String(req.query.q || '').trim()}%`, { can } = req.admin, sales = can('sales');
+  const list = all("SELECT c.*,(SELECT id FROM customers WHERE email=c.email) customer FROM contacts c WHERE email LIKE ? OR coalesce(name,'') LIKE ? OR coalesce(company,'') LIKE ? OR source LIKE ? ORDER BY id DESC LIMIT 300", q, q, q, q);
+  const record = (c) => { const p = sales && one('SELECT person_id FROM crm_points WHERE code=?', pointCode('email', c.email))?.person_id; return h`${c.customer && can('customers') && h`<a href="/admin/customers/${c.customer}">Account</a> `}${p && maySeePerson(req.admin, p) && h`<a href="/admin/crm/people/${p}">Sales record</a>`}`; };
+  res.send(show(req, 'Contacts', h`<p>People who confirm the newsletter on the website appear here by themselves. <a href="/admin/newsletters">Newsletters</a> and <a href="/admin/series">email series</a> go only to them.</p>${sales && h`<p>Do you have a list of people from elsewhere? ${can('sales_manage') && h`<a href="/admin/crm/import">Import it</a> into the customer records, and keep`}${!can('sales_manage') && 'Keep'} the proof that they agreed under <a href="/admin/leads/files">Lists and consent</a>.</p>`}<div class="bar"><form class="find"><input name="q" aria-label="Search contacts" placeholder="Email, name, company or source" value="${req.query.q || ''}"><button class="btn small">Search</button></form><a class="btn small plain" href="/admin/contacts/export">Download all as a spreadsheet</a></div>${table(['Email', 'Name', 'Company', 'Source', 'Newsletter', 'Records'], list.map((c) => [c.email, c.name, c.company, c.source, leftNews(c.email) ? 'Never email' : h`${c.confirmed ? 'Subscribed' : 'Not confirmed'}<form method="post" action="/admin/contacts/off"><input type="hidden" name="id" value="${c.id}"><button class="linkish">Never email</button></form>`, record(c)]), 'No contacts found.')}`));
 });
 
 // ---- Email designs and outbox

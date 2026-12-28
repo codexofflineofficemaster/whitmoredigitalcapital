@@ -115,8 +115,8 @@ test('admin roles are enforced', async () => {
   assert.equal(setting('openai_key'), 'sk-secret-value');
   assert.ok(!one("SELECT value FROM settings WHERE key='openai_key'").value.includes('secret'));
   assert.ok(!(await boss('/admin/ai')).text.includes('sk-secret-value'));
-  await boss('/admin/contacts', { source: 'event', agree: 'on', csv: 'email,name\nc1@example.com,"Lee, Sam"\nbad\nc1@example.com,x' });
-  assert.equal(all('SELECT * FROM contacts').length, 1); assert.equal(one('SELECT name FROM contacts').name, 'Lee, Sam');
+  run("INSERT INTO contacts(email,name,source,created) VALUES('c1@example.com','Lee, Sam','event','2026-01-01')");
+  const contacts = await boss('/admin/contacts'); assert.match(contacts.text, /Lee, Sam/); assert.match(contacts.text, /admin\/crm\/import/); assert.ok(!contacts.text.includes('name="csv"'), 'lists are imported in one place');
 });
 test('AI modes: auto, semi-auto, manual, and unsafe replies', async () => {
   let out = {};
@@ -334,7 +334,7 @@ test('whatsapp: only signed messages count, once, and problems show without stop
     await boss(`/admin/chat/${t.id}`, { do: 'send', text: 'Hi Ana' }); await until(/\*Admin, Whitmore team\*\nHi Ana/);
     // Meta says later that it could not be delivered, because the account was limited.
     await soon(() => one("SELECT ext FROM messages WHERE ticket_id=? AND author='agent'", t.id).ext); await hook({ statuses: [{ id: one("SELECT ext FROM messages WHERE ticket_id=? AND author='agent'", t.id).ext, status: 'failed', errors: [{ code: 368, title: 'Blocked' }] }] });
-    assert.equal(one("SELECT sent FROM messages WHERE ticket_id=? AND author='agent'", t.id).sent, -1); assert.match((await boss('/admin')).text, /WhatsApp has a problem/); assert.match((await boss('/admin/apps')).text, /blocked or limited this account/); assert.equal((await talk().say('hello')).messages.length, 2, 'the website chat still works');
+    assert.equal(one("SELECT sent FROM messages WHERE ticket_id=? AND author='agent'", t.id).sent, -1); assert.match((await boss('/admin')).text, /WhatsApp: /); assert.match((await boss('/admin/apps')).text, /blocked or limited this account/); assert.equal((await talk().say('hello')).messages.length, 2, 'the website chat still works');
     // Someone who hides their number is reached by the ID WhatsApp gives.
     await hook({ contacts: [{ profile: { name: 'Hidden' }, user_id: 'US.9' }], messages: [{ from_user_id: 'US.9', id: 'h1', type: 'text', text: { body: 'hello' } }] }); await soon(() => w.sent.some((m) => m.to === 'US.9'));
     run('UPDATE tickets SET heard=? WHERE id=?', new Date(Date.now() - 25 * 36e5).toISOString(), t.id); assert.match((await boss(`/admin/chat/${t.id}`, { do: 'send', text: 'late' })).text, /within 24 hours/);

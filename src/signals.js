@@ -1,6 +1,7 @@
 /**
  * Lets one part of the program hear what another did, without the two importing each other.
  * 'message' (ticket id): someone wrote to us. 'owner' ({ deal, to }): a deal changed hands. 'merged' ({ kind, from, into }): two records became one, just before the old one goes.
+ * 'article', 'newsletter' and 'webinar' (id): that record was saved, sent, hidden or deleted.
  * 'draft' ({ ticket, body, source }): a draft reply was laid ready. 'answered' ({ ticket, body, admin }): a member of staff sent a reply.
  */
 const heard = {};

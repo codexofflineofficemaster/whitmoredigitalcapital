@@ -6,6 +6,7 @@
 import crypto from 'node:crypto';
 import { all, one, run, now } from './db.js';
 import { SITE_URL } from './env.js';
+import { spentIn } from './spend.js';
 
 export const CHANNELS = { search: 'Search engines', ai: 'AI assistants', google_ads: 'Google ads', meta_ads: 'Facebook and Instagram ads', ads: 'Other adverts', social: 'Social media', email: 'Email', partner: 'Partners', referral: 'Other websites', direct: 'Came directly, or not known' };
 export const HEARD = { search: 'A search engine', ai: 'An AI assistant', social: 'Social media', advert: 'An advert', friend: 'A friend or colleague', adviser: 'A financial adviser', news: 'An article or news site', webinar: 'A webinar', other: 'Somewhere else' };
@@ -68,7 +69,7 @@ export function channelReport(months) {
   const from = months[0], to = months.at(-1), rows = Object.fromEntries(Object.keys(CHANNELS).map((c) => [c, { channel: c, visits: 0, spend: 0, ...Object.fromEntries(KINDS.map((k) => [k, 0])) }]));
   for (const x of all('SELECT channel,sum(n) n FROM sales_visits WHERE substr(day,1,7) BETWEEN ? AND ? GROUP BY channel', from, to)) if (rows[x.channel]) rows[x.channel].visits = x.n;
   for (const x of all('SELECT channel,kind,count(*) n FROM sales_touches WHERE substr(created,1,7) BETWEEN ? AND ? GROUP BY channel,kind', from, to)) if (rows[x.channel] && KINDS.includes(x.kind)) rows[x.channel][x.kind] = x.n;
-  for (const x of all('SELECT channel,sum(amount) n FROM sales_spend WHERE month BETWEEN ? AND ? GROUP BY channel', from, to)) if (rows[x.channel]) rows[x.channel].spend = x.n;
+  for (const [c, x] of Object.entries(spentIn(`${from}-01`, new Date(Date.UTC(+to.slice(0, 4), +to.slice(5), 0)).toISOString().slice(0, 10)))) if (rows[c]) rows[c].spend = x.cost;
   const campaigns = new Map(), at = (x) => { const k = `${x.channel}|${x.campaign}`; if (!campaigns.has(k)) campaigns.set(k, { channel: x.channel, campaign: x.campaign, visits: 0, enquiry: 0, account: 0, customer: 0 }); return campaigns.get(k); };
   for (const x of all("SELECT channel,campaign,sum(n) n FROM sales_visits WHERE campaign<>'' AND substr(day,1,7) BETWEEN ? AND ? GROUP BY channel,campaign", from, to)) at(x).visits = x.n;
   for (const x of all("SELECT channel,campaign,kind,count(*) n FROM sales_touches WHERE campaign<>'' AND kind IN ('enquiry','account','customer') AND substr(created,1,7) BETWEEN ? AND ? GROUP BY channel,campaign,kind", from, to)) at(x)[x.kind] = x.n;

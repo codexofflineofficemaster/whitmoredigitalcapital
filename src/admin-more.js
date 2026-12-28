@@ -1,12 +1,10 @@
 /** Admin pages for newsletters, contacts, saved replies, writing to people, system health and the admin's own account. */
-import fs from 'node:fs';
-import path from 'node:path';
 import { h, raw, when } from './html.js';
 import { asset, field, area, note } from './views.js';
 import { all, one, run, now, setting, audit } from './db.js';
 import { need, limit, endAll, endSession, startSession } from './auth.js';
 import { checkClaims } from './claims.js';
-import { canSend, canRead } from './mail.js';
+import { canSend } from './mail.js';
 import { draftNewsletter } from './ai.js';
 import { leave } from './suppression.js';
 import { optOutAddress } from './crm.js';
@@ -15,22 +13,13 @@ import { startConversation, ref } from './tickets.js';
 import { hashPassword, checkPassword } from './security.js';
 import { isEmail } from './public.js';
 import { badPw, PW } from './account.js';
-import { DATA_DIR } from './env.js';
-import { status as feedStatus } from './market.js';
-import { connected } from './money.js';
-import { humanOn } from './human.js';
-import { offsiteOn, last as lastRun } from './offsite.js';
-import { googleReady } from './tracking.js';
+import { parts } from './system-state.js';
+import { tell } from './signals.js';
+import { calendarNote } from './content-web.js';
 
 /** A spreadsheet file. A cell that starts like a formula gets a quote mark, so opening the file cannot run it. */
 export const csv = (rows) => `\uFEFF${rows.map((r) => r.map((c) => { const s = String(c ?? ''); return `"${(/^[=+\-@\t\r]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`; }).join(',')).join('\r\n')}\r\n`;
 export const download = (res, name, type, body) => res.set({ 'Content-Type': type, 'Content-Disposition': `attachment; filename="${name}"`, 'Cache-Control': 'no-store' }).send(body);
-const size = (b) => `${(b / 1e9).toFixed(1)} GB`;
-
-const FEEDS = [['prices', 'Prices', 10 / 60], ['charts', 'Price charts', 2], ['fx', 'Exchange rates', 24], ['news', 'News', 2]];
-/** A feed is fine if it worked recently. The last number above is how many hours counts as recent. */
-const feedList = () => FEEDS.filter(([k]) => setting(k === 'news' ? 'news_on' : 'market_on') === '1').map(([k, name, hours]) => { const s = feedStatus(k), ok = !!s.fetched && Date.now() - Date.parse(s.fetched) < hours * 36e5; return { name, ok, text: `${s.fetched ? `Last worked ${when(s.fetched)}` : 'Not loaded yet'}${!ok && s.error ? `. ${s.error}` : ''}` }; });
-
 export function adminMore(admin, { show, table, stopped }) {
   // ---- Newsletters
   const NS = { draft: 'Draft', scheduled: 'Scheduled', sent: 'Sent' };
@@ -40,7 +29,7 @@ export function adminMore(admin, { show, table, stopped }) {
 <form method="post" action="/admin/newsletters/ai" class="bar">${field('Ask AI to write about', 'topic', { attrs: 'maxlength="300" placeholder="For example, three new guides this month"' })}<button class="btn small">Write a draft</button><a class="btn small plain" href="/admin/newsletters/new">Write my own</a></form>
 ${table(['Subject', 'State', 'Delivered', 'Changed'], all('SELECT * FROM newsletters ORDER BY id DESC LIMIT 200').map((x) => [h`<a href="/admin/newsletters/${x.id}">${x.subject}</a>${x.error && h`<br><small>${x.error}</small>`}`, x.status === 'scheduled' ? `Scheduled for ${when(x.send_at)}` : NS[x.status], x.status === 'sent' ? h`${n(x.id, 'sent')} of ${x.recipients}${n(x.id, 'failed') > 0 && `, ${n(x.id, 'failed')} failed`}` : '', when(x.updated)]), 'No newsletters yet.')}`));
   });
-  const editor = (req, x, msg) => show(req, x.id ? 'Newsletter' : 'New newsletter', h`${x.status === 'sent' ? h`<p>Sent on ${when(x.sent_at)} to ${x.recipients} people. A sent newsletter cannot be changed.</p><p><a class="btn plain" href="/admin/newsletters/${x.id}/preview" target="_blank">See what was sent</a></p>`
+  const editor = (req, x, msg) => show(req, x.id ? 'Newsletter' : 'New newsletter', h`${calendarNote(req, 'newsletter', x.id)}${x.status === 'sent' ? h`<p>Sent on ${when(x.sent_at)} to ${x.recipients} people. A sent newsletter cannot be changed.</p><p><a class="btn plain" href="/admin/newsletters/${x.id}/preview" target="_blank">See what was sent</a></p>`
     : h`<form method="post" action="/admin/newsletters/${x.id || 'new'}" class="form">${field('Subject', 'subject', { value: x.subject, attrs: 'maxlength="150"' })}${area('Message', 'body', x.body || '', { rows: 18, hint: 'Use ## for a heading, - for a list, **bold**, and [words](https://...) for a link. The unsubscribe link and postal address are added at the end.' })}
 <div class="row"><button class="btn" name="do" value="save">Save</button>${x.id && h`<a href="/admin/newsletters/${x.id}/preview" target="_blank">Preview the saved version</a>`}<button class="btn plain" name="do" value="test">Save and send a test to me</button></div>
 ${x.id && h`<fieldset class="panel"><legend>Send it</legend>${field('Send later, date and time in UTC', 'send_at', { type: 'datetime-local', optional: true, value: (x.send_at || '').slice(0, 16), hint: 'Leave empty to send straight away.' })}<label class="check"><input type="checkbox" name="sure"> <span>I have checked the preview. Send this to ${audience().length} ${audience().length === 1 ? 'person' : 'people'}.</span></label><div class="row"><button class="btn" name="do" value="send">Send or schedule</button>${x.status === 'scheduled' && h`<button class="btn plain" name="do" value="hold">Cancel the schedule</button>`}<button class="btn danger" name="do" value="delete" formnovalidate>Delete</button></div></fieldset>`}</form>`}`, msg);
@@ -58,7 +47,7 @@ ${x.id && h`<fieldset class="panel"><legend>Send it</legend>${field('Send later,
     const b = req.body, old = getOne(req), x = { ...old, subject: String(b.subject || '').trim().slice(0, 150), body: String(b.body || '').trim().slice(0, 50000) };
     if (req.params.id !== 'new' && !old) return res.redirect('/admin/newsletters');
     if (old?.status === 'sent') return res.status(400).send(editor(req, old, note('bad', 'This newsletter has been sent and cannot be changed.')));
-    if (b.do === 'delete' && old) { run('DELETE FROM newsletters WHERE id=? AND status<>?', old.id, 'sent'); audit(req.admin, 'Deleted newsletter', old.subject); return res.redirect('/admin/newsletters'); }
+    if (b.do === 'delete' && old) { run('DELETE FROM newsletters WHERE id=? AND status<>?', old.id, 'sent'); tell('newsletter', old.id); audit(req.admin, 'Deleted newsletter', old.subject); return res.redirect('/admin/newsletters'); }
     if (!x.subject || !x.body) return res.status(400).send(editor(req, x, note('bad', 'Add a subject and a message.')));
     const bad = checkClaims(x.subject, x.body);
     if (bad.length) return res.status(400).send(editor(req, x, stopped(bad)));
@@ -66,6 +55,7 @@ ${x.id && h`<fieldset class="panel"><legend>Send it</legend>${field('Send later,
     let id = old?.id;
     if (old) run("UPDATE newsletters SET subject=?,body=?,status='draft',send_at=NULL,error=NULL,updated=? WHERE id=? AND status<>'sent'", x.subject, x.body, now(), id);
     else id = Number(run('INSERT INTO newsletters(subject,body,status,created,updated) VALUES(?,?,?,?,?)', x.subject, x.body, 'draft', now(), now()).lastInsertRowid);
+    tell('newsletter', id);
     const saved = () => one('SELECT * FROM newsletters WHERE id=?', id);
     if (b.do === 'test') { sendTest(saved(), req.admin.email); return res.send(editor(req, saved(), note('good', `Saved. A test is on its way to ${req.admin.email}${canSend() ? '.' : ', and waits in the outbox until the email server is set up.'}`))); }
     if (b.do === 'send') {
@@ -75,7 +65,7 @@ ${x.id && h`<fieldset class="panel"><legend>Send it</legend>${field('Send later,
       if (b.send_at) {
         const at = new Date(`${b.send_at}Z`);
         if (!(at > new Date())) return res.status(400).send(editor(req, saved(), note('bad', 'Choose a time in the future, or leave it empty.')));
-        run("UPDATE newsletters SET status='scheduled',send_at=? WHERE id=? AND status='draft'", at.toISOString(), id); audit(req.admin, 'Scheduled newsletter', `${x.subject}, ${at.toISOString()}`);
+        run("UPDATE newsletters SET status='scheduled',send_at=? WHERE id=? AND status='draft'", at.toISOString(), id); tell('newsletter', id); audit(req.admin, 'Scheduled newsletter', `${x.subject}, ${at.toISOString()}`);
       } else { const n = sendNow(id); audit(req.admin, 'Sent newsletter', `${x.subject}, to ${n}`); }
       return res.redirect('/admin/newsletters?ok=1');
     }
@@ -138,29 +128,7 @@ ${x.id && h`<fieldset class="panel"><legend>Send it</legend>${field('Send later,
 
   // ---- System health
   admin.get('/health', need('settings'), (req, res) => {
-    const H = Object.fromEntries(all('SELECT * FROM health').map((x) => [x.key, x])), line = (t, ok, text) => [t, h`<span class="state ${ok ? 'on' : 'off'}">${ok ? 'Good' : 'Needs attention'}</span>`, text];
-    const seen = (k, on, off) => { const x = H[k]; return !on ? [false, off] : !x ? [false, 'Set up, but not used yet.'] : [!x.error, x.error ? `${x.error} (${when(x.error_at)})${x.ok_at ? `. Last worked ${when(x.ok_at)}` : ''}` : `Last worked ${when(x.ok_at)}`]; };
-    const dir = process.env.BACKUP_DIR || '/var/backups/whitmore';
-    let copy = null; try { copy = fs.readdirSync(dir).filter((f) => /^whitmore-.*\.db$/.test(f)).map((f) => fs.statSync(path.join(dir, f)).mtime).sort((a, b) => b - a)[0]; } catch { /* no backup folder here */ }
-    const disk = fs.statfsSync(DATA_DIR), free = disk.bavail * disk.bsize, wait = one("SELECT count(*) n, min(created) old FROM outbox WHERE status='queued' AND newsletter_id IS NULL"), feeds = feedList();
-    res.send(show(req, 'System health', h`${table(['Part', 'State', 'Detail'], [
-      line('Sending email', ...seen('mail', canSend(), 'The sending server is not set up under Settings.')),
-      line('Emails waiting', !wait.n || Date.now() - Date.parse(wait.old) < 36e5, wait.n ? `${wait.n} waiting since ${when(wait.old)}` : 'None'),
-      line('Reading replies', ...seen('inbox', canRead(), 'The receiving server is not set up, so email replies do not become tickets.')),
-      line('AI', ...seen('ai', ['anthropic', 'openai', 'deepseek'].some((p) => setting(`${p}_on`) === '1'), 'No provider is switched on.')),
-      line('Telegram', ...(setting('telegram_token') ? seen('telegram', true, '') : [true, 'Not connected. It is optional.'])),
-      line('WhatsApp', ...(setting('whatsapp_token') ? seen('whatsapp', true, '') : [true, 'Not connected. It is optional.'])),
-      line('Robot check', ...(humanOn() ? seen('turnstile', true, '') : [true, 'Off. It is optional, under Settings.'])),
-      line('Google search report', ...(setting('google_on') === '1' && googleReady() ? seen('google_search', true, '') : [true, 'Not connected. It is optional, under Search and AI.'])),
-      line('Investments', ...seen('investments', true, 'Not checked yet.')),
-      line('Loans', ...seen('loans', true, 'Not checked yet.')),
-      ...(() => { const x = H.worker, ok = !!x?.ok_at && Date.now() - Date.parse(x.ok_at) < 5 * 60e3; return [line('Worker for AI jobs', ok, x?.ok_at ? `Last seen ${when(x.ok_at)}` : 'Not started yet.')]; })(),
-      line('Payment provider', ...(connected() ? seen('payments', true, '') : [true, 'Not connected.'])),
-      ...feeds.map((f) => line(f.name, f.ok, f.text)),
-      line('Backups', copy && Date.now() - copy < 36 * 36e5, copy ? `Newest copy ${when(copy.toISOString())}` : 'No backup found on this server.'),
-      ...(req.admin.role === 'super' || offsiteOn() ? [['Off-site backup', 'offsite_copy', 'copy', 2], ['Restore test', 'offsite_test', 'test', 8]].map(([t, k, kind, days]) => { const ok = lastRun(kind); return line(t, offsiteOn() && !!ok && !H[k]?.error && Date.now() - Date.parse(ok.started) < days * 864e5, !offsiteOn() ? 'Not set up. A super admin can do it under Backups.' : `${H[k]?.error ? `${H[k].error} ` : ''}${ok ? `Last worked ${when(ok.started)}` : 'Not done yet.'}`); }) : []),
-      line('Disk space', free > 2e9, `${size(free)} free`),
-    ], '')}<p>A copy on the same server does not help if the server itself is lost, so keep off-site backups on as well.</p>`));
+    res.send(show(req, 'System health', h`${table(['Part', 'State', 'Detail'], parts().map((x) => [x.ok ? x.name : h`<a href="${x.url}">${x.name}</a>`, h`<span class="state ${x.ok ? 'on' : 'off'}">${x.ok ? 'Good' : 'Needs attention'}</span>`, x.text]), '')}<p>A copy on the same server does not help if the server itself is lost, so keep off-site backups on as well.</p>`));
   });
   admin.get('/activity/export', need('audit'), (req, res) => { audit(req.admin, 'Exported activity log'); download(res, `whitmore-activity-${now().slice(0, 10)}.csv`, 'text/csv; charset=utf-8', csv([['when', 'who', 'what', 'detail'], ...all('SELECT * FROM audit ORDER BY id').map((a) => [a.created, a.who, a.action, a.detail])])); });
 }
