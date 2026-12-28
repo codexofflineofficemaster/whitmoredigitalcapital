@@ -30,6 +30,6 @@ Everything runs on our own server. No name, document or address of a customer is
 ## Compliance and proof pages
 
 - Everything is entered at **Compliance and proof pages** in the admin area. Nothing is filled in by the software.
-- A page is on the website once something on it is published. One button hides all four pages. Identity and sanctions checks stay on.
-- Published accounts, reserves and results cannot be changed or deleted, not even in the database. A correction appears beside the first figure, with the reason.
+- A page is on the website once something on it is published. One button hides all three pages. Identity and sanctions checks stay on.
+- Published reserves and results cannot be changed or deleted, not even in the database. A correction appears beside the first figure, with the reason.
 - Investment plans follow the published monthly results, also while the pages are hidden. A correction is worked through every later month.
