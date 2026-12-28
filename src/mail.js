@@ -58,6 +58,7 @@ export async function sendSmtpTest(to) {
   if (!setting('smtp_host') || !setting('smtp_from')) throw new Error('Fill in the sending server and the "Send from" address, then press Save, before testing.');
   const body = 'This is a test from your website, sent through your SMTP server. If it arrived, sending works.';
   await transport().sendMail({ from: setting('smtp_from'), to, subject: 'Test from your website', html: design(body), text: body });
+  report('mail');
 }
 
 /** The address inside "Name <address>". */

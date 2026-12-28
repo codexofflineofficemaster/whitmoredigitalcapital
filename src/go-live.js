@@ -39,6 +39,10 @@ bySetting('invest_on', 'Investments', 'investments', () => '');
 bySetting('loans_on', 'Loan applications', 'loans', () => (plans('loan').some((p) => Number(p.rate) > 0) ? '' : 'No loan has an interest rate yet. Set one under Plans and loans.'));
 bySetting('outreach_on', 'Outreach', 'outreach', () => '');
 
+/** The steps that have to be finished before the first opening. src/launch.js fills this in. */
+let gate = () => [];
+export const setGate = (f) => { gate = f; };
+export const stepsLeft = () => gate();
 /** What the button would do now, without doing it. */
 export function preview(at = now()) {
   const open = [], off = [];
@@ -64,7 +68,8 @@ export const seen = (p) => sha(JSON.stringify([p.open.map((x) => [x.country, x.s
 export function goLive(admin, code) {
   boss(admin);
   return whole(() => {
-    const p = preview();
+    const p = preview(), wait = stepsLeft();
+    if (wait.length) throw Object.assign(new Error(`${wait.length} ${wait.length === 1 ? 'step is' : 'steps are'} not finished yet: ${wait.slice(0, 3).join('; ')}${wait.length > 3 ? '; and more' : ''}. See Steps to go live.`), { status: 409 });
     if (seen(p) !== code) throw Object.assign(new Error('Something changed since you opened this page. Read the list again, then confirm.'), { status: 409 });
     if (!p.open.length) throw Object.assign(new Error('No country has a valid licence on record, so nothing can open.'), { status: 409 });
     run('DELETE FROM market_services');
