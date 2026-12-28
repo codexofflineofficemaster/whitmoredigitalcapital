@@ -158,7 +158,7 @@ test('published figures can only be corrected, and the first figure stays in sig
   assert.throws(() => proof.save(who, 'result', 0, result('2099-01', '1')), /after the month has ended/); assert.throws(() => proof.save(who, 'result', 0, result('2026-02', '1e3')), /check/); assert.throws(() => proof.save(who, 'result', 0, result('2026-02', '5', { start: '0' })), /above zero/);
 });
 
-test('reserves, licences and leaders need what lets people check them', async () => {
+test('reserves and licences need what lets people check them', async () => {
   const who = { id: writer, name: 'writer' }, me = session('admin', writer);
   const r = proof.save(who, 'reserves', 0, { date: '2026-11-30', firm: 'Invented Reviewers', lines: 'BTC | 12.5 | 12.500001\nETH | 10 | 0', method: 'They counted the coins.' });
   assert.throws(() => proof.publish(who, r, true), /Upload the report/);
@@ -175,9 +175,11 @@ test('reserves, licences and leaders need what lets people check them', async ()
   proof.save(who, 'licence', l, { ...words, scope: 'It covers deposits only.' }); proof.publish(who, l, true); let open = await (await go('/compliance')).text(); assert.match(open, /INV-1/); assert.match(open, /register\.example\/1/);
   M.recordLicence(M.readLicence({ ...sheet, evidence: 'https://register.example/2' }).value, top); open = await (await go('/compliance')).text(); assert.match(open, /register\.example\/2/, 'a new version of the record shows by itself');
   M.revokeLicence(M.licences()[0].id, top, 'It ended'); assert.equal((await go('/compliance')).status, 404, 'an ended licence is never shown');
-  const p = proof.save(who, 'leader', 0, { name: '<b>Invented Leader', role: 'Director', bio: 'Worked in farming.' }); assert.throws(() => proof.publish(who, p, true), /photo/);
-  const place = Buffer.concat([Buffer.from([0xff, 0xe1, 0, 22]), Buffer.from('Exif\0\0GPS-SECRET-1234')]), photo = Buffer.concat([PICTURE.subarray(0, 2), place, Buffer.from([0xff, 0xda, 0, 2]), Buffer.alloc(40, 1), Buffer.from([0xff, 0xd9])]);
-  proof.attach(who, p, photo); proof.publish(who, p, true); const { syncProof } = await import('../src/proof-web.js'); syncProof();
-  assert.ok(!Buffer.from(proof.file(p).body).includes('GPS-SECRET')); assert.match(await (await go('/leadership')).text(), /&lt;b&gt;Invented Leader/);
-  assert.ok(all("SELECT * FROM audit WHERE action LIKE 'Published%'").length >= 3);
+  // Leaders were taken out. A record saved before that stays in the database, and nobody can open it.
+  assert.throws(() => proof.save(who, 'leader', 0, { name: 'Invented Leader' }), /Unknown kind/);
+  const old = Number(run("INSERT INTO proof_items(kind,data,status,published,created,updated) VALUES('leader',?,'published',?,?,?)", JSON.stringify({ name: 'Invented Leader' }), now(), now(), now()).lastInsertRowid);
+  run('INSERT INTO proof_files(item_id,mime,bytes,body,created) VALUES(?,?,?,?,?)', old, 'image/png', PICTURE.length, PICTURE, now());
+  for (const u of ['/leadership', `/proof/file/${old}`]) for (const as of [undefined, me]) assert.equal((await go(u, as)).status, 404, u);
+  for (const u of ['/admin/proof', '/admin/launch', '/transparency', '/']) assert.doesNotMatch(await (await go(u, me)).text(), /leader/i, u);
+  assert.ok(all("SELECT * FROM audit WHERE action LIKE 'Published%'").length >= 2);
 });
