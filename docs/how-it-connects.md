@@ -10,6 +10,7 @@ Each thing is kept in one place. Other pages show it and link to it, and never h
 | Every conversation, for support and sales | The inbox (`src/desk-web.js`), one page per conversation at `/admin/tickets/:id` | The customer page, the sales record, Today |
 | Meetings | `crm_meetings` (`src/meetings.js`), arranged by email | The calendar in People and deals, Today, the customer page |
 | Sending email | The company mailbox or SMTP server under Settings (`src/mail.js`) | Every email, for support and sales |
+| Every step before the website can open | Steps to go live (`src/launch.js`), at `/admin/launch`. A step looks at the record it is about, and keeps no copy | The overview, Go live, and the start page for sales |
 | The admin menu | `src/admin-menu.js` | Every admin page |
 | Where to begin with sales and marketing | `src/start-web.js`, at `/admin/start`. It only counts and links | The top of the menu |
 | "How this works" at the top of a page | `src/admin-help.js`, one entry for each address | The sales and marketing pages |
@@ -24,6 +25,9 @@ Each thing is kept in one place. Other pages show it and link to it, and never h
 | How each connected service is doing | `src/system-state.js` | The overview and System health |
 
 - **A service in a country** needs four things: no ban, a valid licence, Go live, and the switch for the whole world. `serviceNow()` answers for all four.
+- **The first Go live** waits until every needed step under Steps to go live is done. Once a service is open, the button can be pressed again for new licences without that.
+- **A step is known in one of three ways.** The site checked it, the team entered it, or someone signed for it with the name of who did it and where the proof is. Only the first is ever called checked. A signature keeps a fingerprint of what was signed for, such as the legal pages, and the step opens again when that changes.
+- **To add a step,** add an entry to `STEPS` in `src/launch.js`. The top of that file explains the fields.
 - **A switch stopped by hand** stays off at the next Go live, until someone starts it again.
 - **The content calendar** follows the record that was made from it. Opening, moving or cancelling a webinar changes its item. Taking a guide down hides the article. Webinars and newsletters made elsewhere show in the month as well.
 - **Someone who left** and later confirms the newsletter again gets the newsletter only. Other marketing stays closed.

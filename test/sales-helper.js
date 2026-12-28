@@ -3,10 +3,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-export async function start(name) {
+/** gate: true keeps the rule that every step to go live is finished first. Most tests are about something else, so they start without it. */
+export async function start(name, { gate = false } = {}) {
   process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), `wdc-${name}-`));
   Object.assign(process.env, { NODE_ENV: 'test', SITE_URL: `https://${name}.example.test`, APP_SECRET: 'test-only-secret-not-for-use-outside-unit-tests-123456' });
   const { app } = await import('../src/app.js'), d = await import('../src/db.js'), { sha } = await import('../src/security.js');
+  if (!gate) (await import('../src/go-live.js')).setGate(() => []);
   const server = app.listen(0, '127.0.0.1'); await new Promise((r) => server.once('listening', r)); const base = `http://127.0.0.1:${server.address().port}`;
   const session = (kind, id) => { const t = randomUUID(); d.run('INSERT INTO sessions VALUES(?,?,?,?,?)', sha(t), kind, id, 'full', Date.now() + 6e8); return `wdc_${kind}=${t}`; };
   /** A person on the team: what the code sees, and go(url, body) as their browser. */

@@ -9,7 +9,7 @@ export const STATUS = 'You can open an account, use the calculators and talk to 
 export const SETTINGS = {
   languages: 'es,pt,fr,de', languages_checked: '',
   check_large: '10000', check_day: '20000', check_count: '5', proof_on: '1',
-  company_name: 'Whitmore Digital Capital', legal_name: '', postal_address: '', support_email: 'support@whitmoredigitalcapital.com', socials: '', legal_date: '23 December 2026',
+  company_name: 'Whitmore Digital Capital', legal_name: '', postal_address: '', support_email: 'support@whitmoredigitalcapital.com', socials: '', legal_date: '23 December 2026', launch_lawyer: '',
   countries_off: '', switches_stopped: '', min_months: '3', management_fee: '1.5', loan_fee: '1', loan_warn: '130', loan_sale: '115', loan_hours: '48',
   turnstile_site: '', turnstile_secret: '', turnstile_on: '0', google_tag: '', bing_tag: '', indexnow_on: '1', indexnow_key: '',
   shine: '2', market_on: '1', market_coins: 'BTC, ETH, SOL, XRP, ADA, LINK, LTC, USDC', news_on: '1',

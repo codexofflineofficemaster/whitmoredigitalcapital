@@ -47,6 +47,7 @@ import { documentAdmin } from './documents-web.js';
 import { MENU, maySee } from './admin-menu.js';
 import { HELP, helpKey } from './admin-help.js';
 import { startAdmin } from './start-web.js';
+import { launchAdmin, launchCard, launchCount } from './launch-web.js';
 import { WAITING } from './compliance.js';
 import { proofAdmin } from './proof-web.js';
 import { languagesAdmin } from './i18n/admin.js';
@@ -57,7 +58,7 @@ import { isEmail } from './public.js';
 
 export const admin = Router();
 const bare = (_req, title, body, msg) => gate(title, body, msg);
-const COUNT = { ...CONTENT_COUNT, ...SALES_COUNT, ...CRM_COUNT, '/admin/inbox': waitingCount, '/admin/verification': "SELECT count(*) n FROM kyc_cases WHERE status='submitted'", '/admin/compliance': WAITING, '/admin/loans': "SELECT count(*) n FROM money_loans WHERE status IN ('submitted','pledged')", '/admin/fraud': "SELECT count(*) n FROM fraud_alerts WHERE status='open'", '/admin/complaints': "SELECT count(*) n FROM tickets t LEFT JOIN complaints c ON c.ticket_id=t.id WHERE t.category='complaint' AND c.answered IS NULL", '/admin/money': "SELECT (SELECT count(*) FROM money_payouts WHERE status IN ('held','approved'))+(SELECT count(*) FROM money_deposits WHERE credit='review' OR alert IS NOT NULL OR (status='unverified' AND credit='none'))+(SELECT count(*) FROM company_approvers WHERE status='accepted') n", '/admin/chat': `SELECT count(*) n FROM tickets WHERE channel IN ${LIVE} AND status<>'closed' AND wants=1` };
+const COUNT = { '/admin/launch': launchCount, ...CONTENT_COUNT, ...SALES_COUNT, ...CRM_COUNT, '/admin/inbox': waitingCount, '/admin/verification': "SELECT count(*) n FROM kyc_cases WHERE status='submitted'", '/admin/compliance': WAITING, '/admin/loans': "SELECT count(*) n FROM money_loans WHERE status IN ('submitted','pledged')", '/admin/fraud': "SELECT count(*) n FROM fraud_alerts WHERE status='open'", '/admin/complaints': "SELECT count(*) n FROM tickets t LEFT JOIN complaints c ON c.ticket_id=t.id WHERE t.category='complaint' AND c.answered IS NULL", '/admin/money': "SELECT (SELECT count(*) FROM money_payouts WHERE status IN ('held','approved'))+(SELECT count(*) FROM money_deposits WHERE credit='review' OR alert IS NOT NULL OR (status='unverified' AND credit='none'))+(SELECT count(*) FROM company_approvers WHERE status='accepted') n", '/admin/chat': `SELECT count(*) n FROM tickets WHERE channel IN ${LIVE} AND status<>'closed' AND wants=1` };
 const helpBox = (req) => { const k = helpKey(req.baseUrl + req.path); return k && { key: k, text: HELP[k][0], steps: HELP[k][1] }; };
 const show = (req, title, body, msg, actions) => panel(req, {
   title, body, kind: 'admin', help: helpBox(req), logout: '/admin/logout', msg: msg || (req.query.ok ? note('good', 'Saved.') : req.query.gone ? note('good', 'Deleted.') : ''), exact: ['/admin'],
@@ -121,6 +122,7 @@ documentAdmin(admin, { show, table, stopped });
 safetyAdmin(admin, { show, table });
 rulesAdmin(admin, { show, table, stopped });
 startAdmin(admin, { show });
+launchAdmin(admin, { show });
 crmAdmin(admin, { show, table });
 campaignsAdmin(admin, { show, table });
 meetingAdmin(admin, { show });
@@ -144,16 +146,14 @@ const liveChats = () => { const l = all(`SELECT * FROM tickets WHERE channel IN 
 admin.get('/', (req, res) => {
   if (req.query.live) return res.send(req.admin.can('tickets') ? liveChats().toString() : '');
   const n = (s) => one(s).n, month = new Date(Date.now() - 30 * 864e5).toISOString(), can = req.admin.can;
-  const todo = [[!setting('legal_name'), 'The registered legal name is missing from the legal pages.', '/admin/settings', 'settings'], [!setting('postal_address'), 'Newsletters need a postal address in the email. It is never shown on the website.', '/admin/settings', 'settings'], [!setting('support_hours'), 'Customers cannot see your support hours yet.', '/admin/hours', 'settings']].filter(([on, , , p]) => on && can(p));
   const faults = can('settings') ? parts(req.admin).filter((x) => !x.ok) : [];
   const desk = worksHere(req.admin), waiting = desk ? waitingLongest(req.admin) : [];
   const tile = (i, v, t, u, p, warm) => (can(p) || !p) && h`<a class="tile ${warm ? 'warm' : ''}" href="${u}"><span>${icon(i)}</span><div><b>${v}</b><small>${t}</small></div></a>`;
   res.send(show(req, `Hello, ${req.admin.name.split(' ')[0]}`, h`<div class="tiles">${desk && tile('ticket', waitingCount(req.admin), 'waiting for a reply', '/admin/inbox', null, true)}${tile('spark', n("SELECT count(DISTINCT ticket_id) n FROM messages WHERE author='draft'"), 'AI drafts to review', '/admin/inbox', 'tickets')}${tile('people', n('SELECT count(*) n FROM customers'), 'customers', '/admin/customers', 'customers')}${tile('news', n('SELECT count(*) n FROM contacts WHERE confirmed IS NOT NULL AND unsubscribed=0'), 'newsletter readers', '/admin/newsletters', 'contacts')}</div>
-<div class="grid2"><div>${card('Last 30 days', h`<div class="trio">${bars(daily('customers'), 'New customers')}${bars(daily('tickets'), 'New tickets and chats')}</div>`, { more: h`<small>${one('SELECT count(*) n FROM outbox WHERE sent>?', month).n} emails sent</small>` })}
+${launchCard(req.admin)}<div class="grid2"><div>${card('Last 30 days', h`<div class="trio">${bars(daily('customers'), 'New customers')}${bars(daily('tickets'), 'New tickets and chats')}</div>`, { more: h`<small>${one('SELECT count(*) n FROM outbox WHERE sent>?', month).n} emails sent</small>` })}
 ${desk && card('Waiting longest', table(['About', 'From', 'Last message'], waiting.map((t) => [h`<a href="${`/admin/tickets/${t.id}`}">${t.subject}</a>`, t.name, when(t.updated)]), 'Nothing is waiting. New questions will appear here.'), { more: h`<a href="/admin/inbox">Open the inbox</a>` })}</div>
 <div>${can('tickets') && card('Live chat', h`<div id="live-chats">${liveChats()}</div>`, { cls: 'dark', more: h`<a href="/admin/chat">Open the chat app</a>` })}
 ${faults.length > 0 && card('Needs attention', h`<ul class="todo">${faults.map((x) => h`<li><a href="${x.url}">${x.name}: ${x.text}</a></li>`)}</ul>`, { more: h`<a href="/admin/health">System health</a>` })}
-${todo.length > 0 && card('To finish setting up', h`<ul class="todo">${todo.map(([, t, u]) => h`<li><a href="${u}">${t}</a></li>`)}</ul>`)}
 ${can('sales') && dayCard(req.admin)}</div></div>`));
 });
 

@@ -1,14 +1,12 @@
 /** The start page for sales and marketing: what waits, what someone can do in plain words, and what is still missing before anything can be sent. It keeps nothing itself. Every figure comes from the page it links to. */
 import { h } from './html.js';
-import { all, one, now, setting } from './db.js';
+import { one, now } from './db.js';
 import { need } from './auth.js';
 import { card } from './panel.js';
 import { icon } from './art.js';
 import { maySee } from './admin-menu.js';
-import { ownRoutes } from './mail.js';
-import { mailMissing, letterProblem } from './sales-mail.js';
-import { copyBlocks, rules } from './approvals.js';
-import { licences, licenceRuns } from './markets.js';
+import { mailMissing } from './sales-mail.js';
+import { salesSteps } from './launch.js';
 import { anyReal } from './ad-networks.js';
 import { waitingCount } from './desk-web.js';
 import { waitingFor } from './sequences.js';
@@ -37,19 +35,6 @@ const PROMOTE = [
   ['/admin/search', 'Get found on Google and AI', 'What people search for, and where we show up', 'pulse', 'content'],
   ['/admin/channels', 'See where people come from', 'Which adverts, posts and partners work', 'chart', 'sales'],
 ];
-/** What has to be in place before a sales email can leave: name, why, address, permission that opens it, done. */
-function setup() {
-  const reviewers = all('SELECT role,perms FROM admins WHERE disabled=0').filter((a) => a.role === 'super' || JSON.parse(a.perms).includes('rules')).length;
-  return [
-    ['Connect the company email', 'So that emails come from your own address.', '/admin/settings', 'settings', ownRoutes().length > 0],
-    ['Enter the postal address', 'The law asks for it at the end of marketing emails. The website never shows it.', '/admin/settings', 'settings', !!setting('postal_address')],
-    ['Invite a second person to check', 'Words and legal approvals need two people: one writes, another approves. The second person needs the role Compliance staff or Super admin.', '/admin/team', 'super', reviewers > 1],
-    ['Have one email approved', 'Take a ready-made one, and let the second person approve it.', '/admin/inbox/campaigns/ready', 'sales_manage', copyBlocks().some((c) => c.state === 'approved' && !letterProblem(c.text))],
-    ['Enter the licences', 'Choose "Outreach" on the licence of each country where you want to write to people.', '/admin/licences', 'rules', licences().some((l) => licenceRuns(l) && l.services.includes('outreach'))],
-    ['Write down what the lawyer allows', 'For which product, to whom, and in which countries.', '/admin/approvals', 'rules', rules().some((r) => r.effect === 'allow' && r.state === 'confirmed' && (!r.valid_to || r.valid_to >= now().slice(0, 10)))],
-    ['Press Go live', 'The last step. Until then no sales email is sent, so you can prepare campaigns safely. Newsletters are separate, and go out when you send them.', '/admin/go-live', 'super', setting('mail_on') === '1'],
-  ];
-}
 export function startAdmin(admin, { show }) {
   const may = (req, res, next) => (maySee(req.admin, ANY) ? next() : need('sales')(req, res, next));
   admin.get('/start', may, (req, res) => {
@@ -64,7 +49,7 @@ export function startAdmin(admin, { show }) {
     ].filter((x) => x && x[0] > 0);
     const real = anyReal(), tile = ([u, t, d, i, p, network]) => maySee(a, p) && h`<a class="do" href="${u}"><span>${icon(i)}</span><div><b>${t}</b><small>${d}${network && !real && '. Practice only, until a network is connected'}</small></div></a>`;
     const group = (title, l) => { const mine = l.filter((x) => maySee(a, x[4])); return mine.length > 0 && h`<h2>${title}</h2><div class="dos">${mine.map(tile)}</div>`; };
-    const steps = setup(), left = steps.filter((x) => !x[4]).length, last = left === 0 && mailMissing();
+    const steps = salesSteps(), left = steps.filter((x) => !x[4]).length, last = left === 0 && mailMissing();
     const guide = (manages || a.can('rules') || a.can('settings')) && left > 0 && card('Before the first sales email can leave', h`<p>${steps.length - left} of ${steps.length} done. You can do these in any order, and Go live last.</p><progress class="progress" max="${steps.length}" value="${steps.length - left}">${steps.length - left} of ${steps.length}</progress>
 <ul class="ready">${steps.map(([t, why, u, p, done]) => h`<li class="${done ? 'done' : ''}"><span class="tick">${icon('check')}</span><div><b>${done ? t : maySee(a, p) ? h`<a href="${u}">${t}</a>` : t}</b><small>${done ? 'Done' : `${why}${maySee(a, p) ? '' : ' Someone with that permission does this.'}`}</small></div></li>`)}</ul>`);
     res.send(show(req, 'Sales and marketing', h`${waits.length > 0 ? h`<div class="tiles">${waits.map(([v, t, u, i]) => h`<a class="tile warm" href="${u}"><span>${icon(i)}</span><div><b>${v}</b><small>${t}</small></div></a>`)}</div>` : h`<p class="note good">Nothing is waiting for you.</p>`}

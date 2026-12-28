@@ -1,5 +1,5 @@
 /**
- * Tables for the rules of the sales department: licences, legal approvals, wording, consent, opt-outs, the stop button and the log.
+ * Tables for the rules of the sales department: licences, legal approvals, wording, consent, opt-outs, the stop button, the log, and who signed for a step to go live.
  * Everything here can run again without harm, so it runs at every start and takes no number in STEPS. The formats are described in docs/sales-records.md.
  */
 export function rulesSchema(db) {
@@ -14,6 +14,9 @@ CREATE TABLE IF NOT EXISTS licences(id INTEGER PRIMARY KEY AUTOINCREMENT, countr
 CREATE UNIQUE INDEX IF NOT EXISTS i_licence_one ON licences(country,region,regulator,number) WHERE state='active';
 ${kept('licences')}${fixed('licences', ['id', 'country', 'region', 'regulator', 'number', 'version', 'services', 'valid_from', 'expires', 'evidence', 'recorded_by', 'recorded'])}
 CREATE TRIGGER IF NOT EXISTS licences_over BEFORE UPDATE ON licences WHEN OLD.state<>'active' BEGIN SELECT RAISE(ABORT,'immutable record'); END;
+CREATE TABLE IF NOT EXISTS launch_signs(id INTEGER PRIMARY KEY AUTOINCREMENT, step TEXT NOT NULL, person TEXT NOT NULL, proof TEXT NOT NULL, day TEXT NOT NULL, print TEXT NOT NULL,
+  admin_id INTEGER NOT NULL, who TEXT NOT NULL, created TEXT NOT NULL, undone TEXT, undone_by TEXT);
+${kept('launch_signs')}${fixed('launch_signs', ['id', 'step', 'person', 'proof', 'day', 'print', 'admin_id', 'who', 'created'])}
 CREATE TABLE IF NOT EXISTS market_services(country TEXT NOT NULL, service TEXT NOT NULL, opened TEXT NOT NULL, opened_by INTEGER NOT NULL, PRIMARY KEY(country,service));
 CREATE TABLE IF NOT EXISTS country_bans(id INTEGER PRIMARY KEY AUTOINCREMENT, country TEXT NOT NULL, banned INTEGER NOT NULL CHECK(banned IN (0,1)), reason TEXT NOT NULL, source TEXT NOT NULL, admin_id INTEGER NOT NULL, created TEXT NOT NULL);
 ${kept('country_bans')}${fixed('country_bans', ['id', 'country', 'banned', 'reason', 'source', 'admin_id', 'created'])}
