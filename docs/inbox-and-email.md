@@ -18,14 +18,14 @@ One person or AI answers, never both. `src/ownership.js` is the only place that 
 
 ## The inbox
 
-**Inbox** shows contact forms, chats, emails and booked calls about sales. Messages stay on their ticket. A row in `inbox` links the ticket or call to a person and a deal.
+**Inbox** shows contact forms, chats, emails and booked meetings about sales. Messages stay on their ticket. A row in `inbox` links the ticket or booking to a person and a deal.
 
 - Plain rules sort each message: interested, question, not now, wrong person, stop, complaint. They work while every AI is off, and a person can correct them. AI may help to sort only when the mode is not Manual.
 - **Stop** closes every channel. A complaint moves to Complaints and fraud to Security.
 - A complaint, a legal or tax question, distress, money already sent and suspected fraud stop AI and pause all selling to that person. Asking for a person only stops AI.
 - After `inbox_hours` (4) without an answer, the one who handles it gets a reminder, and later the managers do. AI does not start because a person is slow.
 - AI sends only **reviewed answers**: approved texts, chosen by phrases. That needs the mode AI-run, a deal that AI handles, one clear question, and a yes from `mayContact()`. In Assisted mode the text is laid ready for a person.
-- The brief is at `/admin/crm/brief/meeting/<id>` and `/admin/crm/brief/call/<id>`. Other parts add to it with `addToBrief()` in `src/inbox.js`.
+- The brief is at `/admin/crm/brief/meeting/<id>`, and `/admin/crm/brief/call/<id>` for a booking from the old website page. Other parts add to it with `addToBrief()` in `src/inbox.js`.
 
 The sorting rules know English, and the words for stop, complaint and a few others in Spanish, Portuguese, French and German. Anything else counts as a question, so a person reads it.
 
@@ -55,7 +55,7 @@ Resend asks that every receiver agreed first, so each person needs a recorded co
 
 | Table | One row is |
 |---|---|
-| `inbox` | a conversation or a booked call, with its label and risk |
+| `inbox` | a conversation, or a booking from the old website page, with its label and risk |
 | `inbox_questions` | a question that someone asked, and whether it was answered |
 | `ai_handbacks` | one time that a person gave work back to AI |
 | `reviewed_answers` | the phrases for one approved text |

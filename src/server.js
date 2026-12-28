@@ -23,9 +23,7 @@ import { planDue } from './planner.js';
 import { work } from './jobs.js';
 import { report } from './health.js';
 import { leadsDue, leadsRestart } from './lead-sources.js';
-import { remindCalls } from './calls.js';
-import { sendTexts, remindByText, remindMeetings } from './texts.js';
-import { callsAfterRestart, closeOldCalls, forgetRecordings, forgetEvents as forgetPhone } from './phone.js';
+import { remindMeetings, carryBookings } from './meetings.js';
 import { syncCalendars } from './calendars.js';
 import { sendSeries } from './series.js';
 import { askForReviews } from './reviews.js';
@@ -52,10 +50,9 @@ const every = (ms, f) => setInterval(() => Promise.resolve(f()).catch((e) => con
 every(5e3, flushOutbox);
 every(60e3, () => pollInbox({ openTicket, addMessage, answer, replied, bounced }));
 every(60e3, sendDue);
-afterRestart(); callsAfterRestart(); contentRestart(); leadsRestart();
-for (const f of [remindTeam, countCustomers, syncLeads, remindRecords, remindCalls, remindMeetings, remindByText, closeOldCalls, remindWebinars, sendSeries, gather, endHandbacks, chase, runMail]) every(60e3, f);
-every(30e3, sendTexts); every(5 * 60e3, syncCalendars);
-every(36e5, forgetRecordings); every(36e5, forgetPhone);
+afterRestart(); carryBookings(); contentRestart(); leadsRestart();
+for (const f of [remindTeam, countCustomers, syncLeads, remindRecords, remindMeetings, remindWebinars, sendSeries, gather, endHandbacks, chase, runMail]) every(60e3, f);
+every(5 * 60e3, syncCalendars);
 every(60e3, publishDue); every(60e3, watchAdverts);
 every(60e3, planDue); every(20e3, () => work('app'));
 // Work that waits for an AI provider has a process of its own. If it stops, it starts again, later each time it stops quickly.

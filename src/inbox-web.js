@@ -19,7 +19,7 @@ import * as C from './crm.js';
 import * as I from './inbox.js';
 
 const fail = (m, status = 400) => { throw Object.assign(new Error(m), { status }); };
-export const channelOf = (t) => CHANNELS[t.channel]?.name || { email: 'Email', web: 'Contact form', account: 'Customer account', sms: 'Text message', call: 'Phone call' }[t.channel] || t.channel;
+export const channelOf = (t) => CHANNELS[t.channel]?.name || { email: 'Email', web: 'Contact form', account: 'Customer account' }[t.channel] || t.channel;
 /** The tabs over every page of the inbox. The email pages are in src/campaigns-web.js. */
 const TABS = [['/admin/inbox', 'Conversations'], ['/admin/inbox/approve', 'Approve emails'], ['/admin/inbox/campaigns', 'Email campaigns'], ['/admin/inbox/answers', 'Reviewed answers'], ['/admin/inbox/service', 'Email service']];
 export const tabs = (on) => h`<nav class="seg crm-tabs" aria-label="Inbox">${TABS.map(([u, t]) => h`<a href="${u}" ${raw(u === on ? 'aria-current="page"' : '')}>${t}</a>`)}</nav>`;
@@ -41,9 +41,9 @@ export function inboxAdmin(admin, { show, table }) {
     I.gather();
     const f = Object.hasOwn(FILTERS, req.query.show) ? req.query.show : 'open', label = Object.hasOwn(LABELS, req.query.label) ? req.query.label : '', a = req.admin;
     const list = all(`${ROWS} WHERE ${HERE} AND ${MAY(a)} ${f === 'open' ? "AND (t.status='open' OR (c.status='booked' AND c.starts>strftime('%Y-%m-%dT%H:%M:%fZ','now')))" : f === 'mine' ? `AND (t.assigned=${a.id} OR c.host=${a.id} OR EXISTS(SELECT 1 FROM crm_deals d WHERE d.id=i.deal_id AND d.owner_id=${a.id}))` : ''} ${label ? 'AND i.label=?' : ''} ORDER BY (i.risk IS NOT NULL AND t.status='open') DESC,coalesce(t.updated,i.created) DESC LIMIT 300`, ...(label ? [label] : []));
-    res.send(show(req, 'Inbox', h`${tabs('/admin/inbox')}<p>Contact forms, chats, emails and booked calls about sales, in one place. ${a.can('tickets') ? 'Other questions are under Tickets.' : ''}</p>
+    res.send(show(req, 'Inbox', h`${tabs('/admin/inbox')}<p>Contact forms, chats, emails and booked meetings about sales, in one place. ${a.can('tickets') ? 'Other questions are under Tickets.' : ''}</p>
 <form class="bar crm-find">${select('Show', 'show', Object.entries(FILTERS), f)}${select('Kind', 'label', [['', 'All'], ...Object.entries(LABELS)], label)}<button class="btn small">Show</button></form>
-${table(['From', 'About', 'Kind', 'Through', 'Who answers', 'Last message'], list.map((x) => [h`<a href="/admin/inbox/${x.id}">${x.pname || x.tname || x.lname || 'Not given'}</a>`, x.subject || x.topic || 'A call', h`${tag(x)}${x.risk && h`<br><small class="late tag">${RISKS[x.risk]?.name}</small>`}`, x.call_id ? 'Booked call' : channelOf(x), x.call_id ? speak(x.starts, office()) : responder(active({ ticket: x.ticket_id }), x), when(x.said || x.created)]), 'Nothing waits here.')}`, '', h``));
+${table(['From', 'About', 'Kind', 'Through', 'Who answers', 'Last message'], list.map((x) => [h`<a href="/admin/inbox/${x.id}">${x.pname || x.tname || x.lname || 'Not given'}</a>`, x.subject || x.topic || 'A meeting', h`${tag(x)}${x.risk && h`<br><small class="late tag">${RISKS[x.risk]?.name}</small>`}`, x.call_id ? 'Booked meeting' : channelOf(x), x.call_id ? speak(x.starts, office()) : responder(active({ ticket: x.ticket_id }), x), when(x.said || x.created)]), 'Nothing waits here.')}`, '', h``));
   });
 
   // ---- Reviewed answers
@@ -56,14 +56,14 @@ ${boss && card('Add or change phrases', texts.length ? h`<form method="post" act
   admin.get('/inbox/answers', may, (req, res) => res.send(answers(req)));
   admin.post('/inbox/answers', may, manager, trying(answers, (req) => { I.saveAnswer(req.body, req.admin); audit(req.admin, 'Changed a reviewed answer', `Text ${Number(req.body.number)}`); return '/admin/inbox/answers?ok=1'; }));
 
-  // ---- One conversation, or one booked call
+  // ---- One conversation, or one booked meeting
   const find = (req) => one(`${ROWS} WHERE i.id=? AND ${HERE} AND ${MAY(req.admin)}`, Number(req.params.id) || 0);
   const missing = (req) => show(req, 'Not found', h`${tabs('')}<p>This conversation is gone, moved to complaints or security, or belongs to a colleague.</p>`, '', h``);
   const conversation = (req, msg) => {
     const x = find(req); if (!x) return missing(req);
     const a = req.admin, p = x.person_id && C.getPerson(x.person_id), d = x.deal_id && C.getDeal(x.deal_id), url = `/admin/inbox/${x.id}`, who = p && C.maySeePerson(a, p.id) ? h`<a href="/admin/crm/people/${p.id}">${p.name}</a>` : x.pname || x.tname || x.lname;
     const facts = (more) => card('About them', h`<dl class="facts"><div><dt>Name</dt><dd>${who}</dd></div>${d && h`<div><dt>Deal</dt><dd>${productName(d.line)}, ${C.STAGES[d.stage]}</dd></div>`}${p && h`<div><dt>Contact</dt><dd>${p.opted_out ? 'They asked us to stop, on every channel' : p.paused ? 'Selling is paused' : 'Allowed when the rules allow it'}</dd></div>`}${more || ''}</dl>`);
-    if (x.call_id) return show(req, 'Booked call', h`${tabs('')}<div class="grid2"><div>${card('Call', h`<p>${speak(x.starts, office())}. ${{ booked: 'It is booked.', done: 'It took place.', missed: 'It was missed.', cancelled: 'It was cancelled.' }[x.cstatus]}</p><p>${x.topic}</p><p><a class="btn" href="/admin/crm/brief/call/${x.call_id}">Read the brief</a></p>`)}</div><div>${facts()}</div></div>`, msg, h``);
+    if (x.call_id) return show(req, 'Booked meeting', h`${tabs('')}<div class="grid2"><div>${card('Meeting', h`<p>${speak(x.starts, office())}. ${{ booked: 'It is booked.', done: 'It took place.', missed: 'It was missed.', cancelled: 'It was cancelled.' }[x.cstatus]}</p><p>${x.topic}</p><p><a class="btn" href="/admin/crm/brief/call/${x.call_id}">Read the brief</a></p>`)}</div><div>${facts()}</div></div>`, msg, h``);
     const t = one('SELECT * FROM tickets WHERE id=?', x.ticket_id), now = active({ ticket: t.id }), said = history(t.id, true), draft = said.findLast((m) => m.author === 'draft'), open = I.openQuestions(null, t.id), last = said.findLast((m) => m.author === 'customer' && !m.intake), hit = last && I.suggest(last.body, d?.line), mine = now.kind === 'person' && now.id === a.id, free = !now.id || mine;
     const gate = d && !p.opted_out ? mayContact(d.id, 'email', null, undefined, { actor: { kind: 'person', id: a.id }, save: false }) : null, items = p ? all("SELECT * FROM outreach_items WHERE person_id=? AND state IN ('sent','unknown') ORDER BY created DESC LIMIT 20", p.id) : [], others = p ? all(`${ROWS} WHERE i.person_id=? AND i.id<>? AND ${HERE} AND ${MAY(a)} ORDER BY i.id DESC LIMIT 20`, p.id, x.id) : [];
     const h_ = now.handback, day = wall(workday(7), office()).slice(0, 10), rev = h`<input type="hidden" name="rev" value="${now.rev}">`;
@@ -76,7 +76,7 @@ ${gate && !gate.allowed && h`<details class="edit"><summary>You can answer their
 ${now.kind === 'person' || now.hold ? h`<details class="edit"><summary>Return to AI</summary><form method="post" action="${url}" class="form"><input type="hidden" name="do" value="back">${rev}${field('What should AI do next?', 'goal', { attrs: 'maxlength="500"' })}${area('What it may not do', 'limits', '', { rows: 2, optional: true })}${area('What was agreed so far', 'summary', '', { rows: 3, hint: 'AI reads this, so that it does not ask again.' })}${field('Until', 'until', { type: 'date', value: day, hint: `At most ${LONGEST} days` })}<button class="btn">Return to AI</button></form></details>` : ''}`)}
 ${card('Kind', h`<p>${tag(x)}${x.label_by && h` <small>Set by ${x.label_by}</small>`}</p><form method="post" action="${url}" class="bar"><input type="hidden" name="do" value="label">${select('Correct it', 'label', Object.entries(LABELS).filter(([k]) => k !== 'booking'), x.label)}<button class="btn small">Save</button></form><p class="fine">Stop closes every channel for this person. Complaint moves this to complaints.</p>`)}
 ${facts(h`<div><dt>Through</dt><dd>${channelOf(t)}, ${ref(t.id)}</dd></div>`)}${!p && t.email && h`<form method="post" action="${url}"><button class="btn small" name="do" value="person">Add to customer records</button></form>`}
-${card('Open questions', open.length ? h`<ul>${open.map((q) => h`<li>${q.text}</li>`)}</ul>` : h`<p>None.</p>`)}${items.length > 0 && card('Messages we sent', h`<ul class="trail-log">${items.map((m) => h`<li class="said">${I.fillName(m.text, p.name)}<small>${STATES[m.state]}, ${when(m.sent || m.updated)}. <a href="/admin/outreach/message/${m.id}">Everything about it</a></small></li>`)}</ul>`)}${others.length > 0 && card('Other conversations', h`<ul>${others.map((o) => h`<li><a href="/admin/inbox/${o.id}">${o.subject || 'A booked call'}</a> ${tag(o)}</li>`)}</ul>`)}</div></div>`, msg, h``);
+${card('Open questions', open.length ? h`<ul>${open.map((q) => h`<li>${q.text}</li>`)}</ul>` : h`<p>None.</p>`)}${items.length > 0 && card('Messages we sent', h`<ul class="trail-log">${items.map((m) => h`<li class="said">${I.fillName(m.text, p.name)}<small>${STATES[m.state]}, ${when(m.sent || m.updated)}. <a href="/admin/outreach/message/${m.id}">Everything about it</a></small></li>`)}</ul>`)}${others.length > 0 && card('Other conversations', h`<ul>${others.map((o) => h`<li><a href="/admin/inbox/${o.id}">${o.subject || 'A booked meeting'}</a> ${tag(o)}</li>`)}</ul>`)}</div></div>`, msg, h``);
   };
   admin.get('/inbox/:id', may, (req, res) => { const ok = find(req); res.status(ok ? 200 : 404).send(ok ? conversation(req) : missing(req)); });
   admin.post('/inbox/:id', may, trying(conversation, async (req) => {
@@ -91,7 +91,7 @@ ${card('Open questions', open.length ? h`<ul>${open.map((q) => h`<li>${q.text}</
     return `${at}?ok=1`;
   }));
 
-  // ---- The brief before a call or a meeting
+  // ---- The brief before a meeting
   admin.get('/crm/brief/:kind/:id', may, (req, res) => {
     const b = ['call', 'meeting'].includes(req.params.kind) && I.brief(req.params.kind, req.params.id), a = req.admin;
     if (!b || !(C.isManager(a) || b.meeting.host === a.id || (b.person ? C.maySeePerson(a, b.person.id) : !b.meeting.host))) return res.status(404).send(show(req, 'Not found', h`<p>This meeting is gone, or it belongs to a colleague.</p>`, '', h``));

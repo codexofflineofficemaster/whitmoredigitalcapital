@@ -7,21 +7,20 @@
 | Shared inbox, email campaigns and meeting briefs (see [inbox-and-email.md](inbox-and-email.md)) | `/admin/inbox` | |
 | Licences, Go live, banned countries, approvals, wording and the stop button | `/admin/go-live`, `/admin/licences`, `/admin/bans`, `/admin/approvals`, `/admin/wording`, `/admin/outreach` | |
 | Lead sources, lists with consent, partners and supplier terms (see [lead-sourcing.md](lead-sourcing.md)) | `/admin/leads`, `/admin/supplier-terms` | |
-| Booked calls | `/admin/calls` | `/book-a-call` |
-| Phone calls, texts, meeting setup and notes, call quality (see [calls-and-meetings.md](calls-and-meetings.md)) | `/admin/phone`, `/admin/phone/settings`, `/admin/meetings`, `/admin/quality` | `/meeting/…`, a private link |
+| Meetings: who handles what, calendars and notes (see [meetings.md](meetings.md)) | `/admin/meetings` | `/meeting/…`, a private link |
 | Webinars | `/admin/webinars` | `/webinars` |
 | Reviews | `/admin/reviews` | `/reviews`, written at `/account/review` |
 | Channel report, tagged links, advertising spend | `/admin/channels` | |
 | Daily plan, suggestions, queue, AI roles and the six reports (see [automation-and-reports.md](automation-and-reports.md)) | `/admin/today`, `/admin/reports` | `/partner/…`, a private link |
 | Welcome and follow-up emails | `/admin/series` | |
 
-The Email series page uses the "Newsletters, email series and contacts" permission. The others use "Enquiries, calls, webinars, reviews and channel reports".
+The Email series page uses the "Newsletters, email series and contacts" permission. The others use "Enquiries, meetings, webinars, reviews and channel reports".
 
 ## Before the site opens
 
-1. Set the time zone and hours on the Calls page. They start as Monday to Friday, 9:00 to 17:00, New York time.
+1. Set the time zone of the office under Meeting setup. It starts as New York.
 2. Add the sending server and postal address in Settings. Email series and review requests wait until both are there. Reminders wait for a way to send email.
-3. Set "Email your team about new tickets at" in Settings. Alerts about calls and follow-ups go there when nobody handles the enquiry.
+3. Set "Email your team about new tickets at" in Settings. Alerts about follow-ups go there when nobody handles the enquiry.
 
 ## For developers
 

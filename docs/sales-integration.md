@@ -19,9 +19,9 @@ Both sides were kept everywhere. Where the order matters:
 
 | File | Choice |
 |---|---|
-| `src/db.js` | All tables, in the order rules, customer records, content, leads, enquiries, phone, inbox, automation. The list of secret settings is the union of all |
-| `src/app.js` | `/hooks` takes `hooks, phoneHooks, moneyHook, mailHook` |
-| `src/server.js` | All timed jobs. At a start: `afterRestart, callsAfterRestart, contentRestart, leadsRestart` |
+| `src/db.js` | All tables, in the order rules, customer records, content, leads, enquiries, meetings, inbox, automation. The list of secret settings is the union of all |
+| `src/app.js` | `/hooks` takes `hooks, moneyHook, mailHook` |
+| `src/server.js` | All timed jobs. At a start: `afterRestart, carryBookings, contentRestart, leadsRestart` |
 | `src/admin.js` | All menu entries. The numbers beside the menu join `CONTENT_COUNT, SALES_COUNT, CRM_COUNT, INBOX_COUNT, TODAY_COUNT` |
 | `src/crm-web.js` | The meetings card of phase 6, with the link "Brief" of phase 3 |
 | `src/tickets.js` | A social post is not sent by email (phase 7), and an email by AI is marked, so that taking over can still stop it (phase 4) |
@@ -35,11 +35,11 @@ New in this branch: `whole()` in `src/crm.js` takes the write lock at once, beca
 
 ## The acceptance cases (page 25)
 
-"Passed" means: in the automatic tests, on sample data, with simulated email and phone. **None of them was run on the deployed system.**
+"Passed" means: in the automatic tests, on sample data, with simulated email. **None of them was run on the deployed system.**
 
 | Case | Result |
 |---|---|
-| 1. Nothing is sent, called, advertised or published without an approval, also by an admin or a job | Passed |
+| 1. Nothing is sent, advertised or published without an approval, also by an admin or a job | Passed |
 | 2. A permission runs out while a message waits | Passed |
 | 3. Unknown country, closed country and audience each have their own explanation | Passed |
 | 4. One changed word goes back to review | Passed |
@@ -57,6 +57,6 @@ New in this branch: `whole()` in `src/crm.js` takes the write lock at once, beca
 ## Still to do before Go live
 
 - An outside security review (case 14), and the acceptance cases once more on the server.
-- A trial with the real email, phone, calendar, advert and AI services. Each was built from its documentation and tested only with stand-ins.
-- The licence details, the legal approvals and the written permissions of the suppliers. See [sales-records.md](sales-records.md), [calls-and-meetings.md](calls-and-meetings.md), [inbox-and-email.md](inbox-and-email.md), [content-and-ads.md](content-and-ads.md) and [lead-sourcing.md](lead-sourcing.md).
+- A trial with the real email, calendar, advert and AI services. Each was built from its documentation and tested only with stand-ins.
+- The licence details, the legal approvals and the written permissions of the suppliers. See [sales-records.md](sales-records.md), [meetings.md](meetings.md), [inbox-and-email.md](inbox-and-email.md), [content-and-ads.md](content-and-ads.md) and [lead-sourcing.md](lead-sourcing.md).
 - A native reader for the risk texts and the wording rules in Spanish, Portuguese, French and German.

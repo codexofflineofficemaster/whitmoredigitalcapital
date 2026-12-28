@@ -43,7 +43,7 @@ function count(day, channel, campaign, n) {
   return name;
 }
 export function arrive(req, _res, next) {
-  if (req.method !== 'GET' || req.customer || req.admin || !(req.get('accept') || '').includes('text/html') || ROBOT.test(req.get('user-agent') || 'bot') || /^\/(admin|account|chat|hooks|verify|reset|unsubscribe|newsletter|call|webinars\/place)(\/|$)/.test(req.path)) return next();
+  if (req.method !== 'GET' || req.customer || req.admin || !(req.get('accept') || '').includes('text/html') || ROBOT.test(req.get('user-agent') || 'bot') || /^\/(admin|account|chat|hooks|verify|reset|unsubscribe|newsletter|call|meeting|webinars\/place)(\/|$)/.test(req.path)) return next();
   const k = who(req), old = seen.get(k), fresh = old?.until > Date.now() ? old : null, got = classify(req.query, req.get('referer'));
   if (!fresh && seen.size < 50000) {
     const day = now().slice(0, 10);
@@ -58,11 +58,11 @@ export function arrive(req, _res, next) {
 export function sourceOf(req) { const v = seen.get(who(req)); return v && v.until > Date.now() ? { channel: v.channel, campaign: v.campaign } : { channel: 'direct', campaign: '' }; }
 export const heardOf = (v) => (Object.hasOwn(HEARD, v) ? v : null);
 
-/** One thing somebody did, with where they came from. kind: newsletter, enquiry, call, webinar, account or customer. */
+/** One thing somebody did, with where they came from. kind: newsletter, enquiry, webinar, account or customer. */
 export const touch = (kind, src, { customerId = null, leadId = null, heard = null } = {}) =>
   run('INSERT INTO sales_touches(kind,channel,campaign,heard,customer_id,lead_id,created) VALUES(?,?,?,?,?,?,?)', kind, src.channel, src.campaign || '', heard, customerId, leadId, now());
 
-export const KINDS = ['newsletter', 'enquiry', 'call', 'webinar', 'account', 'customer'];
+export const KINDS = ['newsletter', 'enquiry', 'webinar', 'account', 'customer'];
 /** months: a list such as ['2026-11', '2026-12']. */
 export function channelReport(months) {
   const from = months[0], to = months.at(-1), rows = Object.fromEntries(Object.keys(CHANNELS).map((c) => [c, { channel: c, visits: 0, spend: 0, ...Object.fromEntries(KINDS.map((k) => [k, 0])) }]));

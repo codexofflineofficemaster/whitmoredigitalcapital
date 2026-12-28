@@ -1,12 +1,12 @@
 /**
- * Tables for sales and marketing: enquiries, follow-ups, calls, email series, reviews, webinars and where people came from.
+ * Tables for sales and marketing: enquiries, follow-ups, email series, reviews, webinars and where people came from.
  * Everything here can run again without harm, so it runs at every start and does not take a number in STEPS.
  * That keeps it independent of the other schema steps, whichever of them reaches a server first.
  */
 import { TEMPLATES } from './defaults.js';
 import { SERIES } from './series-copy.js';
 
-export const SALES_TEMPLATES = ['call_booked', 'call_reminder', 'call_cancelled', 'sales_alert', 'webinar_joined', 'webinar_reminder', 'webinar_note', 'review_ask'];
+export const SALES_TEMPLATES = ['meeting_booked', 'meeting_reminder', 'meeting_cancelled', 'sales_alert', 'webinar_joined', 'webinar_reminder', 'webinar_note', 'review_ask'];
 export function salesSchema(db) {
   db.exec(`
 CREATE TABLE IF NOT EXISTS sales_leads(id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT NOT NULL, company TEXT, phone TEXT,
@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS sales_events(id INTEGER PRIMARY KEY, lead_id INTEGER 
   note INTEGER NOT NULL DEFAULT 0, admin_id INTEGER, ticket_id INTEGER, created TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS sales_tasks(id INTEGER PRIMARY KEY, lead_id INTEGER NOT NULL REFERENCES sales_leads(id) ON DELETE CASCADE, title TEXT NOT NULL,
   due TEXT NOT NULL, owner INTEGER, done TEXT, reminded TEXT, created TEXT NOT NULL);
+-- Bookings that people made on the website until December 2026. Nothing is added any more.
 CREATE TABLE IF NOT EXISTS sales_calls(id INTEGER PRIMARY KEY, lead_id INTEGER NOT NULL REFERENCES sales_leads(id) ON DELETE CASCADE, starts TEXT NOT NULL, minutes INTEGER NOT NULL,
   zone TEXT NOT NULL, phone TEXT, topic TEXT, status TEXT NOT NULL DEFAULT 'booked' CHECK(status IN ('booked','cancelled','done','missed')),
   moves INTEGER NOT NULL DEFAULT 0, day_sent INTEGER NOT NULL DEFAULT 0, hour_sent INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL);
@@ -35,7 +36,6 @@ CREATE TABLE IF NOT EXISTS sales_touches(id INTEGER PRIMARY KEY, kind TEXT NOT N
 CREATE TABLE IF NOT EXISTS sales_spend(month TEXT NOT NULL, channel TEXT NOT NULL, amount REAL NOT NULL, PRIMARY KEY(month,channel));
 CREATE INDEX IF NOT EXISTS i_sales_due ON sales_tasks(due) WHERE done IS NULL; CREATE INDEX IF NOT EXISTS i_sales_run ON sales_runs(next_at) WHERE status='active';
 CREATE INDEX IF NOT EXISTS i_sales_touch ON sales_touches(created);`);
-  // Two people can each hold a call at the same time, but nobody holds two. A call without a host counts as one more person.
   if (!db.prepare('PRAGMA table_info(sales_calls)').all().some((c) => c.name === 'host')) db.exec('ALTER TABLE sales_calls ADD COLUMN host INTEGER');
   db.exec("DROP INDEX IF EXISTS i_call_once; CREATE UNIQUE INDEX IF NOT EXISTS i_call_host ON sales_calls(coalesce(host,0),starts) WHERE status='booked'");
   for (const k of SALES_TEMPLATES) db.prepare('INSERT OR IGNORE INTO templates VALUES(?,?,?)').run(k, TEMPLATES[k].subject, TEMPLATES[k].body);

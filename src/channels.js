@@ -4,7 +4,7 @@
  */
 import { all, one, run, now, lock, setting } from './db.js';
 
-export const CHANNELS = { chat: { name: 'Website chat' }, telegram: { name: 'Telegram', outside: true }, whatsapp: { name: 'WhatsApp', outside: true }, sms: { name: 'Text message', outside: true }, call: { name: 'Phone call', outside: true } };
+export const CHANNELS = { chat: { name: 'Website chat' }, telegram: { name: 'Telegram', outside: true }, whatsapp: { name: 'WhatsApp', outside: true } };
 export const LIVE = `(${Object.keys(CHANNELS).map((k) => `'${k}'`).join(',')})`;
 export const outside = (channel) => !!CHANNELS[channel]?.outside;
 export const channelName = (channel) => CHANNELS[channel]?.name || channel;

@@ -1,5 +1,5 @@
 /**
- * The shared inbox for sales. It adds nothing of its own to a conversation: messages stay on the ticket, and a row in `inbox` links the ticket or the booked call to a person and a deal.
+ * The shared inbox for sales. It adds nothing of its own to a conversation: messages stay on the ticket, and a row in `inbox` links the ticket or the meeting they booked to a person and a deal.
  * Everything works while every AI is off. src/ownership.js decides who answers.
  */
 import { all, one, run, now, lock, setting } from './db.js';
@@ -8,7 +8,7 @@ import * as C from './crm.js';
 import { active, mayAnswer, needPerson, takeOver } from './ownership.js';
 import { addMessage, answer, history, sendReply, ref, tellTeam } from './tickets.js';
 import { CHANNELS, aiBarred, blocked } from './channels.js';
-import { codeOf, suppress, leave } from './suppression.js';
+import { codeOf, normal, suppress, leave } from './suppression.js';
 import { sort, lineIn, questionsIn, LABELS, RISKS } from './sort.js';
 import { checkClaims } from './claims.js';
 import { askFor } from './ai-roles.js';
@@ -52,7 +52,7 @@ export function connect(id, known = {}) {
   }
   if (!p && !asks && !old) return undefined;
   const linkedDeal = known.deal || old?.deal_id, deal = p ? (linkedDeal && C.getDeal(linkedDeal)) || (line && C.dealsOf(p.id).find((d) => d.line === line && !['customer', 'closed'].includes(d.stage))) || C.openDeal(p.id) || (asks ? C.getDeal(C.addDeal(p.id, line || 'education', { company: p.company_id }).id) : null) : null;
-  const sales = asks || campaign || ['sms', 'call'].includes(t.channel) || old?.sales ? 1 : 0;
+  const sales = asks || campaign || old?.sales ? 1 : 0;
   if (old) run('UPDATE inbox SET person_id=?,deal_id=?,campaign_id=coalesce(?,campaign_id),sales=? WHERE id=?', p?.id ?? null, deal?.id ?? null, campaign, sales, old.id);
   else run('INSERT INTO inbox(ticket_id,person_id,deal_id,sales,campaign_id,created,updated) VALUES(?,?,?,?,?,?,?)', id, p?.id ?? null, deal?.id ?? null, sales, campaign, now(), now());
   const row = rowOf(id);
@@ -113,10 +113,12 @@ function react(row, s) {
 on('message', (id) => take(id));
 /** An email answers one of our own, also when it comes from another address. */
 export function replied(ticketId, itemId) { const x = getItem(itemId); if (!x) return undefined; if (ticket(ticketId)?.category === 'support') run("UPDATE tickets SET category='sales' WHERE id=?", ticketId); return take(ticketId, { person: x.person_id, deal: x.deal_id, campaign: Number(x.campaign) || null }); }
+// One word is enough. It counts for every address, and also for a number we do not know.
+on('stop', ({ phone }) => { const n = normal('phone', `+${phone}`); if (!n) return; suppress('phone', n, { reason: 'They asked us to stop', source: 'WhatsApp' }); C.optOutAddress('phone', n, 'They wrote STOP. WhatsApp.'); });
 on('merged', ({ kind, from, into }) => {
   if (kind === 'deal') { for (const x of ['inbox', 'ai_handbacks']) run(`UPDATE ${x} SET deal_id=? WHERE deal_id=?`, into, from); run('UPDATE OR IGNORE campaign_people SET deal_id=? WHERE deal_id=?', into, from); } else { run('UPDATE inbox SET person_id=? WHERE person_id=?', into, from); run('UPDATE OR IGNORE campaign_people SET person_id=? WHERE person_id=?', into, from); }
 });
-/** Conversations and booked calls that are not in the inbox yet, such as one whose enquiry was saved a moment later. */
+/** Conversations and earlier bookings that are not in the inbox yet, such as one whose enquiry was saved a moment later. */
 export function gather() {
   C.syncLeads();
   const since = new Date(Date.now() - 2 * 864e5).toISOString();
@@ -156,7 +158,7 @@ export function reply(row, admin, text, { rev, done = 'all' } = {}) {
   C.whole(() => {
     if (!(a.kind === 'person' && a.id === admin.id) || t.wants || t.hold) takeOver({ ticket: t.id }, admin, a.rev);
     settle(t.id, done, admin.name); sendReply(ticket(t.id), 'agent', body, admin.id, `${admin.name}\n${setting('company_name')}`);
-    record({ actor: `admin:${admin.id}`, action: 'reply', outcome: 'sent', reasons: [{ code: 'reply', reason: 'An answer to their own message.' }], person: row.person_id, deal: row.deal_id, channel: t.channel === 'whatsapp' || t.channel === 'sms' ? t.channel : t.channel === 'call' ? 'call' : 'email' });
+    record({ actor: `admin:${admin.id}`, action: 'reply', outcome: 'sent', reasons: [{ code: 'reply', reason: 'An answer to their own message.' }], person: row.person_id, deal: row.deal_id, channel: t.channel === 'whatsapp' ? 'whatsapp' : 'email' });
   });
 }
 export const reviewedAnswers = () => all("SELECT r.*,c.id copy_id,c.name,c.product,c.language,c.text,c.version FROM reviewed_answers r JOIN copy_blocks c ON c.number=r.copy_number AND c.state='approved' ORDER BY c.name");
@@ -212,7 +214,7 @@ export const NEVER = ['A return, a profit or a price in the future.', 'That mone
 const PARTS = [];
 /** Other parts of the program add what they know: f(person) returns { asked, sent, open }, each a list of { at, text, who } and each optional. */
 export const addToBrief = (f) => PARTS.push(f);
-/** What to know before a meeting ('meeting') or a booked call ('call'). */
+/** What to know before a meeting ('meeting') or an earlier booking from the website ('call'). */
 export function brief(kind, id) {
   const m = kind === 'call' ? one('SELECT c.*,l.name lead,r.person_id,r.deal_id FROM sales_calls c JOIN sales_leads l ON l.id=c.lead_id LEFT JOIN crm_refs r ON r.lead_id=c.lead_id WHERE c.id=?', Number(id) || 0) : one('SELECT * FROM crm_meetings WHERE id=?', Number(id) || 0); if (!m) return undefined;
   const p = m.person_id && C.getPerson(m.person_id), d = p && ((m.deal_id && C.getDeal(m.deal_id)) || C.openDeal(p.id)), talks = p ? all("SELECT t.* FROM tickets t JOIN inbox i ON i.ticket_id=t.id WHERE i.person_id=? AND i.sales=1 AND t.category IN ('support','sales') ORDER BY t.id", p.id) : [], asked = [], sent = [];

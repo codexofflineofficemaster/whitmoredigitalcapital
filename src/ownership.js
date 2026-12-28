@@ -1,5 +1,5 @@
 /**
- * Who answers a conversation: one person, or AI, never both. The same model for website chat, messaging apps, email, texts and calls.
+ * Who answers a conversation: one person, or AI, never both. The same model for website chat, messaging apps and email.
  * A deal has one owner for every channel (crm_deals.owner_*). Each conversation also has its own responder (tickets.handler and assigned), so that someone from support can answer one chat.
  * ref is { ticket: number }, { deal: number } or both. rev changes with every change of hands: read it before you write, and pass it back just before you send.
  *
