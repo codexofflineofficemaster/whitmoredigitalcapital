@@ -46,7 +46,7 @@ function setup() {
     ['Have one email approved', 'Take a ready-made one, and let the second person approve it.', '/admin/inbox/campaigns/ready', 'sales_manage', copyBlocks().some((c) => c.state === 'approved' && !letterProblem(c.text))],
     ['Enter the licences', 'Choose "Outreach" on the licence of each country where you want to write to people.', '/admin/licences', 'rules', licences().some((l) => licenceRuns(l) && l.services.includes('outreach'))],
     ['Write down what the lawyer allows', 'For which product, to whom, and in which countries.', '/admin/approvals', 'rules', rules().some((r) => r.effect === 'allow' && r.state === 'confirmed' && (!r.valid_to || r.valid_to >= now().slice(0, 10)))],
-    ['Press Go live', 'The last step. Until then nothing is sent, so you can try everything safely.', '/admin/go-live', 'super', setting('mail_on') === '1'],
+    ['Press Go live', 'The last step. Until then no sales email is sent, so you can prepare campaigns safely. Newsletters are separate, and go out when you send them.', '/admin/go-live', 'super', setting('mail_on') === '1'],
   ];
 }
 export function startAdmin(admin, { show }) {
