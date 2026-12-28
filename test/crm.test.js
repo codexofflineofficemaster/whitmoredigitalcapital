@@ -2,9 +2,9 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { start } from './sales-helper.js';
-const t = await start('crm'), { one, all, run, setting, now } = t;
+const t = await start('crm'), { one, run, setting, now } = t;
 await (await import('./licence-helper.js')).openEverywhere();
-const C = await import('../src/crm.js'), S = await import('../src/sales.js'), K = await import('../src/calls.js'), W = await import('../src/crm-web.js');
+const C = await import('../src/crm.js'), S = await import('../src/sales.js'), W = await import('../src/crm-web.js');
 const boss = t.staff('Bea', [], 'super'), mia = t.staff('Mia', ['sales', 'sales_manage']), sam = t.staff('Sam', ['sales']), eve = t.staff('Eve', ['sales']);
 after(t.stop);
 const ago = (d) => new Date(Date.now() - d * 864e5).toISOString(), ahead = (h) => { const d = new Date(Date.now() + h * 36e5); d.setUTCMinutes(0, 0, 0); return d.toISOString(); };
@@ -55,9 +55,9 @@ test('meeting, handover and a first deposit: one customer, counted once', async 
   assert.equal(S.becameCustomer({ customerId: c }), true); assert.equal(S.becameCustomer({ customerId: c }), false); C.syncLeads(); C.syncLeads();
   assert.equal(C.getDeal(p.deal).stage, 'customer'); assert.equal(one("SELECT count(*) n FROM crm_moves WHERE deal_id=? AND stage='customer'", p.deal).n, 1); assert.match((await mia.go(url)).text, /Handed over to Mia/);
 });
-test('two members of staff can each have a call at the same time', () => {
-  assert.equal(typeof K.hosts, 'function'); const at = ahead(50); run("INSERT INTO sales_calls(lead_id,zone,starts,minutes,status,host,created) SELECT id,'Europe/Berlin',?,30,'booked',?,? FROM sales_leads LIMIT 1", at, sam.id, now());
-  assert.equal(C.hostFree(sam.id, at, 30), false); assert.equal(C.hostFree(eve.id, at, 30), true); assert.throws(() => run("INSERT INTO sales_calls(lead_id,zone,starts,minutes,status,host,created) SELECT id,'Europe/Berlin',?,30,'booked',?,? FROM sales_leads LIMIT 1", at, sam.id, now()));
+test('two members of staff can each have a meeting at the same time, and nobody has two', () => {
+  const p = one("SELECT id FROM crm_people WHERE name='Hal Hand'").id, at = ahead(50), plan = (who) => C.bookMeeting({ person: p, deal: null, host: who.id, starts: at, minutes: 30 }, mia); plan(sam);
+  assert.equal(C.hostFree(sam.id, at, 30), false); assert.equal(C.hostFree(eve.id, at, 30), true); plan(eve); assert.throws(() => plan(sam), /already has a meeting/);
 });
 test('every page opens, an export needs a manager and a reason, and saved views stay private', async () => {
   const p = one("SELECT id FROM crm_people WHERE name='Hal Hand'").id, firm = one('SELECT id FROM crm_companies').id;
@@ -65,7 +65,7 @@ test('every page opens, an export needs a manager and a reason, and saved views 
   for (const u of ['/deals', '/people', '/companies', '/calendar']) assert.equal((await sam.go(`/admin/crm${u}`)).status, 200, u); for (const u of ['/duplicates', '/import']) assert.equal((await sam.go(`/admin/crm${u}`)).status, 403, u);
   assert.equal((await sam.go('/admin/crm/export', { reason: 'I want it' })).status, 403); assert.equal((await mia.go('/admin/crm/export', { reason: '' })).status, 400); assert.match((await mia.go('/admin/crm/export', { reason: 'Yearly review' })).text, /Hal Hand/); assert.ok(one("SELECT 1 FROM audit WHERE action='Exported deals' AND who='Mia'"));
   await sam.go('/admin/crm/views', { name: 'My loans', query: 'line=loans&evil=1' }); assert.match((await sam.go('/admin/crm/deals')).text, /line=loans">My loans/); assert.ok(!(await eve.go('/admin/crm/deals')).text.includes('My loans'));
-  assert.equal((await boss.go('/admin/settings')).status, 200); assert.equal((await mia.go('/admin/calls')).status, 200);
+  assert.equal((await boss.go('/admin/settings')).status, 200); assert.equal((await mia.go('/admin/meetings')).status, 200);
 });
 test('a record can be saved, exported for its owner and deleted, and does not come back', async () => {
   const p = one("SELECT * FROM crm_people WHERE name='Anna Apfel'"), url = `/admin/crm/people/${p.id}`; assert.equal((await sam.go(url, { do: 'save', name: 'Anna Apfel', country: 'DE', audience: 'private', zone: 'Nowhere' })).status, 400); assert.equal((await sam.go(url, { do: 'save', name: 'Anna Apfel', country: 'DE', audience: 'private', zone: 'Europe/Berlin', company: 'Apfel GmbH' })).status, 303);

@@ -55,7 +55,7 @@ In the column `agreed`, write the channels the person said yes to. Each one is s
 
 ## Connecting a supplier
 
-Add one file to `src/connectors/` with the shape described in `src/connectors/index.js`, and register it there. Keep its key in the encrypted settings (`SECRET` in `src/db.js`). It then appears under Supplier terms. The connector only asks and translates: terms, limits, time limits, stopping and saving are the same for all of them. Sending and receiving messages belongs to the email and telephone connections, not to these.
+Add one file to `src/connectors/` with the shape described in `src/connectors/index.js`, and register it there. Keep its key in the encrypted settings (`SECRET` in `src/db.js`). It then appears under Supplier terms. The connector only asks and translates: terms, limits, time limits, stopping and saving are the same for all of them. Sending and receiving messages belongs to the email connection, not to these.
 
 ## Not built yet
 

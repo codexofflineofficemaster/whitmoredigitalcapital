@@ -2,7 +2,7 @@
  * Sorts what people write, with plain rules that work while every AI is off. Rules about stopping, complaints and safety always win over what an AI thinks.
  * A person can correct the label. When in doubt a message is a question, so that somebody reads it.
  */
-export const LABELS = { interested: 'Interested', question: 'Question', not_now: 'Not now', wrong_person: 'Wrong person', stop: 'Stop', complaint: 'Complaint', booking: 'Call booked' };
+export const LABELS = { interested: 'Interested', question: 'Question', not_now: 'Not now', wrong_person: 'Wrong person', stop: 'Stop', complaint: 'Complaint', booking: 'Meeting' };
 /** Why AI stops until a person has looked. pause: selling stops as well. */
 export const RISKS = {
   human: { name: 'They asked for a person', pause: false }, complaint: { name: 'Complaint', pause: true }, legal: { name: 'Legal question', pause: true }, tax: { name: 'Tax question', pause: true },

@@ -16,7 +16,7 @@ const { flushOutbox } = await import('../src/mail.js');
 const { classify } = await import('../src/sources.js');
 const { moment, wall, calendar } = await import('../src/worktime.js');
 const S = await import('../src/sales.js');
-const C = await import('../src/calls.js');
+const R = await import('../src/crm.js');
 const { sendSeries } = await import('../src/series.js');
 const { askForReviews } = await import('../src/reviews.js');
 const { remindWebinars } = await import('../src/webinars.js');
@@ -45,7 +45,6 @@ const verify = async (c, email) => { const u = new URL(one("SELECT text FROM out
 const mails = (to, like = '%') => all('SELECT * FROM outbox WHERE recipient=? AND subject LIKE ? ORDER BY id', to, like);
 const ago = (days) => new Date(Date.now() - days * 864e5).toISOString();
 const mailOn = () => { setSetting('smtp_host', 'smtp.example.com'); setSetting('smtp_from', 'Whitmore <w@example.com>'); setSetting('postal_address', 'PO Box 1'); setSetting('alert_email', 'team@example.com'); };
-const booking = (starts, more = {}) => ({ starts, name: 'Ana Ruiz', email: 'ana@example.com', phone: '+44 20 7946 0000', topic: 'Loans', zone: 'Asia/Tokyo', agree: 'on', ...more });
 
 before(async () => { server = app.listen(0); await new Promise((r) => server.once('listening', r)); base = `http://localhost:${server.address().port}`; boss = await newAdmin('boss@example.com', 'super'); mailOn(); });
 after(() => server.close());
@@ -87,32 +86,15 @@ test('a visit is counted once, keeps nothing on the device, and follows the pers
   assert.equal((await boss('/admin/channels', { month: now().slice(0, 7), channel: 'partner', amount: '$1,500' })).to, '/admin/channels?ok=1');
   assert.match((await boss('/admin/channels?for=now')).text, /<td>Partners<\/td><td>1<\/td>.*?\$1,500\.00/); assert.match((await boss('/admin/channels?kind=google_ads&page=/loans&name=january')).text, /loans\?utm_source=google&amp;utm_medium=cpc&amp;utm_campaign=january/);
 });
-test('booking, moving and cancelling a call', async () => {
-  const free = C.freeTimes(), t = free[0]; assert.ok(free.length > 20); assert.ok(Date.parse(t) > Date.now() + 23.9 * 36e5);
-  assert.ok(free.every((x) => { const w = wall(x, 'America/New_York'); return w.slice(11) >= '09:00' && w.slice(11) <= '16:30' && ![0, 6].includes(new Date(`${w}Z`).getUTCDay()); }));
-  const c = client(); assert.equal((await c('/book-a-call')).status, 200);
-  for (const bad of [{ starts: '' }, { starts: '2020-01-01T00:00:00.000Z' }, { phone: '12' }, { agree: '' }, { email: 'x' }]) assert.equal((await c('/book-a-call', booking(t, bad))).status, 400, JSON.stringify(bad));
-  const both = await Promise.all([client()('/book-a-call', booking(t)), client()('/book-a-call', booking(t, { email: 'late@example.com' }))]); assert.deepEqual(both.map((r) => r.status).sort(), [200, 400], 'one time goes to one person');
-  const call = one("SELECT c.*,l.email FROM sales_calls c JOIN sales_leads l ON l.id=c.lead_id WHERE c.status='booked'"), to = call.email, mail = mails(to, 'Your call on%')[0], u = new URL(mail.text.match(/http\S+\/call\/\S+/)[0]);
-  assert.match(mail.text, /Asia\/Tokyo/); assert.match(mail.text, /We will call you on \+44/); assert.ok(!C.freeTimes().includes(t)); assert.equal(mails('team@example.com', 'A call was booked').length, 1);
-  assert.equal((await c(u.pathname + '?s=wrong')).status, 404); assert.equal((await c(u.pathname + u.search)).status, 200); assert.match((await c(`${u.pathname}/calendar${u.search}`)).text, /BEGIN:VCALENDAR[\s\S]*STATUS:CONFIRMED/);
-  assert.equal((await c(u.pathname + u.search, { do: 'move', starts: free[3], zone: 'nonsense' })).status, 200); const moved = one('SELECT * FROM sales_calls WHERE id=?', call.id); assert.deepEqual([moved.starts, moved.zone, moved.moves], [free[3], 'Asia/Tokyo', 1]); assert.ok(C.freeTimes().includes(t));
-  const far = free.at(-1); assert.equal((await client()('/book-a-call', booking(far, { email: to }))).status, 200); assert.equal((await client()('/book-a-call', booking(free.at(-2), { email: to }))).status, 400, 'two at most');
-  // Reminders: the day before, then the hour before, each once.
-  const reminders = () => mails(to, 'Reminder:%').length, id = one('SELECT id FROM sales_calls WHERE starts=?', far).id, set = (h) => run('UPDATE sales_calls SET starts=? WHERE id=?', new Date(Date.now() + h * 36e5).toISOString(), id);
-  C.remindCalls(); assert.equal(reminders(), 0); set(23); C.remindCalls(); C.remindCalls(); assert.equal(reminders(), 1); set(0.5); C.remindCalls(); C.remindCalls(); assert.equal(reminders(), 2);
-  set(-1); assert.match((await boss('/admin/calls')).text, /How did these go/); await boss(`/admin/calls/${id}`, { do: 'done' }); assert.equal(one('SELECT status FROM sales_calls WHERE id=?', id).status, 'done');
-  assert.equal((await c(u.pathname + u.search, { do: 'cancel' })).status, 200); assert.equal((await c(u.pathname + u.search, { do: 'move', starts: t })).status, 400); assert.equal(S.getLead(call.lead_id).stage, 'talking'); assert.equal(mails('team@example.com', 'A call was cancelled').length, 1);
-});
-test('call hours are checked, and closing the booking closes it', async () => {
-  const good = { calls_on: '1', calls_zone: 'Europe/London', calls_minutes: '60', calls_notice: '0', calls_ahead: '7', calls_off: '', calls_link: '', sales_follow_days: '2', from3: '10:00', to3: '12:00' };
-  for (const bad of [{ to3: '09:00' }, { calls_zone: 'Mars/Base' }, { calls_off: 'tomorrow' }, { calls_link: 'http://x.example' }, { calls_minutes: '5' }]) assert.equal((await boss('/admin/calls', { ...good, ...bad })).status, 400, JSON.stringify(bad));
-  assert.equal((await boss('/admin/calls', good)).to, '/admin/calls?ok=1'); assert.ok(C.freeTimes().length <= 4 && C.freeTimes().every((t) => ['10:00', '11:00'].includes(wall(t, 'Europe/London').slice(11))));
-  const free = C.freeTimes()[0]; await boss('/admin/calls', { ...good, calls_on: '0' }); assert.match((await client()('/book-a-call')).text, /No times are open/); assert.equal((await client()('/book-a-call', booking(free, { email: 'z@example.com' }))).status, 400);
-  await boss('/admin/calls', { ...good, calls_zone: 'America/New_York' });
+test('there is no booking of calls: the old page leads to the contact form, and the office settings are kept', async () => {
+  const c = client(); assert.equal((await c('/book-a-call')).to, '/contact?topic=sales'); assert.equal((await c('/book-a-call', { name: 'Ana' })).status, 404); const map = (await c('/sitemap.xml')).text; assert.ok(!map.includes('book-a-call'));
+  for (const u of ['/', '/contact', '/help', '/site-map', '/avoid-scams', '/privacy']) assert.doesNotMatch((await c(u)).text, /book(?:ed)? (?:a|the|your) call|we (?:will )?(?:call|phone) you|text you/i, u);
+  for (const u of ['/admin/calls', '/admin/phone', '/admin/phone/settings', '/admin/quality']) assert.equal((await boss(u)).status, 404, u); const menu = (await boss('/admin')).text; assert.doesNotMatch(menu, /\/admin\/(calls|phone|quality)|Booked calls|Calls and texts/);
+  const good = { do: 'office', zone: 'Europe/London', follow: '3' }; for (const bad of [{ zone: 'Mars/Base' }, { follow: '0' }, { follow: 'x' }]) assert.equal((await boss('/admin/meetings', { ...good, ...bad })).status, 400, JSON.stringify(bad));
+  assert.equal((await boss('/admin/meetings', good)).to, '/admin/meetings?ok=1'); assert.equal(one("SELECT value FROM settings WHERE key='sales_follow_days'").value, '3'); await boss('/admin/meetings', { do: 'office', zone: 'America/New_York', follow: '2' });
 });
 test('enquiries: notes, follow-ups, stages, and who may see them', async () => {
-  const helper = await newAdmin('h@example.com', 'admin', ['tickets']); for (const p of ['sales', 'calls', 'webinars', 'reviews', 'channels', 'series']) { assert.equal((await helper(`/admin/${p}`)).status, 403, p); assert.equal((await boss(`/admin/${p}`)).status, 200, p); }
+  const helper = await newAdmin('h@example.com', 'admin', ['tickets']); for (const p of ['sales', 'meetings', 'webinars', 'reviews', 'channels', 'series']) { assert.equal((await helper(`/admin/${p}`)).status, 403, p); assert.equal((await boss(`/admin/${p}`)).status, 200, p); }
   const at = (await boss('/admin/sales', { name: 'Kim', email: 'kim@example.com', kind: 'company', channel: 'referral', interest: 'Treasury' })).to, id = Number(at.split('/').pop()), t = one('SELECT * FROM sales_tasks WHERE lead_id=?', id);
   assert.match((await boss(`/admin/write?lead=${id}`)).text, /value="kim@example\.com"/);
   await boss(at, { do: 'note', body: '<script>x</script> met in March' }); assert.match((await boss(at)).text, /&lt;script&gt;x/); assert.equal((await boss(at, { do: 'task', title: 'Call back', due: '' })).status, 400); await boss(at, { do: 'task', title: 'Call back', due: '2020-02-03' });
@@ -134,9 +116,9 @@ test('email series: in order, in time, and never after someone leaves', async ()
   // Leaving stops what is queued and what is still to come.
   const leave = new URL(got()[1].text.match(/Unsubscribe: (http\S+)/)[1]); await c(leave.pathname + leave.search, {}); const sent = []; run("UPDATE outbox SET status='skipped' WHERE status='queued' AND recipient<>?", e);
   await flushOutbox({ sendMail: async (m) => { sent.push(m); } }); assert.ok(!sent.some((m) => /Three guides|Welcome/.test(m.subject))); assert.equal(got()[1].status, 'skipped'); due('newsletter'); sendSeries(); assert.equal(got().length, 2); assert.match(one('SELECT why FROM sales_runs WHERE email=?', e).why, /unsubscribed/);
-  // An enquiry stops being followed up once a call is booked, and old ones are dropped.
+  // An enquiry stops being followed up once a meeting is planned, and old ones are dropped.
   const runOf = (m) => one("SELECT * FROM sales_runs WHERE series='enquiry' AND email=?", m), ask = (m) => client()('/contact', { name: 'Bo', email: m, topic: 'sales', message: 'x', agree: 'on' });
-  await ask('bo@example.com'); await ask('old@example.com'); await ask('go@example.com'); assert.equal((await client()('/book-a-call', booking(C.freeTimes()[0], { email: 'bo@example.com' }))).status, 200);
+  await ask('bo@example.com'); await ask('old@example.com'); await ask('go@example.com'); R.syncLeads({ force: true }); const bo = one("SELECT r.* FROM crm_refs r JOIN sales_leads l ON l.id=r.lead_id WHERE l.email='bo@example.com'"), host = one('SELECT id FROM admins ORDER BY id').id; R.bookMeeting({ person: bo.person_id, deal: bo.deal_id, host, starts: ago(-5), minutes: 30 }, { id: host });
   for (const [m, d2] of [['bo', 0.01], ['old', 20], ['go', 0.01]]) run("UPDATE sales_runs SET next_at=? WHERE email=?", ago(d2), `${m}@example.com`); sendSeries();
   assert.deepEqual(['bo', 'old', 'go'].map((m) => runOf(`${m}@example.com`).status), ['stopped', 'stopped', 'active']); assert.equal(mails('go@example.com', 'Did we answer%').length, 1);
 });

@@ -39,7 +39,7 @@ Add your own switch with `addSwitch({ key, name, service, ready, isOn, set })` f
 
 `mayContact(dealId, channel, campaign, text, { actor, at, item, action })` in `src/outreach-gate.js` answers `{ allowed, outcome, reasons: [{ code, reason }], rule, licences, copy, at, log }`. Call it when you prepare a message and again just before sending. `prepare()` and `attempt(id, send)` in `src/outreach.js` do both. No role can skip it. For a page or an advert, use `mayPublish()`.
 
-It checks the stop button, the outreach switch, the ban, the licence, the legal approval, the approved words, the opt-out, the consent, who handles the deal, the mode, quiet hours and how often the person was contacted.
+It checks the stop button, the outreach switch, the ban, the licence, the legal approval, the approved words, the opt-out, the consent, who handles the deal, the mode and how often the person was contacted.
 
 | Table | One row is | Notes |
 |---|---|---|
@@ -54,7 +54,7 @@ It checks the stop button, the outreach switch, the ban, the licence, the legal 
 
 `suppressed(kind, value)` and `suppress(...)` are in `src/suppression.js`. Leaving the newsletter closes every channel.
 
-A channel can add rules of its own with `addCheck()`. Phone calls, texts and WhatsApp do so, see [calls-and-meetings.md](calls-and-meetings.md). `purpose` is `sales`, or `service` for a reminder the person asked for, or `booked` for a call at the time they chose.
+Sales outreach is by email. A person can also write on LinkedIn, and records the consent for it. There are no calls, texts or WhatsApp messages. `purpose` is `sales`, or `service` for an email about the person's own meeting.
 
 An address from a supplier also has to be allowed by the terms of that supplier. See [lead-sourcing.md](lead-sourcing.md).
 

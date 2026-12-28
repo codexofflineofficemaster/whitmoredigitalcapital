@@ -5,7 +5,7 @@ import { touch } from './sources.js';
 import { workday } from './worktime.js';
 import { crmData, forgetPeople, linkAccount } from './crm.js';
 
-export const STAGES = { new: 'New', talking: 'Talking', call: 'Call booked', account: 'Opened an account', customer: 'Customer', closed: 'Closed' };
+export const STAGES = { new: 'New', talking: 'Talking', call: 'Meeting planned', account: 'Opened an account', customer: 'Customer', closed: 'Closed' };
 export const LEAD_KINDS = { person: 'Person', company: 'Company', adviser: 'Adviser or partner' };
 const ORDER = ['new', 'talking', 'call', 'account', 'customer'];
 export const getLead = (id) => one('SELECT * FROM sales_leads WHERE id=?', Number(id) || 0);

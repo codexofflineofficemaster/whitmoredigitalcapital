@@ -1,4 +1,4 @@
-/** Admin pages for sales and marketing: enquiries, calls, webinars, reviews, channels and email series. */
+/** Admin pages for sales and marketing: enquiries, webinars, reviews, channels and email series. */
 import { h, raw, when, date } from './html.js';
 import { field, area, select, note } from './views.js';
 import { all, one, run, now, setting, setSetting, audit } from './db.js';
@@ -13,8 +13,7 @@ import { ref } from './tickets.js';
 import { switched, syncLeads } from './crm.js';
 import { STAGES, LEAD_KINDS, getLead, leadFrom, log, addTask, becameCustomer, deleteLead, cleanName } from './sales.js';
 import { CHANNELS, HEARD, KINDS, channelReport, touch } from './sources.js';
-import { office, speak, wall, moment, workday, ZONES } from './worktime.js';
-import { hosts, hours, callsOn, getCall, cancelCall, callOutcome, freeTimes } from './calls.js';
+import { office, speak, wall, moment, workday } from './worktime.js';
 import { SERIES, steps, isLive, seriesBlocked, vars, hello } from './series.js';
 import * as W from './webinars.js';
 import { tell } from './signals.js';
@@ -23,7 +22,6 @@ import { HOLD, score } from './reviews.js';
 
 /** Numbers beside the menu. */
 export const SALES_COUNT = {
-  '/admin/calls': "SELECT count(*) n FROM sales_calls WHERE status='booked' AND starts<strftime('%Y-%m-%dT%H:%M:%fZ','now')",
   '/admin/reviews': "SELECT count(*) n FROM sales_reviews WHERE status='waiting'",
 };
 const team = () => all('SELECT id,name FROM admins WHERE disabled=0 ORDER BY name');
@@ -40,10 +38,10 @@ export function adminSales(admin, { show, table, stopped }) {
   const enquiries = (req, msg, v = {}) => {
     const s = req.query.stage in STAGES ? req.query.stage : '', q = String(req.query.q || '').trim(), n = Object.fromEntries(all('SELECT stage,count(*) n FROM sales_leads GROUP BY stage').map((x) => [x.stage, x.n]));
     const where = q ? 'l.name LIKE ? OR l.email LIKE ? OR l.company LIKE ?' : s ? 'l.stage=?' : "l.stage<>'closed'", list = all(`SELECT l.*,(SELECT min(due) FROM sales_tasks WHERE lead_id=l.id AND done IS NULL) due FROM sales_leads l WHERE ${where} ORDER BY due IS NULL,due,l.updated DESC LIMIT 300`, ...(q ? [`%${q}%`, `%${q}%`, `%${q}%`] : s ? [s] : [])), due = tasks('t.due<=?', now());
-    return show(req, 'Enquiries', h`<p class="intro">Everyone who asks about plans or loans, or books a call, is added here by itself.</p>${due.length > 0 && card(`Follow-ups due (${due.length})`, taskList(due, '/admin/sales'))}
+    return show(req, 'Enquiries', h`<p class="intro">Everyone who asks about plans or loans, is added here by itself.</p>${due.length > 0 && card(`Follow-ups due (${due.length})`, taskList(due, '/admin/sales'))}
 <div class="bar"><nav class="seg" aria-label="Stage"><a href="/admin/sales" ${raw(!s && !q ? 'aria-current="page"' : '')}>All open</a>${Object.entries(STAGES).map(([k, t]) => h`<a href="?stage=${k}" ${raw(s === k && !q ? 'aria-current="page"' : '')}>${t} ${n[k] || 0}</a>`)}</nav><form class="find"><input name="q" aria-label="Search enquiries" placeholder="Name, email or company" value="${q}"><button class="btn small">Search</button></form></div>
 ${table(['Name', 'Stage', 'About', 'Came from', 'Next follow-up', 'Handled by'], list.map((l) => [h`<a href="/admin/sales/${l.id}">${l.name}</a><br><small>${l.company || l.email}</small>`, STAGES[l.stage], l.interest || '', CHANNELS[l.channel], l.due ? h`<span class="${l.due <= now() ? 'late tag' : ''}">${date(l.due)}</span>` : 'None', nameOf(l.owner)]), q ? 'Nobody matches that search.' : 'Nobody here yet.')}
-<details class="edit" data-new ${raw(msg ? 'open' : '')}><summary>Add someone by hand</summary><form method="post" action="/admin/sales" class="form"><p>For people who called or met you and asked to be contacted. They are not added to the newsletter.</p><div class="form cols">${field('Name', 'name', { value: v.name, attrs: 'maxlength="80"' })}${field('Email', 'email', { type: 'email', value: v.email })}${field('Phone', 'phone', { value: v.phone, optional: true, attrs: 'maxlength="24"' })}${field('Company', 'company', { value: v.company, optional: true, attrs: 'maxlength="120"' })}${select('Who they are', 'kind', Object.entries(LEAD_KINDS), v.kind)}${select('Came from', 'channel', Object.entries(CHANNELS), v.channel || 'direct')}</div>${field('What they want', 'interest', { value: v.interest, optional: true, attrs: 'maxlength="120"' })}<button class="btn">Add</button></form></details>`, msg, h`<a class="btn plain" href="/admin/sales/export">Download as a spreadsheet</a>`);
+<details class="edit" data-new ${raw(msg ? 'open' : '')}><summary>Add someone by hand</summary><form method="post" action="/admin/sales" class="form"><p>For people who met you and asked to be contacted. They are not added to the newsletter.</p><div class="form cols">${field('Name', 'name', { value: v.name, attrs: 'maxlength="80"' })}${field('Email', 'email', { type: 'email', value: v.email })}${field('Phone', 'phone', { value: v.phone, optional: true, attrs: 'maxlength="24"' })}${field('Company', 'company', { value: v.company, optional: true, attrs: 'maxlength="120"' })}${select('Who they are', 'kind', Object.entries(LEAD_KINDS), v.kind)}${select('Came from', 'channel', Object.entries(CHANNELS), v.channel || 'direct')}</div>${field('What they want', 'interest', { value: v.interest, optional: true, attrs: 'maxlength="120"' })}<button class="btn">Add</button></form></details>`, msg, h`<a class="btn plain" href="/admin/sales/export">Download as a spreadsheet</a>`);
   };
   // After the switch, the customer records are the only working list. Old links still lead to the right person.
   admin.use('/sales', (req, res, next) => {
@@ -68,14 +66,14 @@ ${table(['Name', 'Stage', 'About', 'Came from', 'Next follow-up', 'Handled by'],
     res.redirect(/^\/admin(\/sales(\/\d+)?)?$/.test(req.body.back || '') ? req.body.back : '/admin/sales');
   });
   const leadPage = (req, l, msg) => {
-    const events = all('SELECT e.*,a.name who FROM sales_events e LEFT JOIN admins a ON a.id=e.admin_id WHERE e.lead_id=? ORDER BY e.id DESC LIMIT 300', l.id), open = tasks('t.lead_id=?', l.id), calls = all('SELECT * FROM sales_calls WHERE lead_id=? ORDER BY starts DESC', l.id), talks = req.admin.can('tickets') ? all("SELECT * FROM tickets WHERE lower(email)=? AND category<>'complaint' ORDER BY id DESC LIMIT 20", l.email) : [], CS = { booked: 'Booked', cancelled: 'Cancelled', done: 'Took place', missed: 'Missed' };
+    const events = all('SELECT e.*,a.name who FROM sales_events e LEFT JOIN admins a ON a.id=e.admin_id WHERE e.lead_id=? ORDER BY e.id DESC LIMIT 300', l.id), open = tasks('t.lead_id=?', l.id), calls = all('SELECT * FROM sales_calls WHERE lead_id=? AND meeting_id IS NULL ORDER BY starts DESC', l.id), talks = req.admin.can('tickets') ? all("SELECT * FROM tickets WHERE lower(email)=? AND category<>'complaint' ORDER BY id DESC LIMIT 20", l.email) : [], CS = { booked: 'Booked', cancelled: 'Cancelled', done: 'Took place', missed: 'Missed' };
     return show(req, l.name, h`<div class="grid2"><div>${card('Follow-ups', h`${open.length ? taskList(open, `/admin/sales/${l.id}`) : h`<p>Nothing is planned.</p>`}<form method="post" action="/admin/sales/${l.id}" class="bar"><input type="hidden" name="do" value="task">${field('What to do', 'title', { attrs: 'maxlength="200"' })}${field('On', 'due', { type: 'date', value: day(workday(1)) })}${select('Who', 'owner', [['', 'Whoever handles this'], ...team().map((a) => [a.id, a.name])], '')}<button class="btn small">Add</button></form>`)}
 ${card('History', h`<form method="post" action="/admin/sales/${l.id}" class="form"><input type="hidden" name="do" value="note">${area('Add a note', 'body', '', { rows: 2, hint: 'Only your team can see it.' })}<button class="btn small">Save note</button></form><ul class="trail-log">${events.map((e) => h`<li class="${e.note ? 'said' : ''}">${e.body} ${e.ticket_id && req.admin.can('tickets') && h`<a href="/admin/tickets/${e.ticket_id}">${ref(e.ticket_id)}</a>`}<small>${e.who || 'By itself'}, ${when(e.created)}</small></li>`)}</ul>`)}</div>
 <div>${card('Details', h`<dl class="facts"><div><dt>Email</dt><dd>${l.email}</dd></div><div><dt>Phone</dt><dd>${l.phone || 'Not given'}</dd></div><div><dt>About</dt><dd>${l.interest || 'Not given'}</dd></div><div><dt>Came from</dt><dd>${CHANNELS[l.channel]}${l.campaign && `, ${l.campaign}`}</dd></div>${l.heard && h`<div><dt>Heard of us through</dt><dd>${HEARD[l.heard]}</dd></div>`}<div><dt>First contact</dt><dd>${when(l.created)}</dd></div></dl>
 <form method="post" action="/admin/sales/${l.id}" class="form"><input type="hidden" name="do" value="save">${select('Stage', 'stage', Object.entries(STAGES), l.stage)}${select('Handled by', 'owner', [['', 'Nobody yet'], ...team().map((a) => [a.id, a.name])], l.owner ?? '')}${select('Who they are', 'kind', Object.entries(LEAD_KINDS), l.kind)}${field('Company', 'company', { value: l.company, optional: true, attrs: 'maxlength="120"' })}${field('Phone', 'phone', { value: l.phone, optional: true, attrs: 'maxlength="24"' })}<button class="btn">Save</button></form>`)}
-${calls.length > 0 && card('Calls', h`<ul class="list">${calls.map((c) => h`<li>${speak(c.starts, office())}<span>${CS[c.status]}</span></li>`)}</ul>`, { more: h`<a href="/admin/calls">All calls</a>` })}
+${calls.length > 0 && card('Meetings', h`<ul class="list">${calls.map((c) => h`<li>${speak(c.starts, office())}<span>${CS[c.status]}</span></li>`)}</ul>`)}
 ${talks.length > 0 && card('Conversations', h`<ul class="list">${talks.map((t) => h`<li><a href="/admin/tickets/${t.id}">${t.subject}</a><span>${ref(t.id)}</span></li>`)}</ul>`)}
-${card('Delete', h`<p>Removes this person from enquiries, with their calls, notes, webinar places and email series. Conversations and any account stay.</p><form method="post" action="/admin/sales/${l.id}" class="form"><input type="hidden" name="do" value="delete"><label class="check"><input type="checkbox" name="sure" required> <span>I understand that this cannot be undone.</span></label><button class="btn small danger">Delete</button></form>`)}</div></div>`, msg, h`${l.customer_id && req.admin.can('customers') && h`<a class="btn plain" href="/admin/customers/${l.customer_id}">Open customer</a>`}${req.admin.can('tickets') && h`<a class="btn" href="/admin/write?lead=${l.id}">Write to them</a>`}`);
+${card('Delete', h`<p>Removes this person from enquiries, with their meetings, notes, webinar places and email series. Conversations and any account stay.</p><form method="post" action="/admin/sales/${l.id}" class="form"><input type="hidden" name="do" value="delete"><label class="check"><input type="checkbox" name="sure" required> <span>I understand that this cannot be undone.</span></label><button class="btn small danger">Delete</button></form>`)}</div></div>`, msg, h`${l.customer_id && req.admin.can('customers') && h`<a class="btn plain" href="/admin/customers/${l.customer_id}">Open customer</a>`}${req.admin.can('tickets') && h`<a class="btn" href="/admin/write?lead=${l.id}">Write to them</a>`}`);
   };
   const lead = (req, res, next) => { req.lead = getLead(req.params.id); return req.lead ? next() : res.status(404).send(show(req, 'Enquiry not found', h`<p><a href="/admin/sales">All enquiries</a></p>`)); };
   admin.get('/sales/:id', may, lead, (req, res) => res.send(leadPage(req, req.lead)));
@@ -94,37 +92,6 @@ ${card('Delete', h`<p>Removes this person from enquiries, with their calls, note
     if (person(b.owner) !== l.owner) log(l.id, person(b.owner) ? `Handled by ${nameOf(person(b.owner))}.` : 'Handled by nobody.', { adminId: req.admin.id });
     audit(req.admin, 'Changed an enquiry', `Enquiry ${l.id}: ${STAGES[b.stage]}`);
     return res.redirect(back);
-  });
-
-  // ---- Calls
-  const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-  const callsPage = (req, msg) => {
-    const get = (w) => all(`SELECT c.*,l.name FROM sales_calls c JOIN sales_leads l ON l.id=c.lead_id WHERE ${w}`), before = get(`c.status='booked' AND c.starts<='${now()}' ORDER BY c.starts`), next = get(`c.status='booked' AND c.starts>'${now()}' ORDER BY c.starts LIMIT 200`), week = hours(), free = freeTimes().length;
-    const who = (c) => h`<a href="/admin/sales/${c.lead_id}">${c.name}</a><br><small>${c.topic || ''}${c.host && ` With ${nameOf(c.host)}`}</small>`;
-    return show(req, 'Calls', h`<p><span class="state ${free ? 'on' : 'off'}">${!callsOn() ? 'Off' : free ? 'Open' : 'No free times'}</span> ${callsOn() ? `People can choose from ${free} free times.` : 'Nobody can book a call right now.'}</p>
-${before.length > 0 && card('How did these go?', table(['Time', 'Who', 'Phone', ''], before.map((c) => [speak(c.starts, office()), who(c), c.phone || '', h`<form method="post" action="/admin/calls/${c.id}" class="row"><button class="btn small" name="do" value="done">It took place</button><button class="btn small plain" name="do" value="missed">It did not</button></form>`]), ''))}
-${card('Coming up', table(['Time', 'Who', 'Phone', 'Their time zone', ''], next.map((c) => [speak(c.starts, office()), who(c), c.phone || '', c.zone.replace(/_/g, ' '), h`<form method="post" action="/admin/calls/${c.id}"><button class="btn small plain" name="do" value="cancel">Cancel and tell them</button></form>`]), 'No calls are booked.'))}
-${card('When people can book', h`<form method="post" action="/admin/calls" class="form">${select('Call booking', 'calls_on', [[1, 'Open'], [0, 'Closed']], setting('calls_on'))}${select('Your time zone', 'calls_zone', ZONES.includes(office()) ? ZONES.map((z) => [z, z.replace(/_/g, ' ')]) : [[office(), office()], ...ZONES.map((z) => [z, z.replace(/_/g, ' ')])], office(), 'Follow-ups and webinars use it too')}<fieldset><legend>Hours for calls</legend><small>Leave both boxes empty on a day without calls.</small><div class="week">${DAYS.map((d, i) => { const [a = '', z = ''] = (week[i + 1] || '').split('-'); return h`<div><span>${d}</span><input type="time" name="from${i + 1}" value="${a}" aria-label="${d}, from"><input type="time" name="to${i + 1}" value="${z}" aria-label="${d}, to"></div>`; })}</div></fieldset>
-<div class="form cols">${field('Length of a call, in minutes', 'calls_minutes', { type: 'number', value: setting('calls_minutes'), attrs: 'min="10" max="180"' })}${field('Shortest notice, in hours', 'calls_notice', { type: 'number', value: setting('calls_notice'), attrs: 'min="0" max="720"' })}${field('How many days ahead', 'calls_ahead', { type: 'number', value: setting('calls_ahead'), attrs: 'min="1" max="90"' })}</div>
-${area('Days without calls', 'calls_off', setting('calls_off'), { rows: 2, optional: true, hint: 'Holidays, as 2027-01-01, one per line' })}${team().length > 1 && h`<fieldset><legend>Who holds calls</legend><small>Two people can each have a call at the same time. With nobody ticked, the team shares one calendar.</small><div class="checks">${team().map((a) => h`<label class="check"><input type="checkbox" name="calls_host" value="${a.id}" ${raw(hosts().includes(a.id) ? 'checked' : '')}> <span>${a.name}</span></label>`)}</div></fieldset>`}${field('Link to your video room', 'calls_link', { value: setting('calls_link'), optional: true, hint: 'For example from Zoom, Google Meet or Teams. Leave empty to phone people instead.' })}${field('First follow-up after a new question, in working days', 'sales_follow_days', { type: 'number', value: setting('sales_follow_days'), attrs: 'min="1" max="30"' })}<button class="btn">Save</button></form>`)}`, msg, h`<a class="btn plain" href="/book-a-call" target="_blank">See the booking page</a>`);
-  };
-  admin.get('/calls', may, (req, res) => res.send(callsPage(req)));
-  admin.post('/calls', may, (req, res) => {
-    const b = req.body, bad = (t) => res.status(400).send(callsPage(req, note('bad', `Not saved. ${t}`))), week = {};
-    for (let i = 1; i <= 7; i++) { const a = text(req, `from${i}`, 5), z = text(req, `to${i}`, 5); if (!a && !z) continue; if (![a, z].every((t) => /^([01]\d|2[0-3]):[0-5]\d$/.test(t)) || a >= z) return bad(`Check the hours for ${DAYS[i - 1]}.`); week[i] = `${a}-${z}`; }
-    if (!ZONES.includes(b.calls_zone) && b.calls_zone !== office()) return bad('Choose a time zone.');
-    const off = text(req, 'calls_off', 4000).split(/[\s,]+/).filter(Boolean);
-    if (off.some((d) => !/^\d{4}-\d\d-\d\d$/.test(d) || Number.isNaN(Date.parse(d)))) return bad('Write each day off as 2027-01-01.');
-    if (!httpsOnly(text(req, 'calls_link', 400))) return bad('The video link must start with https://');
-    for (const [k, low, high] of [['calls_minutes', 10, 180], ['calls_notice', 0, 720], ['calls_ahead', 1, 90], ['sales_follow_days', 1, 30]]) if (!/^\d+$/.test(b[k] || '') || Number(b[k]) < low || Number(b[k]) > high) return bad('One of the numbers is too low or too high.');
-    for (const k of ['calls_zone', 'calls_minutes', 'calls_notice', 'calls_ahead', 'calls_link', 'sales_follow_days']) setSetting(k, text(req, k, 400));
-    setSetting('calls_hosts', [b.calls_host || []].flat().filter((x) => team().some((a) => a.id === Number(x))).join(',')); setSetting('calls_on', b.calls_on === '0' ? '0' : '1'); setSetting('calls_hours', JSON.stringify(week)); setSetting('calls_off', off.join('\n'));
-    audit(req.admin, 'Changed settings', 'call booking'); return res.redirect('/admin/calls?ok=1');
-  });
-  admin.post('/calls/:id', may, (req, res) => {
-    const c = getCall(req.params.id);
-    if (c && req.body.do === 'cancel' && c.starts > now()) { if (cancelCall(c, req.admin)) audit(req.admin, 'Cancelled a call', `Call ${c.id}`); } else if (c) callOutcome(c, req.body.do, req.admin);
-    res.redirect('/admin/calls?ok=1');
   });
 
   // ---- Webinars
@@ -199,7 +166,7 @@ ${card('Asking for reviews', h`<form method="post" action="/admin/reviews" class
   const PERIODS = { now: 'This month', last: 'Last month', quarter: 'Last 3 months', year: 'Last 12 months' }, LENGTH = { now: 1, quarter: 3, year: 12 };
   const monthsOf = (p) => { const m = (n) => { const d = new Date(); return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - n, 1)).toISOString().slice(0, 7); }; return p === 'last' ? [m(1)] : Array.from({ length: LENGTH[p] }, (_, i) => m(LENGTH[p] - 1 - i)); };
   const dollars = (n) => (n ? new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(n) : '');
-  const HEAD = { newsletter: 'Newsletter', enquiry: 'Questions', call: 'Calls', webinar: 'Webinars', account: 'Accounts', customer: 'Customers' };
+  const HEAD = { newsletter: 'Newsletter', enquiry: 'Questions', webinar: 'Webinars', account: 'Accounts', customer: 'Customers' };
   const channelsPage = (req, msg) => {
     const p = Object.hasOwn(PERIODS, req.query.for || '') ? req.query.for : 'quarter', months = monthsOf(p), r = channelReport(months), sum = (k) => r.rows.reduce((a, x) => a + x[k], 0), q = req.query, tag = TAGS[q.kind];
     let made = ''; if (tag) { const path = /^\/[\w/-]*$/.test(q.page || '') ? q.page : '/', u = new URL(path, SITE_URL); u.search = new URLSearchParams({ utm_source: tag[1], utm_medium: tag[2], ...(q.name ? { utm_campaign: String(q.name).replace(/[^\p{L}\p{N} ._-]/gu, '').trim().slice(0, 60) } : {}) }); made = u.href; }

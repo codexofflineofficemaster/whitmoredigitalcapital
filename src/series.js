@@ -28,7 +28,7 @@ function ended(r) {
   if (stopped(r.series, r.email)) return 'They unsubscribed';
   if (r.series === 'newsletter' && !contact?.confirmed) return 'They are not on the newsletter list';
   if (r.series === 'account' && !one('SELECT 1 FROM customers WHERE email=? AND verified=1 AND disabled=0', r.email)) return 'The account is closed or blocked';
-  if (r.series === 'enquiry' && !one("SELECT 1 FROM sales_leads WHERE email=? AND stage IN ('new','talking','account') AND NOT EXISTS(SELECT 1 FROM sales_calls c WHERE c.lead_id=sales_leads.id AND c.status<>'cancelled')", r.email)) return 'They booked a call, became a customer or were closed';
+  if (r.series === 'enquiry' && !one("SELECT 1 FROM sales_leads WHERE email=? AND stage IN ('new','talking','account') AND NOT EXISTS(SELECT 1 FROM crm_meetings m JOIN crm_refs r ON r.person_id=m.person_id WHERE r.lead_id=sales_leads.id AND m.status<>'cancelled') AND NOT EXISTS(SELECT 1 FROM sales_calls c WHERE c.lead_id=sales_leads.id AND c.status<>'cancelled')", r.email)) return 'A meeting was planned, or they became a customer or were closed';
   // Emails held up for a long time, for example with no email server, would no longer make sense.
   if (Date.parse(r.next_at) < Date.now() - 14 * 864e5) return 'It waited too long to be sent';
   return '';

@@ -2,7 +2,7 @@
 import { roleName } from './staff-roles.js';
 import { h, raw, when } from './html.js';
 import { asset, field, area, note } from './views.js';
-import { all, one, run, now, setting, audit } from './db.js';
+import { all, one, run, now, audit } from './db.js';
 import { need, limit, endAll, endSession, startSession } from './auth.js';
 import { checkClaims } from './claims.js';
 import { canSend } from './mail.js';

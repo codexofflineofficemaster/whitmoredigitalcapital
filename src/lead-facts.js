@@ -8,7 +8,7 @@ import { codeOf } from './suppression.js';
 import { sign } from './security.js';
 
 export const FIELDS = { name: 'Name', email: 'Email', phone: 'Phone', profile: 'Profile link', job: 'Job', country: 'Country', company: 'Company', website: 'Website', type: 'What it does', number: 'Register number' };
-const POINT = { email: 'email', call: 'phone', sms: 'phone', whatsapp: 'phone', linkedin: 'profile' };
+const POINT = { email: 'email', linkedin: 'profile' };
 export const factCode = (field, value) => (['email', 'phone', 'profile'].includes(field) ? codeOf(field, value) : sign(`fact:${field}:${String(value ?? '').trim().toLowerCase()}`));
 const read = (t) => t && { ...t, uses: JSON.parse(t.uses), channels: JSON.parse(t.channels) };
 export const readTerms = (id) => read(one('SELECT * FROM data_sources WHERE id=?', Number(id) || 0));

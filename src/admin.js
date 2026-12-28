@@ -24,7 +24,7 @@ import { adminSales, SALES_COUNT } from './sales-admin.js';
 import { rulesAdmin } from './rules-web.js';
 import { contentAdmin, calendarNote, CONTENT_COUNT } from './content-web.js';
 import { crmAdmin, CRM_COUNT, dayCard } from './crm-web.js';
-import { phoneAdmin } from './phone-web.js';
+import { meetingAdmin } from './meetings-web.js';
 import { inboxAdmin } from './inbox-web.js';
 import { deskAdmin, worksHere, waitingCount, waitingLongest } from './desk-web.js';
 import { campaignsAdmin } from './campaigns-web.js';
@@ -119,7 +119,7 @@ safetyAdmin(admin, { show, table });
 rulesAdmin(admin, { show, table, stopped });
 crmAdmin(admin, { show, table });
 campaignsAdmin(admin, { show, table });
-phoneAdmin(admin, { show, table });
+meetingAdmin(admin, { show });
 inboxAdmin(admin, { show, table });
 deskAdmin(admin, { show, table, stopped });
 contentAdmin(admin, { show, table, stopped });
@@ -270,7 +270,7 @@ admin.get('/contacts', need('contacts'), (req, res) => {
 });
 
 // ---- Email designs and outbox
-const TN = { verify: 'Confirm email', reset: 'Reset password', invite: 'Team invitation', received: 'Message received', reply: 'Ticket reply', newsletter: 'Confirm newsletter', alert: 'New ticket, to your team', call_booked: 'Call booked or moved', call_reminder: 'Call reminder', call_cancelled: 'Call cancelled', sales_alert: 'Sales alerts, to your team', webinar_joined: 'Place at a webinar', webinar_reminder: 'Webinar reminder', webinar_note: 'Webinar news', review_ask: 'Request for a review', money: 'Deposits and withdrawals', document: 'Documents to sign, reminders and signed copies' };
+const TN = { verify: 'Confirm email', reset: 'Reset password', invite: 'Team invitation', received: 'Message received', reply: 'Ticket reply', newsletter: 'Confirm newsletter', alert: 'New ticket, to your team', meeting_booked: 'Meeting invitation', meeting_reminder: 'Meeting reminder', meeting_cancelled: 'Meeting cancelled', sales_alert: 'Sales alerts, to your team', webinar_joined: 'Place at a webinar', webinar_reminder: 'Webinar reminder', webinar_note: 'Webinar news', review_ask: 'Request for a review', money: 'Deposits and withdrawals', document: 'Documents to sign, reminders and signed copies' };
 const emailPage = (req, msg) => show(req, 'Email', h`<h2>Designs</h2><p>Words in double braces, such as <code>{{name}}</code>, are filled in when the email is sent.</p>${all('SELECT * FROM templates').map((t) => h`<details class="edit"><summary><b>${TN[t.key]}</b></summary><form method="post" class="form"><input type="hidden" name="key" value="${t.key}">${field('Subject', 'subject', { value: t.subject })}${area('Message', 'body', t.body, { rows: 9 })}<div class="row"><button class="btn">Save</button><a href="/admin/email/preview/${t.key}" target="_blank">Preview the saved design</a></div></form></details>`)}<h2>Outbox</h2>${table(['To', 'Subject', 'State', 'Created'], all('SELECT * FROM outbox ORDER BY id DESC LIMIT 100').map((m) => [m.recipient, m.subject, m.status === 'sent' ? 'Sent' : m.status === 'skipped' ? 'Not sent, they unsubscribed' : m.status === 'failed' ? `Failed: ${m.error}` : m.error ? `Trying again. ${m.error}` : canSend() ? 'Sending' : 'Waiting until email is set up', when(m.created)]), 'No emails yet.')}<form method="post" action="/admin/email/retry"><button class="btn small plain">Retry failed emails</button></form>`, msg);
 admin.get('/email', need('email'), (req, res) => res.send(emailPage(req)));
 admin.get('/email/preview/:key', need('email'), (req, res) => { const t = one('SELECT * FROM templates WHERE key=?', req.params.key); res.set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'").send(design((t?.body || '').replace(/\{\{link\}\}/g, 'https://example.com').replace(/\{\{(\w+)\}\}/g, '[$1]'))); });
@@ -278,7 +278,7 @@ admin.post('/email/retry', need('email'), (req, res) => { run("UPDATE outbox SET
 admin.post('/email', need('email'), (req, res) => {
   const { key, subject = '', body = '' } = req.body, t = one('SELECT * FROM templates WHERE key=?', key);
   if (!t || !subject.trim() || !body.trim()) return res.redirect('/admin/email');
-  const must = { newsletter: 'link', alert: 'link', verify: 'link', reset: 'link', invite: 'link', reply: 'message', call_booked: 'link', call_reminder: 'link', call_cancelled: 'link', sales_alert: 'link', webinar_joined: 'link', webinar_reminder: 'link', webinar_note: 'message', review_ask: 'link' }[key];
+  const must = { newsletter: 'link', alert: 'link', verify: 'link', reset: 'link', invite: 'link', reply: 'message', meeting_booked: 'link', meeting_reminder: 'link', meeting_cancelled: 'link', sales_alert: 'link', webinar_joined: 'link', webinar_reminder: 'link', webinar_note: 'message', review_ask: 'link' }[key];
   if (must && !body.includes(`{{${must}}}`)) return res.status(400).send(emailPage(req, note('bad', `This email needs {{${must}}} in the message, or it will not work.`)));
   if (['received', 'reply'].includes(key) && !subject.includes('[{{ref}}]')) return res.status(400).send(emailPage(req, note('bad', 'Keep [{{ref}}] in the subject so replies reach the right ticket.')));
   const bad = checkClaims(subject, body);
@@ -289,7 +289,7 @@ admin.post('/email', need('email'), (req, res) => {
 
 // ---- AI
 const secret = (label, name) => field(label, name, { type: 'password', optional: true, hint: setting(name) ? 'Saved. Leave empty to keep it.' : 'Not set', attrs: 'autocomplete="off"' });
-const aiPage = (req, msg) => show(req, 'AI', h`<h2>What each job does</h2><form method="post" class="form"><input type="hidden" name="part" value="jobs"><div class="jobs">${Object.entries(JOBS).map(([j, t]) => h`<fieldset><legend>${t}</legend>${select('Provider', `job_${j}_provider`, Object.entries(PROVIDERS), setting(`job_${j}_provider`))}<div class="modes">${Object.entries(MODES).map(([m, mt]) => h`<label><input type="radio" name="job_${j}_mode" value="${m}" ${raw(setting(`job_${j}_mode`) === m ? 'checked' : '')}><b>${mt}</b><small>${j === 'chat' ? { auto: 'The AI answers visitors itself and calls a person for hard cases', semi: 'The AI answers simple questions and calls a person for the rest', manual: 'The AI only suggests answers to your team' }[m] : j === 'marketing' ? { auto: 'Publishes articles that pass the wording check', semi: 'Saves a draft for you to publish', manual: 'Saves a draft for you to publish' }[m] : { auto: 'Answers customers itself and passes hard cases to a person', semi: 'Answers simple questions and drafts the rest', manual: 'Drafts only, your team sends' }[m]}</small></label>`)}</div></fieldset>`)}</div>${area('Notes for the AI', 'ai_notes', setting('ai_notes'), { optional: true, hint: 'Facts it may use, such as office hours. It cannot override the safety rules.' })}<button class="btn">Save jobs</button></form>
+const aiPage = (req, msg) => show(req, 'AI', h`<h2>What each job does</h2><form method="post" class="form"><input type="hidden" name="part" value="jobs"><div class="jobs">${Object.entries(JOBS).map(([j, t]) => h`<fieldset><legend>${t}</legend>${select('Provider', `job_${j}_provider`, Object.entries(PROVIDERS), setting(`job_${j}_provider`))}<div class="modes">${Object.entries(MODES).map(([m, mt]) => h`<label><input type="radio" name="job_${j}_mode" value="${m}" ${raw(setting(`job_${j}_mode`) === m ? 'checked' : '')}><b>${mt}</b><small>${j === 'chat' ? { auto: 'The AI answers visitors itself and brings in a person for hard cases', semi: 'The AI answers simple questions and brings in a person for the rest', manual: 'The AI only suggests answers to your team' }[m] : j === 'marketing' ? { auto: 'Publishes articles that pass the wording check', semi: 'Saves a draft for you to publish', manual: 'Saves a draft for you to publish' }[m] : { auto: 'Answers customers itself and passes hard cases to a person', semi: 'Answers simple questions and drafts the rest', manual: 'Drafts only, your team sends' }[m]}</small></label>`)}</div></fieldset>`)}</div>${area('Notes for the AI', 'ai_notes', setting('ai_notes'), { optional: true, hint: 'Facts it may use, such as office hours. It cannot override the safety rules.' })}<button class="btn">Save jobs</button></form>
 <p class="note">In every mode, AI cannot say the service is open, ask for money, promise returns or claim licences. Replies that do are held for a person.</p>
 <h2>Providers</h2><div class="jobs">${Object.entries(PROVIDERS).map(([p, t]) => h`<form method="post" class="form panel"><h3>${t}</h3><input type="hidden" name="part" value="${p}">${select('Switched on', `${p}_on`, [[0, 'No'], [1, 'Yes']], setting(`${p}_on`))}${field('Model', `${p}_model`, { value: setting(`${p}_model`) })}${secret('API key', `${p}_key`)}<div class="row"><button class="btn small">Save</button><button class="btn small plain" name="test" value="1">Save and test</button></div></form>`)}</div>`, msg);
 admin.get('/ai', need('ai'), (req, res) => res.send(aiPage(req)));

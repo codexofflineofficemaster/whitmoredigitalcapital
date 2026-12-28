@@ -10,7 +10,6 @@ import { modeFor, MODES } from './outreach-gate.js';
 import * as C from './crm.js';
 import * as I from './inbox.js';
 
-const fail = (m, status = 400) => { throw Object.assign(new Error(m), { status }); };
 /** The tabs over the pages about sales email. The list and the conversations are in src/desk-web.js, and the email pages in src/campaigns-web.js. */
 const TABS = [['/admin/inbox/campaigns', 'Campaigns'], ['/admin/inbox/approve', 'Approve emails'], ['/admin/inbox/answers', 'Reviewed answers'], ['/admin/inbox/service', 'Sending', 'sales_manage']];
 export const tabs = (on, a) => h`<nav class="seg crm-tabs" aria-label="Email campaigns">${TABS.filter(([, , p]) => !p || a.can(p)).map(([u, t]) => h`<a href="${u}" ${raw(u === on ? 'aria-current="page"' : '')}>${t}</a>`)}</nav>`;
@@ -29,7 +28,7 @@ ${boss && card('Add or change phrases', texts.length ? h`<form method="post" act
   admin.get('/inbox/answers', may, (req, res) => res.send(answers(req)));
   admin.post('/inbox/answers', may, manager, trying(answers, (req) => { I.saveAnswer(req.body, req.admin); audit(req.admin, 'Changed a reviewed answer', `Text ${Number(req.body.number)}`); return '/admin/inbox/answers?ok=1'; }));
 
-  // ---- The brief before a call or a meeting
+  // ---- The brief before a meeting
   admin.get('/crm/brief/:kind/:id', may, (req, res) => {
     const b = ['call', 'meeting'].includes(req.params.kind) && I.brief(req.params.kind, req.params.id), a = req.admin;
     if (!b || !(C.isManager(a) || b.meeting.host === a.id || (b.person ? C.maySeePerson(a, b.person.id) : !b.meeting.host))) return res.status(404).send(show(req, 'Not found', h`<p>This meeting is gone, or it belongs to a colleague.</p>`, '', h``));

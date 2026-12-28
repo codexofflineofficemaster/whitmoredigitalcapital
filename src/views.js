@@ -24,7 +24,7 @@ const FOOT = [
   ['Invest and borrow', [['/investment-options', 'Ways to invest'], ['/invest', 'Investment plans'], ['/fixed-term', 'Fixed-term plan'], ['/compare', 'Compare plans'], ['/loans', 'Loans'], ['/how-borrowing-works', 'How borrowing works'], ['/companies', 'For companies'], ['/fees', 'Fees']]],
   ['Learn', [['/learn', 'Guides'], ['/answers', 'Questions answered'], ['/glossary', 'Glossary'], ['/tools', 'Calculators'], ['/markets', 'Crypto prices'], ['/news', 'Crypto news'], ['/webinars', 'Webinars'], ['/tax', 'Tax and records']]],
   ['Trust', [['/about', 'About Whitmore'], ['/opening', 'What opens, and when'], ['/transparency', 'Transparency'], ['/custody', 'Custody'], ['/security', 'Security'], ['/avoid-scams', 'Avoid scams'], ['/reviews', 'Reviews'], ['/how-we-use-ai', 'How we use AI']]],
-  ['Support', [['/help', 'Help'], ['/contact', 'Contact us'], ['/book-a-call', 'Book a call'], ['/complaints', 'Complaints'], ['/status', 'Service status'], ['/app', 'Get the app'], ['/who-can-join', 'Who can join'], ['/countries', 'Countries'], ['/press', 'Press'], ['/site-map', 'Site map']]],
+  ['Support', [['/help', 'Help'], ['/contact', 'Contact us'], ['/complaints', 'Complaints'], ['/status', 'Service status'], ['/app', 'Get the app'], ['/who-can-join', 'Who can join'], ['/countries', 'Countries'], ['/press', 'Press'], ['/site-map', 'Site map']]],
   ['Legal', [['/terms', 'Terms'], ['/privacy', 'Privacy'], ['/cookies', 'Cookies'], ['/risk', 'Risk'], ['/disclosures', 'Disclosures'], ['/aml-policy', 'Financial crime'], ['/accessibility', 'Accessibility'], ['/legal', 'All legal pages']]],
 ];
 const here = (req, u) => raw(req.path === u || (u === '/learn' && req.path.startsWith('/learn/')) ? 'aria-current="page"' : '');

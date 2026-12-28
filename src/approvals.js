@@ -11,7 +11,9 @@ export const PRODUCTS = {
   partners: { name: 'Licensed partners', needs: [] }, education: { name: 'General education', needs: [] },
 };
 export const AUDIENCES = { private: 'Private people', professional: 'Professional investors', company: 'Companies', adviser: 'Advisers and partners' };
-export const CHANNELS = { email: 'Email', call: 'Phone call', sms: 'Text message', whatsapp: 'WhatsApp', linkedin: 'LinkedIn', page: 'Landing page', advert: 'Advert', social: 'Social post' };
+export const CHANNELS = { email: 'Email', linkedin: 'LinkedIn', page: 'Landing page', advert: 'Advert', social: 'Social post' };
+/** Records from before December 2026 can name a channel that is gone. */
+export const channelLabel = (c) => CHANNELS[c] || 'A closed channel';
 export const productName = (p) => PRODUCTS[p]?.name || p;
 const wrong = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
 const read = (r) => r && { ...r, audiences: JSON.parse(r.audiences), countries: JSON.parse(r.countries), channels: JSON.parse(r.channels) };

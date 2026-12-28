@@ -22,7 +22,7 @@ test('sorting reads plain words, and stop, complaints and safety win', () => {
   is('Not now, maybe next year', 'not_now'); is('You have the wrong person', 'wrong_person'); is('Sounds good, tell me more', 'interested'); is('What is the shortest fixed term?', 'question');
   assert.equal(S.lineIn('How do your loans work?'), 'loans'); assert.equal(S.lineIn('Hello there'), ''); assert.deepEqual(S.questionsIn('Hi. What are the fees? And how long does it take? Thanks.'), ['What are the fees?', 'And how long does it take?']);
 });
-test('contact form, chat and booked call arrive in one inbox, each with a person and a deal', async () => {
+test('contact form, chat and booked meeting arrive in one inbox, each with a person and a deal', async () => {
   run("UPDATE sales_leads SET stage='new'");
   const form = await fetch(`${t.base}/contact`, { method: 'POST', redirect: 'manual', headers: { origin: t.base }, body: new URLSearchParams({ name: 'Fiona Form', email: 'fiona@visitor.example', category: 'sales', topic: 'sales', subject: 'Loans', message: 'How do your loans work?', body: 'How do your loans work?', agree: 'on' }) }); assert.ok(form.status < 400, `${form.status}`);
   const chat = T.openTicket({ subject: 'Chat', category: 'support', channel: 'chat', email: 'carl@visitor.example', name: 'Carl Chat', body: 'I want to invest. What plans are there?' });

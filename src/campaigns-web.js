@@ -1,6 +1,6 @@
 /** Admin pages for email follow-up: the approval list, campaigns with their health, and how the emails leave. */
 import { h, raw, when, date } from './html.js';
-import { field, area, select, note } from './views.js';
+import { field, area, select } from './views.js';
 import { all, one, setting, setSetting, audit } from './db.js';
 import { need } from './auth.js';
 import { card } from './panel.js';

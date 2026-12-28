@@ -32,7 +32,7 @@ function deals(owner = null) {
 }
 /** One person is one customer, however many products, records or repeats there are. */
 const customersIn = (list, p) => { const seen = new Map(); for (const d of list) if (d.won) { const k = d.customer_id ? `c${d.customer_id}` : `p${d.person_id}`; if (!seen.has(k) || seen.get(k).won > d.won) seen.set(k, d); } return [...seen.values()].filter((d) => inside(p, d.won)); };
-const meetings = (p, owner) => [...all("SELECT 'meeting' kind,m.id,m.host,m.starts,m.status,m.deal_id,m.person_id FROM crm_meetings m JOIN crm_people p ON p.id=m.person_id WHERE m.starts>=? AND m.starts<? AND " + REAL, p.a, p.b), ...all('SELECT \'call\' kind,s.id,s.host,s.starts,s.status,r.deal_id,r.person_id FROM sales_calls s LEFT JOIN crm_refs r ON r.lead_id=s.lead_id WHERE s.starts>=? AND s.starts<?', p.a, p.b)].filter((m) => !owner || m.host === owner);
+const meetings = (p, owner) => [...all("SELECT 'meeting' kind,m.id,m.host,m.starts,m.status,m.deal_id,m.person_id FROM crm_meetings m JOIN crm_people p ON p.id=m.person_id WHERE m.starts>=? AND m.starts<? AND " + REAL, p.a, p.b), ...all('SELECT \'call\' kind,s.id,s.host,s.starts,s.status,r.deal_id,r.person_id FROM sales_calls s LEFT JOIN crm_refs r ON r.lead_id=s.lead_id WHERE s.meeting_id IS NULL AND s.starts>=? AND s.starts<?', p.a, p.b)].filter((m) => !owner || m.host === owner);
 const nameOf = (id) => one('SELECT name FROM admins WHERE id=?', id)?.name || 'Someone who left';
 
 // ---- 1. Pipeline
@@ -74,8 +74,8 @@ export function channels(p) {
     const { cost = null, basis = '' } = spent[c] || {}, first = side(false), last = side(true), per = (n) => (cost === null || !n ? null : cost / n);
     return { channel: c, name: CHANNELS[c] || 'Not known, or added by us', cost, basis, first, last, per: Object.fromEntries(Object.keys(first).map((k) => [k, { first: per(first[k]), last: per(last[k]) }])) };
   }).filter((r) => r.cost !== null || Object.values(r.first).some(Boolean) || Object.values(r.last).some(Boolean));
-  const sum = (sql, ...a) => one(sql, ...a).n || 0, simulated = setting('phone_supplier') === 'simulated';
-  return { rows, other: { phone: simulated ? null : sum('SELECT sum(amount) n FROM phone_costs WHERE created>=? AND created<?', p.a, p.b), ai: sum('SELECT sum(cost)/100 n FROM ai_usage WHERE role IS NOT NULL AND created>=? AND created<?', p.a, p.b), credits: sum("SELECT sum(l.credits) n FROM lead_calls l JOIN data_sources s ON s.id=l.terms_id WHERE s.practice=0 AND l.state<>'failed' AND l.at>=? AND l.at<?", p.a, p.b) } };
+  const sum = (sql, ...a) => one(sql, ...a).n || 0;
+  return { rows, other: { ai: sum('SELECT sum(cost)/100 n FROM ai_usage WHERE role IS NOT NULL AND created>=? AND created<?', p.a, p.b), credits: sum("SELECT sum(l.credits) n FROM lead_calls l JOIN data_sources s ON s.id=l.terms_id WHERE s.practice=0 AND l.state<>'failed' AND l.at>=? AND l.at<?", p.a, p.b) } };
 }
 
 // ---- 4. AI and people
@@ -91,7 +91,7 @@ export function aiAndPeople(p) {
 export function ending(days = 30, at = now()) {
   const today = at.slice(0, 10), last = addDays(today, days), out = [], add = (kind, name, when, link) => { if (when && when.slice(0, 10) >= today && when.slice(0, 10) <= last) out.push({ kind, name, when: when.slice(0, 10), link }); };
   for (const x of all("SELECT * FROM licences WHERE state='active'")) add('Licence', `${x.country}, ${x.regulator} ${x.number}`, x.expires, '/admin/licences'); for (const x of all("SELECT * FROM legal_approvals WHERE state='confirmed' AND effect='allow'")) add('Legal approval', `Rule ${x.rule}, version ${x.version}`, x.valid_to, '/admin/approvals');
-  for (const x of all("SELECT * FROM data_sources WHERE state='confirmed' AND practice=0")) add('Supplier terms', x.name, x.valid_to, '/admin/supplier-terms'); for (const x of all("SELECT * FROM channel_permits WHERE state='confirmed'")) add('Supplier permission', x.supplier, x.valid_to, '/admin/phone/settings');
+  for (const x of all("SELECT * FROM data_sources WHERE state='confirmed' AND practice=0")) add('Supplier terms', x.name, x.valid_to, '/admin/supplier-terms');
   for (const x of all("SELECT * FROM network_rules WHERE state='confirmed'")) add('Network rule', x.network, x.valid_to, '/admin/adverts'); for (const x of partners()) if (!partnerWaits(x)) { add('Partner licence', x.name, x.expires, '/admin/leads/partners'); add('Partner check', x.name, new Date(Date.parse(x.checked) + 365 * 864e5).toISOString(), '/admin/leads/partners'); }
   return out.sort((a, b) => (a.when < b.when ? -1 : 1));
 }
