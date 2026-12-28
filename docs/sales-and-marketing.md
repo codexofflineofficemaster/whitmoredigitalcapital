@@ -31,3 +31,10 @@ A super admin gives each person a role under Team. Sales staff, sales managers, 
 - Visits are matched in memory for up to a day, using a keyed code of the IP address and browser. The key is lost at restart. Only daily totals reach the database. Nothing is stored on the visitor's device.
 - Every email in a series goes through `queueMarketing`, which adds the unsubscribe link. `flushOutbox` checks again before sending.
 - Finding leads is described in [lead-sourcing.md](lead-sourcing.md). A person starts every search, and nothing there contacts anyone.
+
+## Country pages
+
+- Checked rules are in `src/countries.js`. Drafts that nobody has approved are in `src/country-drafts.js`. The website, the search engine files and the AI assistant do not use drafts.
+- Under **Countries** in the admin area, a country with a draft opens with the text filled in and a list of points that could not be confirmed.
+- Read the sources, correct the text, tick the box and save. That puts the rules on the page. **Remove these rules** takes them off again and brings the draft back.
+- A page describes the law for all crypto companies. It never says that Whitmore has a licence, and publishing it does not open a service in that country.
