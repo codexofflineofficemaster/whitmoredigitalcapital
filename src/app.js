@@ -35,7 +35,8 @@ app.use((req, res, next) => {
 app.use(compression());
 app.use(i18n, speak);
 app.get('/sw.js', sendWorker);
-app.use(express.static(PUBLIC.pathname, { maxAge: PROD ? '1h' : 0, setHeaders: (res, p) => {
+// Without redirect: false, /es would be sent to /es/, an address that no page or site map uses.
+app.use(express.static(PUBLIC.pathname, { redirect: false, maxAge: PROD ? '1h' : 0, setHeaders: (res, p) => {
   const v = res.req.query.v;
   // An address with the right stamp always means the same file, so a phone never has to ask for it again.
   if (p.includes('/fonts/') || (v && v === stamp(path.relative(PUBLIC.pathname, p)))) res.set('Cache-Control', 'public, max-age=31536000, immutable');

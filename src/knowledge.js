@@ -7,11 +7,11 @@ import { SITE_URL } from './env.js';
 import { CURRENCIES } from './defaults.js';
 import { openStatus, siteOpen } from './opening.js';
 import { add, addSource, crumbs, doc, related, openCountries } from './pages.js';
+import { organization, publisher } from './identity.js';
 import { fx } from './market.js';
 import { CHECKED, STANCES, RULES, CURRENCY, currencyName, name, plainName, slugOf, bySlug, regionOf } from './countries.js';
 
 export const knowledge = Router();
-const publisher = () => ({ '@type': 'Organization', name: setting('company_name'), url: SITE_URL });
 const words = (s) => s.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/\*\*/g, '');
 
 // ---- People who write and check guides. Nobody is shown until the team adds a real person.
@@ -98,9 +98,7 @@ ${near.length > 0 && h`<section class="tint"><div class="wrap band"><h2>Other co
 });
 
 // ---- Press
-/** Directory and profile pages that the team marked as live. They tell search engines that these profiles are ours. */
-export const listed = () => all("SELECT url FROM listings WHERE status='live' ORDER BY id").map((l) => l.url).filter((u) => /^https:\/\/\S+$/.test(u));
-add('/press', 'Press', 'Facts, descriptions and logos for journalists and directories that write about Whitmore Digital Capital.', () => h`${hero('For journalists and directories', 'Facts you can check, wording you can use, and our logo.')}${doc(block('press_body'))}<section class="tint"><div class="wrap band"><h2>Logo</h2><ul class="logos">${[['icon.svg', 'Symbol, SVG'], ['icon-512.png', 'Symbol, PNG, 512 pixels'], ['share.png', 'Name and symbol, PNG']].map(([f, t]) => h`<li><img src="/icons/${f}" alt="" width="160" height="160" loading="lazy"><a href="/icons/${f}" download>${t}</a></li>`)}</ul><h2>Contact</h2><p>Send your question and your deadline from the <a href="/contact">contact page</a>.</p></div></section>`);
+add('/press', 'Press', 'Facts, descriptions and logos for journalists and directories that write about Whitmore Digital Capital.', () => h`${hero('For journalists and directories', 'Facts you can check, wording you can use, and our logo.')}${doc(block('press_body'))}<section class="tint"><div class="wrap band"><h2>Logo</h2><ul class="logos">${[['icon.svg', 'Symbol, SVG'], ['icon-512.png', 'Symbol, PNG, 512 pixels'], ['share.png', 'Name and symbol, PNG']].map(([f, t]) => h`<li><img src="/icons/${f}" alt="" width="160" height="160" loading="lazy"><a href="/icons/${f}" download>${t}</a></li>`)}</ul><h2>Contact</h2><p>Send your question and your deadline from the <a href="/contact">contact page</a>.</p></div></section>`, () => [organization()]);
 
 addSource(() => [
   ...answers().map((a) => ({ path: `/answers/${a.slug}`, kind: 'Question', group: 'Questions', title: a.question, desc: a.short, text: a.body, day: a.updated.slice(0, 10) })),

@@ -48,7 +48,9 @@ const solid = (n) => n.text !== undefined && /\p{L}/u.test(decode(n.text));
 
 /** Walks every sentence of a page. on(english) returns the translation, or undefined. tag(open) may change a tag. */
 export function walk(html, on, { tag = (s) => s, script } = {}) {
-  const attrs = (s) => tag(s.replace(ATTRS, (m, k, v) => { if (!v.trim()) return m; const t = on(tidy(decode(v)), 'attribute'); return t === undefined ? m : ` ${k}="${esc(t)}"`; }));
+  // What a search result or a shared link shows. Other meta tags hold no sentences.
+  const SHOWN = /^<meta (?:name="description"|property="og:(?:title|description)") /;
+  const attrs = (s) => tag((SHOWN.test(s) ? s.replace(/\scontent="([^"]*)"/, (m, v) => { const t = on(tidy(decode(v)), 'attribute'); return t === undefined ? m : ` content="${esc(t)}"`; }) : s).replace(ATTRS, (m, k, v) => { if (!v.trim()) return m; const t = on(tidy(decode(v)), 'attribute'); return t === undefined ? m : ` ${k}="${esc(t)}"`; }));
   const asIs = (n) => n.text ?? n.raw ?? `${tag(n.open)}${n.inner ?? n.kids.map(asIs).join('')}${n.close}`;
   /** One sentence: text with inline tags inside. */
   function sentence(run) {
