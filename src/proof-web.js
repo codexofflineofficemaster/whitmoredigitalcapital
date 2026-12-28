@@ -26,7 +26,7 @@ const VIEW = {
     return h`${hero('Check who we are', 'Our company and its permissions. Look them up in the public registers and compare the details yourself.')}
 ${c && h`<section class="wrap band"><h2>The company</h2>${facts([['Registered name', c.registered_name], ['Registration number', c.number], ['Country', c.country], ['Registered on', c.registered && date(c.registered)], ['Registered address', c.address], ['Compliance officer', c.officer]])}${c.about && h`<div class="prose">${md(c.about)}</div>`}</section>`}
 ${lic.length > 0 && band('Licences and registrations', h`<p>A registration is not an approval of our plans, and it does not protect you from a loss.</p>${lic.map(({ data: l }) => h`<article class="proof"><h3>${l.regulator}</h3>${facts([['Kind', l.type], ['Number', l.number], ['Where', l.country], ['Last checked', l.checked && date(l.checked)], ['Public register', l.register_url && go(l.register_url, 'Open the entry')]])}${md(l.scope || '')}</article>`)}`, true)}
-${firms.length > 0 && band('Firms we work with', firms.map(({ data: f }) => h`<article class="proof"><h3>${f.role}: ${f.firm}</h3>${md(f.does || '')}<p>${f.since && `Since ${date(f.since)}. `}${f.url && go(f.url, 'Their website')}</p></article>`))}
+${firms.length > 0 && band('Firms we work with', firms.map(({ data: f }) => h`<article class="proof"><h3>${f.role}: ${f.firm}</h3><p>${f.since && `Since ${date(f.since)}. `}${f.url && go(f.url, 'Their website')}</p></article>`))}
 <section class="wrap band"><p class="note"><b>Crypto is not covered by a government scheme.</b> You could lose some or all of your money. <a href="/risk">The risks</a></p></section>${related(['/proof', '/results', '/custody', '/transparency'])}`;
   },
   '/proof': (d) => {

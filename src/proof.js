@@ -22,7 +22,7 @@ export const PROOF = {
     ['scope', 'What it allows, and what it does not', 'long'], ['checked', 'Date you last checked that entry', 'date', { past: true }]] },
   partner: { page: '/compliance', name: 'Custodian, auditor and other firms', one: 'a firm', title: (d) => `${d.role}: ${d.firm}`, fields: [
     ['role', 'Role', 'choice', { of: ['Custodian', 'Auditor', 'Reserves reviewer', 'Insurer', 'Legal adviser', 'Other'] }], ['firm', 'Legal name of the firm', 'text'], ['url', 'Website', 'url'],
-    ['since', 'Working with us since', 'date', { optional: true, past: true }], ['does', 'What it does for customers, and what it does not cover', 'long']] },
+    ['since', 'Working with us since', 'date', { optional: true, past: true }]] },
   accounts: { page: '/proof', name: 'Audited accounts', one: 'audited accounts', locked: true, file: 'report', title: (d) => `Year to ${d.period_end}`, fields: [
     ['period_end', 'Last day of the financial year', 'date', { past: true }], ['auditor', 'Auditor', 'text'], ['signed', 'Date the auditor signed', 'date', { past: true }], ['opinion', 'The auditor\'s opinion', 'choice', { of: OPINIONS }],
     ['summary', 'Summary, with anything the auditor drew attention to', 'long'], ['url', 'Link to the report', 'url', { optional: true, hint: 'Needed only if you do not upload the report.' }]] },
