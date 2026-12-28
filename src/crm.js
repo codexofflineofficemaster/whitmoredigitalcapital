@@ -9,7 +9,9 @@ import { codeOf, normal, suppressCode, suppressedCode, suppressed, liftCode, lea
 import { mayContact, record, POINT, PASSING } from './outreach-gate.js';
 import { cancelWaiting } from './outreach.js';
 import { serviceOpen } from './markets.js';
+import { ownAddresses, joinFacts, gathered } from './lead-facts.js';
 import { validZone } from './worktime.js';
+import { tell } from './signals.js';
 
 export const STAGES = { new: 'New', allowed: 'Allowed', talking: 'Talking', qualified: 'Qualified', meeting: 'Meeting', decision: 'Decision', account: 'Account', customer: 'Customer', closed: 'Closed' };
 /** What has to be true before a deal leaves each stage. Shown to staff; canMove() checks the parts a program can check. */
@@ -19,7 +21,13 @@ const OPEN = "stage NOT IN ('customer','closed')";
 const wrong = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
 let depth = 0;
 /** All or nothing, also inside another whole(). */
-export function whole(f) { const n = `crm${++depth}`; db.exec(`SAVEPOINT ${n}`); try { const r = f(); db.exec(`RELEASE ${n}`); return r; } catch (e) { db.exec(`ROLLBACK TO ${n}; RELEASE ${n}`); throw e; } finally { depth--; } }
+export function whole(f) {
+  // The worker writes to the same file, so an outer transaction asks for the write lock at the start and waits its turn, instead of failing half way.
+  if (!db.isTransaction) { db.exec('BEGIN IMMEDIATE'); try { const r = f(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } }
+  const n = `crm${++depth}`; db.exec(`SAVEPOINT ${n}`); try { const r = f(); db.exec(`RELEASE ${n}`); return r; } catch (e) { db.exec(`ROLLBACK TO ${n}; RELEASE ${n}`); throw e; } finally { depth--; } }
+/** A later part that keeps its own things about a person adds them to the copy of their information, and forgets them. { data(person), forget(person) } */
+const PARTS = [];
+export const addPart = (p) => { PARTS.push(p); };
 const id = (r) => Number(r.lastInsertRowid);
 const clip = (s, n = 200) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 const SUFFIX = /\b(ltd|limited|llc|llp|inc|incorporated|corp|corporation|co|company|gmbh|ag|sa|sas|sarl|srl|spa|bv|nv|oy|ab|as|plc|pte|pty|kk|lda)\b/g;
@@ -83,6 +91,7 @@ export function addPerson({ name, email = '', phone = '', profile = '', company 
     if (old) run("UPDATE crm_people SET country=coalesce(country,?),region=CASE WHEN region='' THEN ? ELSE region END,company_id=coalesce(company_id,?),job=CASE WHEN job='' THEN ? ELSE job END,zone=CASE WHEN zone='' THEN ? ELSE zone END,customer_id=coalesce(customer_id,?),inbound=coalesce(inbound,?),updated=? WHERE id=?", land, clip(region, 60).toUpperCase(), firm, clip(job, 80), validZone(zone) ? zone : '', customer, inbound ? at : null, now(), old.id);
     else person = id(run('INSERT INTO crm_people(name,match,country,region,audience,company_id,job,zone,source,campaign,inbound,customer_id,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)', n, m, land, clip(region, 60).toUpperCase(), Object.hasOwn(AUDIENCES, audience) ? audience : 'private', firm, clip(job, 80), validZone(zone) ? zone : '', from, clip(campaign, 80), inbound ? at : null, customer, at, now()));
     for (const [k, v] of points) addPoint(person, k, v, from);
+    if (inbound) ownAddresses(person, codes);
     if (!getPerson(person).customer_id && email) { const c = one('SELECT id FROM customers WHERE email=? AND verified=1', normal('email', email)); if (c) run('UPDATE crm_people SET customer_id=? WHERE id=?', c.id, person); }
     const d = addDeal(person, line, { interest, owner, company: firm, at, stage });
     return { id: person, deal: d.id, fresh: !old, freshDeal: d.fresh };
@@ -113,6 +122,7 @@ export function transfer(dealId, to, rev, admin = null) {
     if (to?.kind !== 'ai') cancelWaiting({ deal: d.id, onlyAi: true }, 'A person took over.', admin ? `admin:${admin.id}` : 'job');
     run('UPDATE sales_leads SET owner=? WHERE id IN (SELECT lead_id FROM crm_refs WHERE deal_id=?)', to?.kind === 'person' ? to.id : null, d.id);
     event(d.person_id, to?.kind === 'person' ? `Handled by ${one('SELECT name FROM admins WHERE id=?', to.id).name}.` : to ? 'Handled by AI.' : 'Back in the shared queue.', { deal: d.id, admin: admin?.id ?? null });
+    tell('owner', { deal: d.id, to });
     return getDeal(d.id);
   });
 }
@@ -128,7 +138,7 @@ export function canMove(d, stage, { why = '' } = {}) {
   if (!p.source || !p.country) return `Add ${!p.source ? 'where the contact came from' : 'the country'} first.`;
   if (!p.inbound) {
     // Someone we found ourselves: at least one channel must pass. The words, the hour and who writes are checked for each message.
-    const soft = new Set([...PASSING, 'text', 'claims', 'no_owner', 'owner', 'mode']), tries = Object.keys(POINT).map((c) => mayContact(d.id, c, null, '', { save: false }).reasons.filter((r) => !soft.has(r.code)));
+    const soft = new Set([...PASSING, 'text', 'claims', 'ai_call', 'no_owner', 'owner', 'mode']), tries = Object.keys(POINT).map((c) => mayContact(d.id, c, null, '', { save: false }).reasons.filter((r) => !soft.has(r.code)));
     if (tries.every((t) => t.length)) return `We may not contact this person yet. ${tries.sort((a, b) => a.length - b.length)[0][0].reason}`;
   }
   if (FLOW.indexOf(stage) >= FLOW.indexOf('qualified') && stage !== 'account') for (const s of PRODUCTS[d.line].needs) { const x = serviceOpen(s, p.country, { region: p.region }); if (!x.allowed) return x.reason; }
@@ -189,17 +199,17 @@ export function optOut(person, { reason = 'They asked us to stop', admin = null 
 }
 /** For an address that left through a link: finds the people it belongs to. */
 export function optOutAddress(kind, value, reason) { for (const { person_id } of all('SELECT DISTINCT person_id FROM crm_points WHERE code=?', codeOf(kind, value))) optOut(person_id, { reason }); }
-/** Selling stops when someone seems confused, pressured or in distress. */
+/** Selling stops when someone seems confused, pressured or in distress. admin is null when their own words set it off. */
 export function pause(person, on, admin) {
-  run('UPDATE crm_people SET paused=? WHERE id=?', on ? now() : null, person); if (on) cancelWaiting({ person }, 'Selling to this person was paused.', `admin:${admin.id}`);
-  record({ actor: `admin:${admin.id}`, action: 'pause', outcome: on ? 'paused' : 'resumed', person }); event(person, on ? 'Selling is paused. A person looks after them.' : 'Selling is no longer paused.', { admin: admin.id });
+  run('UPDATE crm_people SET paused=? WHERE id=?', on ? now() : null, person); if (on) cancelWaiting({ person }, 'Selling to this person was paused.', admin ? `admin:${admin.id}` : 'job');
+  record({ actor: admin ? `admin:${admin.id}` : 'job', action: 'pause', outcome: on ? 'paused' : 'resumed', person }); event(person, on ? 'Selling is paused. A person looks after them.' : 'Selling is no longer paused.', { admin: admin?.id ?? null });
 }
 
 // ---- Meetings
 /** Whether a member of staff is free, over booked calls and meetings together. A call that nobody hosts keeps everyone busy. */
 export function hostFree(host, starts, minutes, { call = 0, meeting = 0 } = {}) {
   const a = Date.parse(starts), b = a + minutes * 60e3, near = new Date(a - 864e5).toISOString(), end = new Date(b).toISOString();
-  return ![...all("SELECT starts,minutes FROM sales_calls WHERE status='booked' AND id<>? AND (host=? OR host IS NULL) AND starts>? AND starts<?", call, host, near, end), ...all("SELECT starts,minutes FROM crm_meetings WHERE status='booked' AND id<>? AND host=? AND starts>? AND starts<?", meeting, host, near, end)].some((x) => Date.parse(x.starts) < b && Date.parse(x.starts) + x.minutes * 60e3 > a);
+  return ![...all("SELECT starts,minutes FROM sales_calls WHERE status='booked' AND id<>? AND (host=? OR host IS NULL) AND starts>? AND starts<?", call, host, near, end), ...all("SELECT starts,minutes FROM crm_meetings WHERE status='booked' AND id<>? AND host=? AND starts>? AND starts<?", meeting, host, near, end), ...all('SELECT starts,(julianday(ends)-julianday(starts))*1440 minutes FROM meeting_busy WHERE admin_id=? AND starts<? AND ends>?', host, end, new Date(a).toISOString())].some((x) => Date.parse(x.starts) < b && Date.parse(x.starts) + x.minutes * 60e3 > a);
 }
 export function bookMeeting({ person, deal, host, starts, minutes, topic, place }, admin) {
   return whole(() => {
@@ -249,6 +259,7 @@ export function merge(intoId, fromId, admin) {
     const into = getPerson(intoId), from = getPerson(fromId); if (!into || !from || into.id === from.id) wrong('Choose two different people.');
     if (into.customer_id && from.customer_id && into.customer_id !== from.customer_id) wrong('Both have an account of their own, so they cannot be merged.', 409);
     const out = into.opted_out || from.opted_out || [...pointsOf(into.id), ...pointsOf(from.id)].some((p) => suppressed(p.kind, p.value)) ? into.opted_out || from.opted_out || now() : null;
+    joinFacts(into.id, from.id);
     for (const p of pointsOf(from.id)) { const same = one('SELECT id FROM crm_points WHERE person_id=? AND kind=? AND code=?', into.id, p.kind, p.code); if (same) { run('UPDATE outreach_items SET point_id=? WHERE point_id=?', same.id, p.id); run('DELETE FROM crm_points WHERE id=?', p.id); } else run('UPDATE crm_points SET person_id=? WHERE id=?', into.id, p.id); }
     for (const d of all('SELECT * FROM crm_deals WHERE person_id=?', from.id)) {
       const same = !['customer', 'closed'].includes(d.stage) && one(`SELECT * FROM crm_deals WHERE person_id=? AND line=? AND ${OPEN}`, into.id, d.line);
@@ -256,10 +267,12 @@ export function merge(intoId, fromId, admin) {
       if (FLOW.indexOf(d.stage) > FLOW.indexOf(same.stage)) run('UPDATE crm_deals SET stage=?,stage_at=? WHERE id=?', d.stage, d.stage_at, same.id);
       if (same.owner_kind === null && d.owner_kind) run('UPDATE crm_deals SET owner_kind=?,owner_id=?,owner_rev=owner_rev+1 WHERE id=?', d.owner_kind, d.owner_id, same.id);
       for (const t of ['crm_moves', 'crm_events', 'crm_tasks', 'crm_meetings', 'crm_refs', 'outreach_items']) run(`UPDATE ${t} SET deal_id=? WHERE deal_id=?`, same.id, d.id);
+      tell('merged', { kind: 'deal', from: d.id, into: same.id });
       run('INSERT INTO crm_merged VALUES(?,?,?,?,?)', 'deal', d.id, same.id, admin.id, now()); run('DELETE FROM crm_deals WHERE id=?', d.id);
     }
-    for (const t of ['crm_events', 'crm_tasks', 'crm_meetings', 'consents', 'crm_refs', 'outreach_items']) run(`UPDATE ${t} SET person_id=? WHERE person_id=?`, into.id, from.id);
+    for (const t of ['crm_events', 'crm_tasks', 'crm_meetings', 'consents', 'crm_refs', 'outreach_items', 'lead_facts']) run(`UPDATE ${t} SET person_id=? WHERE person_id=?`, into.id, from.id);
     run("UPDATE crm_people SET country=coalesce(country,?),region=CASE WHEN region='' THEN ? ELSE region END,company_id=coalesce(company_id,?),job=CASE WHEN job='' THEN ? ELSE job END,zone=CASE WHEN zone='' THEN ? ELSE zone END,inbound=coalesce(inbound,?),customer_id=coalesce(customer_id,?),paused=coalesce(paused,?),updated=? WHERE id=?", from.country, from.region, from.company_id, from.job, from.zone, from.inbound, from.customer_id, from.paused, now(), into.id);
+    tell('merged', { kind: 'person', from: from.id, into: into.id });
     run('INSERT INTO crm_merged VALUES(?,?,?,?,?)', 'person', from.id, into.id, admin.id, now()); run('DELETE FROM crm_apart WHERE a=? OR b=?', from.id, from.id); run('DELETE FROM crm_people WHERE id=?', from.id);
     if (out) { spreadOptOut(into.id, out); run('UPDATE consents SET withdrawn=? WHERE person_id=? AND withdrawn IS NULL', now(), into.id); cancelWaiting({ person: into.id }, 'This person asked us not to contact them.', `admin:${admin.id}`); }
     event(into.id, `Merged with record ${from.id}.`, { admin: admin.id }); audit(admin, 'Merged two people', `Person ${from.id} into ${into.id}`); return into.id;
@@ -323,18 +336,26 @@ export function compare() {
 }
 export function copyOver(admin) { return whole(() => { copyUnsubscribed(); syncLeads({ force: true }); const c = compare(); audit(admin, 'Copied enquiries to customer records', c.rows.map((r) => `${r.name} ${r.before}/${r.after}`).join(', ')); return c; }); }
 export function switchOver(admin) { const c = copyOver(admin); if (!c.ok) wrong('The counts differ, so nothing was switched. Look at the lines marked below.', 409); setSetting('crm_on', '1'); audit(admin, 'Switched to customer records'); return c; }
+/** At a start: one list of people instead of two. The old enquiries are copied, and the switch happens only when every line matches. Otherwise a sales manager looks at the differences. */
+export function joinLists() {
+  if (switched()) return true;
+  try { switchOver(null); return true; } catch (e) { console.error('Enquiries were not joined with the customer records:', e.message); return false; }
+}
 
 // ---- A copy of someone's information, and forgetting them
 const peopleOf = (email, customer) => all('SELECT DISTINCT p.* FROM crm_people p LEFT JOIN crm_points t ON t.person_id=p.id WHERE (t.kind=\'email\' AND t.code=?) OR (p.customer_id IS NOT NULL AND p.customer_id=?)', email ? codeOf('email', email) : '', customer ?? -1);
 export const crmData = (email, customer) => peopleOf(email, customer).map((p) => ({
   name: p.name, country: p.country, region: p.region, type: AUDIENCES[p.audience], job: p.job, time_zone: p.zone, company: one('SELECT name FROM crm_companies WHERE id=?', p.company_id)?.name ?? null, came_from: p.source, opted_out: p.opted_out, created: p.created,
-  addresses: pointsOf(p.id).map((x) => ({ kind: x.kind, value: x.value, source: x.source, added: x.created })), deals: dealsOf(p.id).map((d) => ({ product: productName(d.line), stage: STAGES[d.stage], about: d.interest, created: d.created })),
+  addresses: pointsOf(p.id).map((x) => ({ kind: x.kind, value: x.value, source: x.source, added: x.created })), gathered: gathered(p.id), deals: dealsOf(p.id).map((d) => ({ product: productName(d.line), stage: STAGES[d.stage], about: d.interest, created: d.created })),
   consents: all('SELECT channel,purpose,words,place,given,withdrawn FROM consents WHERE person_id=?', p.id), meetings: all('SELECT starts,minutes,topic,status FROM crm_meetings WHERE person_id=?', p.id),
+  email_campaigns: all('SELECT c.name,r.state,r.why,r.created FROM campaign_people r JOIN campaigns c ON c.id=r.campaign_id WHERE r.person_id=?', p.id),
   messages: all('SELECT channel,text,state,why,sent,created FROM outreach_items WHERE person_id=?', p.id), decisions: all('SELECT at,action,outcome,channel FROM outreach_log WHERE person_id=? ORDER BY id', p.id),
+  ...Object.assign({}, ...PARTS.map((x) => x.data(p))),
 }));
 /** Runs inside the caller's transaction. The coded opt-outs stay, and so does the log, which holds only numbers. */
 export function forgetPeople({ email = '', customer = null }) { for (const p of peopleOf(email, customer)) forgetOne(p); }
 export function forgetOne(p) {
+  for (const x of PARTS) x.forget(p);
   if (p.opted_out) spreadOptOut(p.id, p.opted_out);
   // An enquiry left behind would be copied over again.
   for (const { lead_id } of all('SELECT lead_id FROM crm_refs WHERE person_id=?', p.id)) { run('UPDATE sales_touches SET lead_id=NULL WHERE lead_id=?', lead_id); run('DELETE FROM sales_leads WHERE id=?', lead_id); }

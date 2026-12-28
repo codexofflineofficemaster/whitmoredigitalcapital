@@ -2,7 +2,7 @@
 import { all, one, run, now, audit } from './db.js';
 import { COUNTRIES, excluded, day } from './markets.js';
 import { plainName } from './countries.js';
-import { checkClaims } from './claims.js';
+import { checkSelling } from './claims.js';
 import { sha } from './security.js';
 
 /** Product lines are kept apart: an approval for one never opens another. needs: the services that must also be open in the country. */
@@ -11,7 +11,7 @@ export const PRODUCTS = {
   partners: { name: 'Licensed partners', needs: [] }, education: { name: 'General education', needs: [] },
 };
 export const AUDIENCES = { private: 'Private people', professional: 'Professional investors', company: 'Companies', adviser: 'Advisers and partners' };
-export const CHANNELS = { email: 'Email', call: 'Phone call', sms: 'Text message', whatsapp: 'WhatsApp', linkedin: 'LinkedIn', page: 'Landing page', advert: 'Advert' };
+export const CHANNELS = { email: 'Email', call: 'Phone call', sms: 'Text message', whatsapp: 'WhatsApp', linkedin: 'LinkedIn', page: 'Landing page', advert: 'Advert', social: 'Social post' };
 export const productName = (p) => PRODUCTS[p]?.name || p;
 const wrong = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
 const read = (r) => r && { ...r, audiences: JSON.parse(r.audiences), countries: JSON.parse(r.countries), channels: JSON.parse(r.channels) };
@@ -86,7 +86,7 @@ export function saveCopy(b, admin) {
   const text = tidy(b.text).slice(0, 20000), name = String(b.name || '').trim().slice(0, 120), old = b.number ? one('SELECT * FROM copy_blocks WHERE number=? ORDER BY version DESC LIMIT 1', Number(b.number)) : null;
   if (!text || !name || !Object.hasOwn(PRODUCTS, b.product) || !/^[a-z]{2}$/.test(b.language || '')) wrong('Fill in the name, product, language and text.');
   if (b.number && !old) wrong('That text does not exist.', 404);
-  const claims = checkClaims(name, text); if (claims.length) return { claims };
+  const claims = checkSelling(name, text); if (claims.length) return { claims };
   if (old && old.print === print(text) && old.product === b.product && old.language === b.language && old.name === name) return { copy: old };
   const number = old?.number ?? one('SELECT coalesce(max(number),0)+1 n FROM copy_blocks').n, version = (old?.version || 0) + 1;
   const id = run('INSERT INTO copy_blocks(number,version,name,product,language,text,print,written_by,written) VALUES(?,?,?,?,?,?,?,?,?)', number, version, name, b.product, b.language, text, print(text), admin.id, now()).lastInsertRowid;
@@ -101,3 +101,5 @@ export function reviewCopy(id, ok, admin) {
 }
 /** The approved version with exactly these words for this product, or undefined. */
 export const approvedCopy = (text, product) => one("SELECT * FROM copy_blocks WHERE print=? AND product=? AND state='approved'", print(text), product);
+/** The same for words about no product, such as a reminder of a meeting. */
+export const approvedAnywhere = (text) => one("SELECT * FROM copy_blocks WHERE print=? AND state='approved' ORDER BY id DESC LIMIT 1", print(text));

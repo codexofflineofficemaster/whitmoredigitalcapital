@@ -3,13 +3,13 @@ import { h, md, plain } from './html.js';
 import { all, one, run, audit, setting } from './db.js';
 import { need, limit } from './auth.js';
 import { checkClaims } from './claims.js';
-import { addMessage, answer, history, sendReply, ref, working, mayDelete, deleteTickets } from './tickets.js';
+import { addMessage, history, sendReply, ref, working, mayDelete, deleteTickets } from './tickets.js';
 import { ofTicket, notesOn, addNote, dropNote, mayDrop } from './people.js';
 import { aiReady } from './chat.js';
 import { is, mark, clear } from './live.js';
 import { publicKey, subscribe, unsubscribe, alertTeam } from './push.js';
-import { LIVE, aiBarred, blocked, channelName, outside } from './channels.js';
-import { tellAi } from './conversation.js';
+import { LIVE, blocked, channelName, outside } from './channels.js';
+import { takeOver, giveBack, mayAnswer } from './ownership.js';
 import { icon, mark as logo } from './art.js';
 import { asset } from './views.js';
 
@@ -57,20 +57,17 @@ ${!aiReady() && h`<p class="banner"><span>No AI is connected, so visitors only g
     res.json(full(t, req.admin));
   });
   admin.post('/chat/:id', limit('staffchat', 400, 10), async (req, res) => {
-    const t = get(req.params.id), b = req.body, me = req.admin, name = me.name.split(' ')[0], text = String(b.text || '').trim().slice(0, 8000);
+    const t = get(req.params.id), b = req.body, me = req.admin, text = String(b.text || '').trim().slice(0, 8000);
     if (!t) return res.status(404).json({ error: 'That chat no longer exists.' });
     const fail = (error) => res.status(400).json({ error });
     const take = () => {
       if (t.handler === 'person' && t.assigned === me.id) return;
-      run("UPDATE tickets SET handler='person',wants=0,stage=NULL,assigned=?,status='open' WHERE id=?", me.id, t.id);
-      addMessage(t.id, 'event', `${name} from the Whitmore team has joined.`); audit(me, 'Took over chat', ref(t.id));
+      takeOver({ ticket: t.id }, me);
     };
     if (b.do === 'take') take();
     else if (b.do === 'release') {
-      if (!aiReady()) return fail('No AI is connected, so there is nothing to give this chat to.');
-      if (aiBarred(t)) return fail(aiBarred(t));
-      run("UPDATE tickets SET handler='ai',wants=0,assigned=NULL WHERE id=?", t.id); addMessage(t.id, 'event', 'The Whitmore AI assistant is answering again.'); tellAi(t.id); audit(me, 'Gave chat back to AI', ref(t.id));
-      if (history(t.id).filter((m) => !m.intake && ['customer', 'agent', 'ai'].includes(m.author)).at(-1)?.author === 'customer') answer(t.id).catch(() => {});
+      // The full form, with another goal, limits and end date, is in the shared inbox.
+      try { giveBack({ ticket: t.id }, me, { goal: 'Answer their questions from the website', until: new Date(Date.now() + 7 * 864e5).toISOString() }); } catch (e) { if (!e.status) throw e; return fail(e.message); }
     } else if (b.do === 'close') { addMessage(t.id, 'event', 'This chat has been closed. You can start a new one at any time.'); run("UPDATE tickets SET status='closed',wants=0 WHERE id=?", t.id); audit(me, 'Closed chat', ref(t.id)); } else if (b.do === 'delete') {
       if (!mayDelete(t, me)) return res.status(403).json({ error: t.category === 'complaint' ? 'Only a super admin can delete a complaint.' : 'Your role does not include deleting chats. Ask a super admin.' });
       deleteTickets([t], me); return res.json({ gone: true });
@@ -78,7 +75,7 @@ ${!aiReady() && h`<p class="banner"><span>No AI is connected, so visitors only g
       if (!text) return fail('Write a message first.');
       if (t.status === 'closed') return fail(`This chat is closed. Write from the ticket instead, and it goes ${outside(t.channel) ? `to ${channelName(t.channel)}` : 'by email'}.`);
       if (blocked(t)) return fail(blocked(t));
-      if (t.handler === 'person' && t.assigned && t.assigned !== me.id) return fail(`${firstName(t.assigned)} is answering this chat. Take over first.`);
+      const no = mayAnswer({ ticket: t.id }, { kind: 'person', id: me.id }); if (no && t.handler === 'person') return fail(no);
       const bad = checkClaims(text); if (bad.length) return fail(bad[0]);
       take(); clear('staffTyping', t.id); sendReply(get(t.id), 'agent', text, me.id, `${me.name}\n${setting('company_name')}`);
     } else return fail('Nothing to do.');
