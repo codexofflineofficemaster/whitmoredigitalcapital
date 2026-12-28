@@ -16,6 +16,8 @@ const SAME = '(customer_id=? OR mail=? OR peer=? OR ticket_id=?)';
 const keys = (p) => [p.customer, p.mail, p.peer, p.ticket];
 
 export const notesOn = (p) => all(`SELECT n.*,a.name who FROM people_notes n LEFT JOIN admins a ON a.id=n.admin_id WHERE ${SAME} ORDER BY n.id DESC`, ...keys(p));
+/** The same notes for a customer record of the sales team, which can have more than one address. */
+export const notesOfRecord = (p, emails) => [...new Map((emails.length ? emails : [null]).flatMap((mail) => notesOn({ customer: p.customer_id ?? null, mail: mailKey(mail), peer: null, ticket: null })).map((n) => [n.id, n])).values()];
 export function addNote(p, text, admin) {
   const body = String(text || '').trim().slice(0, 2000);
   if (!body) return false;

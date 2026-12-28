@@ -1,16 +1,12 @@
-/** Admin pages for being found: questions, countries, authors and reviewers, and the monthly report on Google and AI tools. */
-import { excluded } from './markets.js';
+/** Admin pages for being found: questions, authors and reviewers, and the monthly report on Google and AI tools. */
 import { h, date, when } from './html.js';
 import { field, area, select, note } from './views.js';
 import { all, one, run, now, setting, setSetting, audit } from './db.js';
 import { need, limit } from './auth.js';
 import { checkClaims, checkOthers } from './claims.js';
-import { REGIONS, PROVIDERS } from './defaults.js';
+import { PROVIDERS } from './defaults.js';
 import { TOPICS } from './guides.js';
 import { csv, download } from './admin-more.js';
-import { rulesFor } from './knowledge.js';
-import { STANCES, RULES, plainName, slugOf } from './countries.js';
-import { DRAFTS } from './country-drafts.js';
 import * as T from './tracking.js';
 
 const today = () => now().slice(0, 10), clean = (s, n) => String(s || '').replace(/\r/g, '').trim().slice(0, n);
@@ -76,28 +72,6 @@ export function searchAdmin(admin, { show, table, stopped }) {
     const id = old?.id ?? Number(run("INSERT INTO answers(slug,question,short,topic,body,status,updated) VALUES(?,'','',?,'','draft',?)", unique('answers', slugFrom(a.question) || 'question'), a.topic, now()).lastInsertRowid);
     run('UPDATE answers SET question=?,short=?,topic=?,body=?,related=?,status=?,updated=?,published=coalesce(published,?),author_id=?,reviewer_id=?,reviewed=? WHERE id=?', a.question, a.short, a.topic, a.body, a.related, st, now(), st === 'published' ? now() : null, c.author_id, c.reviewer_id, c.reviewed, id);
     audit(req.admin, st === 'published' ? 'Published question' : 'Saved question draft', a.question); res.redirect(`/admin/answers/${id}?ok=1`);
-  });
-
-  // ---- Countries
-  const listed = (c) => Object.values(REGIONS).flat().includes(c), off = () => setting('countries_off').split(','), draftOf = (c, r) => (r ? null : DRAFTS[c]);
-  const state = (c, r) => (off().includes(c) ? 'No page, because registration is closed' : !r ? (DRAFTS[c] ? 'Draft waiting for review, not on the website' : 'Page only, not in search engines') : r.stance === 'barred' ? 'Page with a warning, not in search engines' : 'In search engines');
-  admin.get('/countries', may, (req, res) => {
-    const rows = Object.values(REGIONS).flat().map((c) => [plainName(c), c, rulesFor(c)]).sort((a, b) => a[0].localeCompare(b[0])), waiting = rows.filter(([, c, r]) => draftOf(c, r)), warned = waiting.filter(([, c]) => DRAFTS[c].stance === 'barred' && !excluded(c)), odd = rows.filter(([, c, r]) => r && (r.stance === 'barred') !== excluded(c));
-    res.send(show(req, 'Countries', h`${odd.length > 0 && h`<div class="note warn"><p><b>The page and the list of banned countries say different things for:</b> ${odd.map(([n]) => n).join(', ')}. Change the text here, or the ban under <a href="/admin/bans">Banned countries</a>.</p></div>`}${waiting.length > 0 && h`<div class="note"><p><b>${waiting.length} drafts wait for review.</b> Open a country, read its sources and the points nobody could confirm, and save it. Until then its page says that the rules have not been checked.</p>${warned.length > 0 && h`<p>These drafts found that crypto services are banned or not permitted, but the countries are not on the list of <a href="/admin/bans">banned countries</a>: ${warned.map(([n]) => n).join(', ')}.</p>`}</div>`}<p>There is a page for every country where people can register. A page is offered to search engines once its local rules are written down with a source, because pages that say the same thing about every country count against a website.</p>${table(['Country', 'Rules', 'Checked', 'State'], rows.map(([n, c, r]) => [h`<a href="/admin/countries/${c}">${n}</a>`, r ? STANCES[r.stance] : DRAFTS[c] ? `Draft: ${STANCES[DRAFTS[c].stance]}` : 'Not written yet', r ? date(r.checked) : '', state(c, r)]), '')}`));
-  });
-  const country = (req, c, v, msg) => show(req, plainName(c), h`<p>${state(c, rulesFor(c))}. ${!off().includes(c) && h`<a href="/countries/${slugOf(c)}">View on the site</a>`}</p>${draftOf(c, rulesFor(c)) && h`<div class="note warn"><p><b>This is a draft from ${date(DRAFTS[c].checked)}. It is not on the website.</b> Read the sources and correct the text. Saving puts it on the page.</p><h3>Not confirmed</h3><ul>${DRAFTS[c].unsure.map((x) => h`<li>${x}</li>`)}</ul></div>`}<form method="post" action="/admin/countries/${c}" class="form">${select('Position on crypto services', 'stance', Object.entries(STANCES), v.stance)}${field('Regulator', 'regulator', { value: v.regulator, attrs: 'maxlength="160"' })}${area('The rules', 'rules', v.rules || '', { rows: 10, hint: 'What the law says about crypto companies there. Do not say that Whitmore has a licence.' })}${area('Sources, one per line', 'sources', Array.isArray(v.sources) ? v.sources.map((s) => s.join(' | ')).join('\n') : v.sources || '', { rows: 4, hint: 'Name, a bar, then the address. Central bank notice | https://...' })}<label class="check"><input type="checkbox" name="read" value="1" required> <span>I have read these sources today, and they say this</span></label><div class="row"><button class="btn" name="do" value="save">Save</button></div></form>${v.own && h`<form method="post" action="/admin/countries/${c}" class="form"><button class="btn plain" name="do" value="reset">${RULES[c] ? 'Go back to the text the site came with' : 'Remove these rules'}</button></form>`}`, msg);
-  admin.get('/countries/:code', may, (req, res) => (listed(req.params.code) ? res.send(country(req, req.params.code, rulesFor(req.params.code) || DRAFTS[req.params.code] || {})) : res.redirect('/admin/countries')));
-  admin.post('/countries/:code', may, (req, res) => {
-    const c = req.params.code, b = req.body; if (!listed(c)) return res.redirect('/admin/countries');
-    if (b.do === 'reset') { run('DELETE FROM country_notes WHERE code=?', c); audit(req.admin, 'Reset the rules of a country', plainName(c)); return res.redirect(`/admin/countries/${c}?ok=1`); }
-    const v = { stance: b.stance, regulator: clean(b.regulator, 160), rules: clean(b.rules, 6000), sources: clean(b.sources, 2000), own: !!one('SELECT 1 FROM country_notes WHERE code=?', c) }, fail = (m) => res.status(400).send(country(req, c, v, m));
-    if (!Object.hasOwn(STANCES, v.stance) || !v.regulator || !v.rules) return fail(note('bad', 'Add the position, the regulator and the rules.'));
-    const lines = v.sources.split('\n').filter((l) => l.trim());
-    if (!lines.length || !lines.every((l) => /^[^|]+\|\s*https:\/\/\S+$/.test(l.trim()))) return fail(note('bad', 'Add at least one source, written as: name | https://address'));
-    if (b.read !== '1') return fail(note('bad', 'Confirm that you have read the sources.'));
-    const bad = checkOthers(v.regulator, v.rules); if (bad.length) return fail(stopped(bad));
-    run('INSERT INTO country_notes VALUES(?,?,?,?,?,?) ON CONFLICT(code) DO UPDATE SET stance=excluded.stance,regulator=excluded.regulator,rules=excluded.rules,sources=excluded.sources,checked=excluded.checked', c, v.stance, v.regulator, v.rules, lines.join('\n'), today());
-    audit(req.admin, 'Changed the rules of a country', plainName(c)); res.redirect(`/admin/countries/${c}?ok=1`);
   });
 
   // ---- The monthly report

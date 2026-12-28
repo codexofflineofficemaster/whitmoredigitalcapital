@@ -1,6 +1,7 @@
 /** Welcome and follow-up emails that go out by themselves, a few days apart. Every one has a link to stop them. */
 import { all, one, run, now, setting } from './db.js';
 import { canSend, fill, queueMarketing } from './mail.js';
+import { suppressed, leftNews } from './suppression.js';
 import { openStatus } from './opening.js';
 import { SITE_URL } from './env.js';
 import { SERIES } from './series-copy.js';
@@ -9,6 +10,7 @@ export { SERIES };
 export const steps = (key) => all('SELECT * FROM sales_steps WHERE series=? ORDER BY pos,id', key);
 export const isLive = (key) => one('SELECT live FROM sales_series WHERE key=?', key)?.live === 1;
 export const vars = (name) => ({ name: name.split(' ')[0], site: SITE_URL, status: openStatus() });
+const stopped = (key, email) => (key === 'newsletter' ? leftNews(email) : !!suppressed('email', email, 'email'));
 const later = (days) => new Date(Date.now() + days * 864e5).toISOString();
 /** What stops every series, whoever is on it. */
 export const seriesBlocked = () => [[!canSend(), 'The email server is not set up.'], [!setting('postal_address'), 'A postal address is missing. It appears in the email only, never on the website.']].filter(([on]) => on).map(([, t]) => t);
@@ -16,17 +18,17 @@ export const seriesBlocked = () => [[!canSend(), 'The email server is not set up
 /** Puts someone at the start. Nobody goes through the same series twice, or gets two welcomes within a month. */
 export function startSeries(key, email, name = '') {
   const first = steps(key)[0], mail = email.toLowerCase();
-  if (!first || !isLive(key) || one('SELECT unsubscribed FROM contacts WHERE email=?', mail)?.unsubscribed) return false;
+  if (!first || !isLive(key) || stopped(key, mail)) return false;
   if (key !== 'enquiry' && one("SELECT 1 FROM sales_runs WHERE email=? AND series<>'enquiry' AND created>?", mail, later(-30))) return false;
   return run('INSERT OR IGNORE INTO sales_runs(series,email,name,next_at,created) VALUES(?,?,?,?,?)', key, mail, name.trim().slice(0, 80), later(first.wait), now()).changes === 1;
 }
 /** Why this person should get no more of it, or ''. Checked again before every email. */
 function ended(r) {
   const contact = one('SELECT * FROM contacts WHERE email=?', r.email);
-  if (contact?.unsubscribed) return 'They unsubscribed';
+  if (stopped(r.series, r.email)) return 'They unsubscribed';
   if (r.series === 'newsletter' && !contact?.confirmed) return 'They are not on the newsletter list';
   if (r.series === 'account' && !one('SELECT 1 FROM customers WHERE email=? AND verified=1 AND disabled=0', r.email)) return 'The account is closed or blocked';
-  if (r.series === 'enquiry' && !one("SELECT 1 FROM sales_leads WHERE email=? AND stage IN ('new','talking','account') AND NOT EXISTS(SELECT 1 FROM sales_calls c WHERE c.lead_id=sales_leads.id AND c.status<>'cancelled')", r.email)) return 'They booked a call, became a customer or were closed';
+  if (r.series === 'enquiry' && !one("SELECT 1 FROM sales_leads WHERE email=? AND stage IN ('new','talking','account') AND NOT EXISTS(SELECT 1 FROM crm_meetings m JOIN crm_refs r ON r.person_id=m.person_id WHERE r.lead_id=sales_leads.id AND m.status<>'cancelled') AND NOT EXISTS(SELECT 1 FROM sales_calls c WHERE c.lead_id=sales_leads.id AND c.status<>'cancelled')", r.email)) return 'A meeting was planned, or they became a customer or were closed';
   // Emails held up for a long time, for example with no email server, would no longer make sense.
   if (Date.parse(r.next_at) < Date.now() - 14 * 864e5) return 'It waited too long to be sent';
   return '';

@@ -40,13 +40,16 @@ export const day = (at = now()) => String(at).slice(0, 10);
 const read = (l) => l && { ...l, services: JSON.parse(l.services) };
 export const licences = () => all("SELECT * FROM licences ORDER BY state='active' DESC,country,id DESC").map(read);
 export const getLicence = (id) => read(one('SELECT * FROM licences WHERE id=?', Number(id) || 0));
+/** The newest version of a licence record, also when it was changed since. */
+export const currentLicence = (id) => { const l = getLicence(id); return l && read(one('SELECT * FROM licences WHERE country=? AND region=? AND regulator=? AND number=? ORDER BY version DESC LIMIT 1', l.country, l.region, l.regulator, l.number)); };
+export const licenceRuns = (l, at = now()) => l.state === 'active' && l.valid_from <= day(at) && (!l.expires || l.expires >= day(at));
 const covers = (l, service, region) => l.services.includes(service) && (!l.region || l.region === String(region || '').toUpperCase());
 
 /** The licence that covers a service, or why there is none: { licence } or { code, reason }. region is a state or province, when it is known. */
 export function licenceFor(service, country, { region = '', at = now() } = {}) {
   const d = day(at), what = SERVICES[service].toLowerCase(), where = name(country);
   const here = all("SELECT * FROM licences WHERE country=? AND state='active' ORDER BY expires IS NULL DESC,expires DESC", country).map(read), list = here.filter((l) => l.services.includes(service)), fit = list.filter((l) => covers(l, service, region));
-  const good = fit.find((l) => l.valid_from <= d && (!l.expires || l.expires >= d));
+  const good = fit.find((l) => licenceRuns(l, at));
   if (good) return { licence: good };
   if (fit.length) { const l = fit[0]; return l.valid_from > d ? { code: 'licence_later', licenceId: l.id, reason: `The licence for ${what} in ${where} starts on ${l.valid_from}.` } : { code: 'licence_expired', licenceId: l.id, reason: `The licence for ${what} in ${where} ran out on ${l.expires}.` }; }
   if (list.length) return { code: 'licence_region', reason: `The licence for ${what} in ${where} covers only ${[...new Set(list.map((l) => l.region))].join(', ')}.` };

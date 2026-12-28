@@ -14,7 +14,7 @@ If you are the only staff member, choose "One person can do both" under Rules, o
 
 ## Opening the website (`src/opening.js`)
 
-Platform availability has one switch for what the website says: "Not open yet" or "Open". It changes words only. Page text holds both versions as `[[before||after]]`, and `{{status}}` names the services that are on. While deposits, investments and loans are all off, the website keeps saying that it is not open.
+Go live has one switch for what the website says: "Not open yet" or "Open". It changes words only. Page text holds both versions as `[[before||after]]`, and `{{status}}` names the services that are on. While deposits, investments and loans are all off, the website keeps saying that it is not open.
 
 ## Deposits are automatic
 

@@ -5,7 +5,7 @@ import { touch } from './sources.js';
 import { workday } from './worktime.js';
 import { crmData, forgetPeople, linkAccount } from './crm.js';
 
-export const STAGES = { new: 'New', talking: 'Talking', call: 'Call booked', account: 'Opened an account', customer: 'Customer', closed: 'Closed' };
+export const STAGES = { new: 'New', talking: 'Talking', call: 'Meeting planned', account: 'Opened an account', customer: 'Customer', closed: 'Closed' };
 export const LEAD_KINDS = { person: 'Person', company: 'Company', adviser: 'Adviser or partner' };
 const ORDER = ['new', 'talking', 'call', 'account', 'customer'];
 export const getLead = (id) => one('SELECT * FROM sales_leads WHERE id=?', Number(id) || 0);
@@ -71,7 +71,7 @@ export function remindTeam() {
   const due = all('SELECT t.*,coalesce(t.owner,l.owner) who FROM sales_tasks t JOIN sales_leads l ON l.id=t.lead_id WHERE t.done IS NULL AND t.reminded IS NULL AND t.due<=?', now()), by = new Map();
   for (const t of due) { const to = ownerEmail(t.who); if (to) by.set(to, [...(by.get(to) || []), t]); }
   for (const [to, list] of by) {
-    sendTemplate('sales_alert', to, { title: list.length === 1 ? 'A follow-up is due' : `${list.length} follow-ups are due`, message: 'They are waiting for you in the sales area.', link: link('/admin/sales') });
+    sendTemplate('sales_alert', to, { title: list.length === 1 ? 'A follow-up is due' : `${list.length} follow-ups are due`, message: 'They are waiting for you in the sales area.', link: link('/admin/today') });
     for (const t of list) run('UPDATE sales_tasks SET reminded=? WHERE id=?', now(), t.id);
   }
 }

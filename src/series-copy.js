@@ -13,14 +13,14 @@ export const SERIES = {
     steps: [
       { wait: 0, subject: 'Your account is ready', body: 'Hello {{name}},\n\nYour email address is confirmed and your account is ready.\n\n{{status}}\n\nOne thing is worth doing now: [turn on two-step login]({{site}}/account/settings). It protects your account with a code from your phone.' },
       { wait: 3, subject: 'How the plans work', body: 'Hello {{name}},\n\nEveryone in a plan gets the same percentage, worked out from what the plan earned or lost after costs. A month can be negative.\n\n- [Compare the plans]({{site}}/compare)\n- [How returns are earned, and lost]({{site}}/how-returns-are-earned)\n- [Fees]({{site}}/fees)' },
-      { wait: 5, subject: 'Questions? Talk to a person', body: 'Hello {{name}},\n\nIf something is not clear, you can [book a call]({{site}}/book-a-call) or reply to this email. A person will answer.\n\nThis is the last of our welcome emails.' },
+      { wait: 5, subject: 'Questions? Ask a person', body: 'Hello {{name}},\n\nIf something is not clear, reply to this email. A person will answer.\n\nThis is the last of our welcome emails.' },
     ],
   },
   enquiry: {
-    name: 'After a sales question', when: 'Starts when someone asks about plans or loans. Stops when they book a call, become a customer or are closed.', why: 'You receive this because you sent us a question.',
+    name: 'After a sales question', when: 'Starts when someone asks about plans or loans. Stops when a meeting is planned, or they become a customer or are closed.', why: 'You receive this because you sent us a question.',
     steps: [
       { wait: 2, subject: 'Did we answer your question?', body: 'Hello {{name}},\n\nYou wrote to us a couple of days ago. If anything is still open, reply to this email and tell us.\n\nMany answers are also on the [help page]({{site}}/help).' },
-      { wait: 5, subject: 'Would a call be easier?', body: 'Hello {{name}},\n\nSome questions are quicker to talk through. You can [choose a time for a call]({{site}}/book-a-call) that suits you.\n\nIf you have what you need, there is nothing to do. This is our last email about your question.' },
+      { wait: 5, subject: 'Is anything still open?', body: 'Hello {{name}},\n\nIf you still have a question, reply to this email and a person will answer.\n\nIf you have what you need, there is nothing to do. This is our last email about your question.' },
     ],
   },
 };

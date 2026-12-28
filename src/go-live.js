@@ -4,7 +4,7 @@
  * and says what stays off and why. Running it again is safe. Later phases add their own switch with addSwitch().
  */
 import { one, run, now, setting, setSetting, audit, plans, db } from './db.js';
-import { SERVICES, COUNTRIES, excluded, licenceFor } from './markets.js';
+import { SERVICES, COUNTRIES, excluded, licenceFor, openAnywhere, serviceOpen } from './markets.js';
 import { plainName } from './countries.js';
 import { sha } from './security.js';
 
@@ -17,7 +17,22 @@ export function addSwitch(s) {
   if (!Object.hasOwn(SERVICES, s.service)) throw new Error(`Unknown service ${s.service}`);
   const at = SWITCHES.findIndex((x) => x.key === s.key); if (at < 0) SWITCHES.push(s); else SWITCHES[at] = s;
 }
+const MAIN = { deposits: 'money_on', investments: 'invest_on', loans: 'loans_on', outreach: 'outreach_on' };
+/** Whether a service really runs in a country now: the country's own state, and then the switch for the whole world. */
+export function serviceNow(service, country) {
+  const o = serviceOpen(service, country), s = SWITCHES.find((x) => x.key === MAIN[service]);
+  return o.allowed && s && !s.isOn() ? { allowed: false, code: 'switched_off', reason: `${s.name}: switched off everywhere, under Go live.` } : o;
+}
 export const switches = () => [...SWITCHES];
+/** Switches that a super admin stopped by hand. Go live leaves them off until someone starts them again. */
+const stoppedByHand = () => setting('switches_stopped').split(',').filter(Boolean);
+/** Why a switch cannot be on now, or ''. */
+const waits = (s, open) => (!open.has(s.service) ? `No country has a valid licence for ${SERVICES[s.service].toLowerCase()}.` : s.ready());
+/** Each switch as it is now, for the list on the Go live page. start: whether it can be started without pressing Go live again. */
+export function switchList() {
+  const live = new Set(Object.keys(SERVICES).filter((s) => openAnywhere(s))), held = stoppedByHand();
+  return SWITCHES.map((s) => { const on = s.isOn(), why = on ? '' : !live.has(s.service) ? 'It is not live in any country yet.' : s.ready(); return { key: s.key, name: s.name, service: s.service, on, held: held.includes(s.key), why, start: !on && !why }; });
+}
 const bySetting = (key, name, service, ready) => addSwitch({ key, name, service, ready, isOn: () => setting(key) === '1', set: (on) => setSetting(key, on ? '1' : '0') });
 bySetting('money_on', 'Deposits', 'deposits', () => (setting('nowpayments_key') ? '' : 'The NOWPayments key is missing. Add it under Deposits and withdrawals.'));
 bySetting('invest_on', 'Investments', 'investments', () => '');
@@ -35,10 +50,10 @@ export function preview(at = now()) {
       else off.push({ country: c, service: s, code: l.code, reason: l.reason });
     }
   }
-  const missing = off.filter((x) => x.code === 'licence_missing'), none = COUNTRIES.filter((c) => !excluded(c) && missing.filter((x) => x.country === c).length === Object.keys(SERVICES).length);
+  const missing = off.filter((x) => x.code === 'licence_missing'), none = COUNTRIES.filter((c) => !excluded(c) && missing.filter((x) => x.country === c).length === Object.keys(SERVICES).length), licensed = new Set(open.map((x) => x.service)), held = stoppedByHand();
   return {
     open, off, none, excluded: COUNTRIES.filter(excluded),
-    switches: SWITCHES.map((s) => { const why = !open.some((x) => x.service === s.service) ? `No country has a valid licence for ${SERVICES[s.service].toLowerCase()}.` : s.ready(); return { key: s.key, name: s.name, service: s.service, on: !why, was: s.isOn(), why }; }),
+    switches: SWITCHES.map((s) => { const why = waits(s, licensed) || (held.includes(s.key) ? 'Someone stopped it by hand. Start it again in the list of switches.' : ''); return { key: s.key, name: s.name, service: s.service, on: !why, was: s.isOn(), why }; }),
   };
 }
 const whole = (f) => { db.exec('BEGIN IMMEDIATE'); try { const r = f(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } };
@@ -66,4 +81,18 @@ export function closeAll(admin) {
   boss(admin);
   return whole(() => { const n = one('SELECT count(*) n FROM market_services').n; run('DELETE FROM market_services'); for (const s of SWITCHES) s.set(false); setSetting('site_open', '0'); audit(admin, 'Switched everything off', `${n} open services closed`); return n; });
 }
+/** Stops or starts one switch. Stopping always works. Starting needs a live country and everything that ready() asks for. */
+export function setSwitch(key, on, admin) {
+  boss(admin); const s = SWITCHES.find((x) => x.key === key), now_ = s && switchList().find((x) => x.key === key);
+  if (!s) throw Object.assign(new Error('Choose a switch.'), { status: 400 });
+  if (now_.on === !!on) return;
+  if (on && !now_.start) throw Object.assign(new Error(`${s.name} cannot start. ${now_.why}`), { status: 409 });
+  whole(() => {
+    s.set(!!on); setSetting('switches_stopped', [...stoppedByHand().filter((k) => k !== key), ...(on ? [] : [key])].join(','));
+    if (on && s.service !== 'outreach') setSetting('site_open', '1');
+    audit(admin, on ? 'Started a service' : 'Stopped a service', s.name);
+  });
+}
+/** Which words the website uses: "not open yet" or "open". Go live sets it too. It switches on no service. */
+export function setWords(admin, open) { boss(admin); setSetting('site_open', open ? '1' : '0'); audit(admin, 'Changed what the website says', open ? 'Open' : 'Not open yet'); }
 export const liveNow = () => ({ services: one('SELECT count(*) n FROM market_services').n, last: one("SELECT who,action,created FROM audit WHERE action IN ('Went live','Switched everything off') ORDER BY id DESC LIMIT 1") });

@@ -45,8 +45,8 @@ test('nobody can join until a super admin opens investing, and a fixed term need
   const c = customer('early'); fund(c, USDT, '500');
   assert.throws(() => join(c, 'flex', 'invest', USDT, '200'), /not switched on/);
   assert.match(await (await go('/account/invest', c.cookie)).text(), /Investing is not open yet/);
-  assert.equal((await go('/admin/investments', session('admin', ann), { on: '1' })).status, 403);
-  assert.equal((await go('/admin/investments', session('admin', boss), { on: '1' })).status, 303);
+  assert.equal((await go('/admin/go-live', session('admin', ann), { do: 'start', key: 'invest_on' })).status, 403);
+  assert.equal((await go('/admin/go-live', session('admin', boss), { do: 'start', key: 'invest_on' })).status, 303);
   assert.throws(() => join(c, 'fixed-6', 'fixed', USDT, '500'), /not open/);
   const stranger = customer('stranger', 'person', false); fund(stranger, USDT, '500'); assert.throws(() => join(stranger, 'flex', 'invest', USDT, '200'), /identity check/);
   links.resultsOn = false; assert.throws(() => join(c, 'flex', 'invest', USDT, '200'), /not open/, 'no results, no plans'); links.resultsOn = true;

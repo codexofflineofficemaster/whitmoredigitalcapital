@@ -1,5 +1,5 @@
 /**
- * Who answers a conversation: one person, or AI, never both. The same model for website chat, messaging apps, email, texts and calls.
+ * Who answers a conversation: one person, or AI, never both. The same model for website chat, messaging apps and email.
  * A deal has one owner for every channel (crm_deals.owner_*). Each conversation also has its own responder (tickets.handler and assigned), so that someone from support can answer one chat.
  * ref is { ticket: number }, { deal: number } or both. rev changes with every change of hands: read it before you write, and pass it back just before you send.
  *
@@ -79,6 +79,17 @@ export function takeOver(ref, admin, rev) {
     if (t) { const fresh = one('SELECT * FROM tickets WHERE id=?', t.id); if (fresh.handler !== 'person' || fresh.assigned !== admin.id || fresh.wants || fresh.hold) seat(fresh, admin.id); }
     endHandback(x, 'A person took over'); if (t && !(was.kind === 'person' && was.id === admin.id)) audit(admin, 'Took over chat', refOf(t.id));
     return active(ref);
+  });
+}
+/** Someone from support gives a conversation to a colleague, or to nobody. The deal goes along when the one who gives it may do that. */
+export function assign(id, to, admin) {
+  return whole(() => {
+    const { t, d } = find({ ticket: id }), a = to && one('SELECT id,role,perms FROM admins WHERE id=? AND disabled=0', to); if (to && !a) wrong('Choose someone from the team.');
+    const sells = a && (a.role === 'super' || JSON.parse(a.perms).includes('sales')), mayGive = isManager(admin) || (admin.can('sales') && to === admin.id && d?.owner_kind !== 'person');
+    if (d && mayGive && (!to || sells) && !(to ? d.owner_kind === 'person' && d.owner_id === to : d.owner_kind === null)) transfer(d.id, to ? { kind: 'person', id: to } : null, d.owner_rev, admin);
+    const fresh = one('SELECT * FROM tickets WHERE id=?', t.id); if ((fresh.assigned ?? null) !== (to || null)) seat(fresh, to || null);
+    if (to) endHandback({ t }, 'Given to a person');
+    return active({ ticket: id });
   });
 }
 export const LONGEST = 90;

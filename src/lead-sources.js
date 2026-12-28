@@ -193,7 +193,7 @@ export async function takeResults(call, ids, { line = 'partners', want = [] }, a
   const c = getCall(call), t = c && termsOf(c.source); if (!c || !t) wrong('This search is gone. Search again.', 404); if (!Object.hasOwn(TARGETS, line)) wrong('Choose what you want to talk to them about.');
   const no = sourceWaits(c.source, c.job); if (no) wrong(no, 409);
   const list = results(c.id).filter((r) => ids.map(Number).includes(r.id)); if (!list.length) wrong('Choose at least one result.'); if (list.length > MOST) wrong(`Choose at most ${MOST} at a time.`);
-  const wants = [want].flat().filter((w) => ['email', 'phone'].includes(w)).sort(), out = [];
+  const wants = [want].flat().filter((w) => w === 'email'), out = [];
   for (const r of list) {
     const people = r.kind === 'person', x = rowChecks(r, { line, people }), stop = [...x.never, ...(t.practice ? [] : x.later)]; if (stop.length) { out.push({ name: r.name, saved: false, said: stop.join(' ') }); continue; }
     try {
@@ -204,14 +204,14 @@ export async function takeResults(call, ids, { line = 'partners', want = [] }, a
   }
   audit(admin, 'Saved lead search results', `${t.name}: ${out.filter((o) => o.saved).length} of ${list.length}`); return out;
 }
-/** Asks a supplier for the email address or number of someone we already have. Only the name, company and country leave, or the supplier's own number for them. */
+/** Asks a supplier for the email address of someone we already have. Only the name, company and country leave, or the supplier's own number for them. */
 export async function fillIn(person, source, want, key, admin) {
   const p = getPerson(person), t = termsOf(source); if (!p || !t) wrong('Person or source not found.', 404); if (p.opted_out) wrong('This person asked us not to contact them, so nothing is looked up.', 409); if (p.paused) wrong('Selling to this person is paused.', 409);
   const deal = one("SELECT line FROM crm_deals WHERE person_id=? AND stage NOT IN ('customer','closed') AND line IN ('partners','company') ORDER BY id LIMIT 1", p.id); if (!deal) wrong('Outside data is only for companies and advisers. This person has no open deal about a partnership or a company account.', 409);
   const x = rowChecks({ country: p.country }, { line: deal.line }), stop = [...x.never, ...(t.practice ? [] : x.later)]; if (stop.length) wrong(stop.join(' '), 409);
   // Invented answers never go into the record of a real person.
   if (t.practice && !one("SELECT 1 FROM lead_facts f JOIN data_sources s ON s.id=f.terms_id WHERE f.person_id=? AND f.field='name' AND f.used=1 AND s.practice=1", p.id)) wrong('A practice source only works on practice records.', 409);
-  const have = new Set(pointsOf(p.id).map((q) => q.kind)), missing = [want].flat().filter((w) => ['email', 'phone'].includes(w) && !have.has(w)); if (!missing.length) return { said: 'We already have this.' };
+  const have = new Set(pointsOf(p.id).map((q) => q.kind)), missing = [want].flat().filter((w) => w === 'email' && !have.has(w)); if (!missing.length) return { said: 'We already have this.' };
   const ref = one("SELECT ref FROM lead_facts WHERE person_id=? AND source=? AND ref<>'' LIMIT 1", p.id, source)?.ref || '', firm = p.company_id && getCompany(p.company_id); let said = '';
   await ask(source, 'fill', { ref, name: p.name, company: firm?.name || '', country: p.country }, { key: `fill:${key}`, about: `Person ${p.id}: ${missing.join(' and ')}`, want: missing, admin }, (r, n) => {
     const d = tidy({ ...r.fields, country: p.country }), hit = missing.filter((k) => d[k]), out = hit.some((k) => suppressed(k, d[k]));
@@ -221,7 +221,7 @@ export async function fillIn(person, source, want, key, admin) {
       if (!known(p) && one("SELECT 1 FROM lead_facts WHERE person_id=? AND field='name' AND used=1", p.id)) dropFacts(all('SELECT * FROM lead_facts WHERE person_id=?', p.id), 'They opted out before.'); else optOut(p.id, { reason: 'An address of this person had opted out before' }); return;
     }
     const from = fromTerms(t, n, clip(r.ref, 100) || ref); for (const k of hit) { addPoint(p.id, k, d[k], t.name); fact({ person: p.id }, k, d[k], true, from); }
-    const none = missing.filter((k) => !d[k]).map((k) => (k === 'email' ? 'email address' : 'phone number')); said = [hit.length && `Found: ${hit.map((k) => FIELDS[k].toLowerCase()).join(', ')}.`, none.length && `No ${none.join(' or ')} found.`].filter(Boolean).join(' ');
+    const none = missing.filter((k) => !d[k]).map(() => 'email address'); said = [hit.length && `Found: ${hit.map((k) => FIELDS[k].toLowerCase()).join(', ')}.`, none.length && `No ${none.join(' or ')} found.`].filter(Boolean).join(' ');
     event(p.id, `${t.name} was asked for contact details. ${said}`, { admin: admin?.id ?? null });
   });
   return { said };
@@ -238,7 +238,7 @@ export async function checkPoint(point, source, key, admin) {
 }
 
 // ---- Lists: people met at an event, people a partner shares, and a file that a supplier or register gave us
-const CHANNEL_NAMES = new Map(Object.keys(POINT).flatMap((c) => [[c, c], [CHANNELS[c].toLowerCase(), c]]).concat([['phone', 'call'], ['text', 'sms']]));
+const CHANNEL_NAMES = new Map(Object.keys(POINT).flatMap((c) => [[c, c], [CHANNELS[c].toLowerCase(), c]]));
 /** b: kind, place, held, words, proof, partner, source, line, audience, sheet. Each consent is stored for one channel, with the day, the place, the words and the proof. */
 export function importList(b, admin) {
   const kind = ['event', 'partner', 'file'].includes(b.kind) ? b.kind : wrong('Choose what kind of list this is.'), { names, rows } = parseTable(b.sheet), place = clip(b.place), words = String(b.words || '').trim().slice(0, 1000), proof = clip(b.proof, 300), held = b.held || '', bad = [], n = { fresh: 0, found: 0, companies: 0, consents: 0, skipped: 0 };
@@ -258,7 +258,7 @@ export function importList(b, admin) {
       const people = !!r.name, on = raw.date || held; if (!people && !(t && r.company)) { no('There is no name.'); continue; } if (raw.date && (!realDay(on) || on > day())) { no('Write the date as 2027-01-31. It cannot be in the future.'); continue; }
       if (t && !t.uses.includes(people ? 'people' : 'companies')) { no(`The terms of ${t.name} do not allow ${people ? 'people' : 'companies'}.`); continue; }
       const x = t ? rowChecks(r, { line, people }) : { ...rowChecks(r, { people: false }), later: [] }, stop = [...x.never, ...x.later]; if (stop.length) { no(stop.join(' ')); continue; }
-      const said = String(raw.agreed || '').toLowerCase().split(/[;,/|]+/).map((s) => s.trim()).filter((s) => s && !['no', 'none', '-'].includes(s)), odd = said.find((s) => !CHANNEL_NAMES.has(s)); if (odd) { no(`"${clip(odd, 30)}" is not a channel. Write email, call, sms, whatsapp or linkedin.`); continue; }
+      const said = String(raw.agreed || '').toLowerCase().split(/[;,/|]+/).map((s) => s.trim()).filter((s) => s && !['no', 'none', '-'].includes(s)), odd = said.find((s) => !CHANNEL_NAMES.has(s)); if (odd) { no(`"${clip(odd, 30)}" is not a channel. Write email or linkedin.`); continue; }
       if (!people) { n.companies++; saveCompany({ ...r, name: r.company }, from); continue; }
       const same = [['email', r.email], ['phone', r.phone], ['profile', r.profile]].flatMap(([k, v]) => (v ? all('SELECT p.opted_out,p.match FROM crm_points q JOIN crm_people p ON p.id=q.person_id WHERE q.code=?', codeOf(k, v)) : [])).find((p) => p.match === matchKey(r.name)); if (same?.opted_out) { no('This person asked us not to contact them. If they asked again, record it on their page.'); continue; }
       const s = savePersonFrom(r, from, { line, audience }); n[s.fresh ? 'fresh' : 'found']++;

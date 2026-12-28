@@ -6,6 +6,8 @@
 import { all, one, run, now, setting, setSetting, audit, plans } from './db.js';
 import { checkClaims } from './claims.js';
 import { links } from './links.js';
+import { currentLicence, licenceRuns } from './markets.js';
+import { plainName } from './countries.js';
 
 export const fail = (message) => { throw Object.assign(new Error(message), { status: 400 }); };
 const OPINIONS = ['Clean (unqualified)', 'Qualified', 'Adverse', 'No opinion given'];
@@ -15,9 +17,9 @@ export const PROOF = {
     ['registered_name', 'Registered legal name', 'text'], ['number', 'Registration number', 'text'], ['country', 'Country of registration', 'text'], ['registered', 'Date of registration', 'date', { optional: true }],
     ['register_url', 'Link to the entry in the public company register', 'url'], ['address', 'Registered address', 'text', { hint: 'Shown on the website.' }],
     ['officer', 'Compliance officer', 'text', { optional: true, hint: 'Full name' }], ['about', 'How the company follows the rules', 'long', { optional: true }]] },
-  licence: { page: '/compliance', name: 'Licences and registrations', one: 'a licence or registration', title: (d) => `${d.regulator}, ${d.number}`, fields: [
-    ['regulator', 'Regulator', 'text'], ['type', 'Kind of licence or registration', 'text'], ['number', 'Licence or registration number', 'text'], ['country', 'Country or state', 'text'],
-    ['scope', 'What it allows, and what it does not', 'long'], ['register_url', 'Link to the entry in the regulator\'s public register', 'url'], ['checked', 'Date you last checked that entry', 'date', { past: true }]] },
+  licence: { page: '/compliance', name: 'Licences and registrations', one: 'a licence or registration', title: (d) => (d.regulator ? `${d.regulator}, ${d.number}` : ''), fields: [
+    ['licence', 'Licence', 'licence', { hint: 'From the licence records, so the regulator, the number and the link to the register are always the same everywhere.' }], ['type', 'Kind of licence or registration', 'text'],
+    ['scope', 'What it allows, and what it does not', 'long'], ['checked', 'Date you last checked that entry', 'date', { past: true }]] },
   partner: { page: '/compliance', name: 'Custodian, auditor and other firms', one: 'a firm', title: (d) => `${d.role}: ${d.firm}`, fields: [
     ['role', 'Role', 'choice', { of: ['Custodian', 'Auditor', 'Reserves reviewer', 'Insurer', 'Legal adviser', 'Other'] }], ['firm', 'Legal name of the firm', 'text'], ['url', 'Website', 'url'],
     ['since', 'Working with us since', 'date', { optional: true, past: true }], ['does', 'What it does for customers, and what it does not cover', 'long']] },
@@ -42,13 +44,20 @@ export const PAGE = {
 export const planName = (slug) => one('SELECT name FROM plans WHERE slug=?', slug)?.name || slug;
 
 // ---- Reading
-const open = (r) => r && { ...r, data: JSON.parse(r.data) };
+/** A published licence keeps only the number of its record. The regulator, the number, the country and the link come from the newest version of it. */
+function filled(data) {
+  const l = data.licence && currentLicence(data.licence); if (!l) return data;
+  return { ...data, regulator: l.regulator, number: l.number, country: l.region ? `${plainName(l.country)}, ${l.region}` : plainName(l.country), register_url: l.evidence, inForce: licenceRuns(l) };
+}
+const open = (r) => r && { ...r, data: filled(JSON.parse(r.data)) };
+/** What visitors see: published, and for a licence only while the record is in force. */
+export const shown = (kind) => items(kind).filter((x) => x.data.inForce !== false);
 const FILE = ',(SELECT mime FROM proof_files f WHERE f.item_id=p.id) mime,(SELECT bytes FROM proof_files f WHERE f.item_id=p.id) bytes';
 export const item = (id) => open(one(`SELECT p.*${FILE} FROM proof_items p WHERE id=?`, Number(id) || 0));
 export const items = (kind, drafts = false) => all(`SELECT p.*${FILE} FROM proof_items p WHERE kind=? ${drafts ? '' : "AND status='published'"} ORDER BY id`, kind).map(open);
 export const proofOn = () => setting('proof_on') === '1';
 /** A page exists for visitors when the button is on and at least one thing on it has been published. */
-export const pageLive = (path) => proofOn() && Object.entries(PROOF).some(([kind, p]) => p.page === path && one("SELECT 1 FROM proof_items WHERE kind=? AND status='published'", kind));
+export const pageLive = (path) => proofOn() && Object.entries(PROOF).some(([kind, p]) => p.page === path && shown(kind).length > 0);
 export const file = (id) => one('SELECT * FROM proof_files WHERE item_id=?', Number(id) || 0);
 /** The newest version of each figure, with the ones it replaced, oldest first. */
 export function chains(kind, drafts = false) {
@@ -86,7 +95,7 @@ function clean(kind, body) {
     if (type === 'money') v = v.replace(/[$,\s]/g, '').replace(/^−/, '-');
     data[k] = v; if (!v) continue;
     const bad = type === 'date' ? !day(v) : type === 'month' ? !/^20\d\d-(0[1-9]|1[0-2])$/.test(v) : type === 'money' ? !(o.signed ? /^-?\d{1,13}(\.\d{1,2})?$/ : /^\d{1,13}(\.\d{1,2})?$/).test(v) : type === 'choice' ? !o.of.includes(v)
-      : type === 'plan' ? !plans('invest', true).some((p) => p.slug === v) : type === 'url' ? !/^https:\/\/[^\s"<>]+\.[^\s"<>]+$/.test(v) : type === 'lines' ? reserveLines(v).some((l) => !/^[A-Za-z0-9 ()]{2,30}$/.test(l.coin || '') || ![l.held, l.owed].every((n) => /^\d{1,15}(\.\d{1,18})?$/.test(n || ''))) : false;
+      : type === 'licence' ? !currentLicence(v) : type === 'plan' ? !plans('invest', true).some((p) => p.slug === v) : type === 'url' ? !/^https:\/\/[^\s"<>]+\.[^\s"<>]+$/.test(v) : type === 'lines' ? reserveLines(v).some((l) => !/^[A-Za-z0-9 ()]{2,30}$/.test(l.coin || '') || ![l.held, l.owed].every((n) => /^\d{1,15}(\.\d{1,18})?$/.test(n || ''))) : false;
     if (bad) fail(`Please check "${label}".${type === 'url' ? ' It must start with https://' : ''}`);
     if (o.past && v > today) fail(`"${label}" is in the future.`);
   }
@@ -99,7 +108,7 @@ export function save(admin, kind, id, body) {
   const p = PROOF[kind], old = id ? item(id) : p.single ? items(kind, true)[0] : null;
   if (id && old?.kind !== kind) fail('That was not found.');
   if (old && p.locked && old.status === 'published') fail('Published figures cannot be changed. Add a correction instead.');
-  const data = clean(kind, body), title = () => p.title(data) || 'New';
+  const data = clean(kind, body), title = () => p.title(filled(data)) || 'New';
   if (old?.corrects && kind === 'result') { const first = item(old.corrects).data; if (data.plan !== first.plan || data.month !== first.month) fail('A correction has to be for the same plan and month.'); }
   if (old?.status === 'published') check(kind, data, old);
   if (old) run('UPDATE proof_items SET data=?,reason=?,updated=? WHERE id=?', JSON.stringify(data), old.corrects ? String(body.reason || '').trim().slice(0, 500) : null, now(), old.id);
@@ -111,6 +120,7 @@ export function save(admin, kind, id, body) {
 function check(kind, data, it) {
   const p = PROOF[kind], gap = p.fields.find(([k, , , o = {}]) => !o.optional && !data[k]);
   if (gap) fail(`Fill in "${gap[1]}" first.`);
+  if (kind === 'licence' && !filled(data).inForce) fail('This licence has ended or has not started. Change it under Licences first.');
   if (p.file === 'report' && !it.mime && !data.url) fail('Upload the report or add a link to it first.');
   if (p.file === 'photo' && !it.mime) fail('Upload a photo first.');
   const claims = checkClaims(...p.fields.filter(([, , t]) => t === 'long').map(([k]) => data[k]), it.reason || '');
