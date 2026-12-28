@@ -336,6 +336,11 @@ export function compare() {
 }
 export function copyOver(admin) { return whole(() => { copyUnsubscribed(); syncLeads({ force: true }); const c = compare(); audit(admin, 'Copied enquiries to customer records', c.rows.map((r) => `${r.name} ${r.before}/${r.after}`).join(', ')); return c; }); }
 export function switchOver(admin) { const c = copyOver(admin); if (!c.ok) wrong('The counts differ, so nothing was switched. Look at the lines marked below.', 409); setSetting('crm_on', '1'); audit(admin, 'Switched to customer records'); return c; }
+/** At a start: one list of people instead of two. The old enquiries are copied, and the switch happens only when every line matches. Otherwise a sales manager looks at the differences. */
+export function joinLists() {
+  if (switched()) return true;
+  try { switchOver(null); return true; } catch (e) { console.error('Enquiries were not joined with the customer records:', e.message); return false; }
+}
 
 // ---- A copy of someone's information, and forgetting them
 const peopleOf = (email, customer) => all('SELECT DISTINCT p.* FROM crm_people p LEFT JOIN crm_points t ON t.person_id=p.id WHERE (t.kind=\'email\' AND t.code=?) OR (p.customer_id IS NOT NULL AND p.customer_id=?)', email ? codeOf('email', email) : '', customer ?? -1);

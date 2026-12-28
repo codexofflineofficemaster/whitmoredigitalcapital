@@ -2,7 +2,7 @@
 
 | Area | Staff page | Public page |
 | --- | --- | --- |
-| Enquiries and follow-ups | `/admin/sales` | Contact page, "Investment plans or loans" and "adviser or partner" |
+| Enquiries and follow-ups (now under People and deals and Today) | `/admin/crm/deals` | Contact page, "Investment plans or loans" and "adviser or partner" |
 | Customer records, after the move from the enquiries (see [sales-records.md](sales-records.md)) | `/admin/crm` | |
 | Shared inbox, email campaigns and meeting briefs (see [inbox-and-email.md](inbox-and-email.md)) | `/admin/inbox` | |
 | Licences, Go live, banned countries, approvals, wording and the stop button | `/admin/go-live`, `/admin/licences`, `/admin/bans`, `/admin/approvals`, `/admin/wording`, `/admin/outreach` | |

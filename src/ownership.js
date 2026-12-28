@@ -81,6 +81,17 @@ export function takeOver(ref, admin, rev) {
     return active(ref);
   });
 }
+/** Someone from support gives a conversation to a colleague, or to nobody. The deal goes along when the one who gives it may do that. */
+export function assign(id, to, admin) {
+  return whole(() => {
+    const { t, d } = find({ ticket: id }), a = to && one('SELECT id,role,perms FROM admins WHERE id=? AND disabled=0', to); if (to && !a) wrong('Choose someone from the team.');
+    const sells = a && (a.role === 'super' || JSON.parse(a.perms).includes('sales')), mayGive = isManager(admin) || (admin.can('sales') && to === admin.id && d?.owner_kind !== 'person');
+    if (d && mayGive && (!to || sells) && !(to ? d.owner_kind === 'person' && d.owner_id === to : d.owner_kind === null)) transfer(d.id, to ? { kind: 'person', id: to } : null, d.owner_rev, admin);
+    const fresh = one('SELECT * FROM tickets WHERE id=?', t.id); if ((fresh.assigned ?? null) !== (to || null)) seat(fresh, to || null);
+    if (to) endHandback({ t }, 'Given to a person');
+    return active({ ticket: id });
+  });
+}
 export const LONGEST = 90;
 export function giveBack(ref, admin, { goal, limits = '', summary = '', until, rev } = {}) {
   const clip = (s, n) => String(s || '').trim().slice(0, n), end = Date.parse(until || '');
