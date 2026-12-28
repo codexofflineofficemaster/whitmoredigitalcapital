@@ -116,7 +116,7 @@ ${support && mayDelete(t, a) && h`<form method="post" action="/admin/tickets/del
   });
 
   // ---- What the page can do
-  /** Asks the AI for a draft and gives back [text, or why there is none]. Drafting by hand never sends. For a sales conversation the mode under Outreach control counts too. */
+  /** Asks the AI for a draft and gives back [text, or why there is none]. Drafting by hand never sends. For a sales conversation the mode under Stop sending counts too. */
   async function draftNow(t) {
     const r = t.sales && t.category === 'sales' && I.draftBarred(t.deal_id) ? 'mode' : await answer(t.id, true);
     if (r === 'draft') return [one("SELECT body FROM messages WHERE ticket_id=? AND author='draft' ORDER BY id DESC", t.id)?.body || '', 'The draft is gone. Please ask again.'];

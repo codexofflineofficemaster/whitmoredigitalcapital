@@ -205,7 +205,7 @@ export async function sortWithAi(row, ask = askFor('qualifier')) {
   } catch (e) { console.error('Sorting:', e.message); }
 }
 /** Why AI may not even write a draft in a sales conversation, or ''. */
-export const draftBarred = (deal) => { const d = deal && C.getDeal(deal); return modeFor({ channel: 'email', employee: d?.owner_id, lead: d?.id }) === 'manual' ? 'The mode in force is Manual, so AI does not write drafts for sales. A sales manager can change it under Outreach control.' : ''; };
+export const draftBarred = (deal) => { const d = deal && C.getDeal(deal); return modeFor({ channel: 'email', employee: d?.owner_id, lead: d?.id }) === 'manual' ? 'The mode in force is Manual, so AI does not write drafts for sales. A sales manager can change it under Stop sending.' : ''; };
 
 // ---- Before a meeting
 export const NEVER = ['A return, a profit or a price in the future.', 'That money is safe, insured or guaranteed.', 'What this person should choose, or tax or legal advice.', 'A deadline or anything else that puts them under pressure.', 'A request for a password, a code, a recovery phrase or a payment.', 'A licence that the public register does not show.'];

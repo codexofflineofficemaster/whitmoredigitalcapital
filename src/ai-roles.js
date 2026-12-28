@@ -1,6 +1,6 @@
 /**
  * The AI roles of the sales department. They are jobs inside this program, each with its own switch, provider and monthly limit.
- * Every role starts switched off with a limit of zero. The strictest mode under Outreach control still counts on top.
+ * Every role starts switched off with a limit of zero. The strictest mode under Stop sending still counts on top.
  */
 import { all, one, run, now, lock, setting, audit } from './db.js';
 import { PROVIDERS } from './defaults.js';
