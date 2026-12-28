@@ -15,7 +15,7 @@ const OPINIONS = ['Clean (unqualified)', 'Qualified', 'Adverse', 'No opinion giv
 export const PROOF = {
   company: { page: '/compliance', name: 'Company details', one: 'the company details', single: true, title: (d) => d.registered_name, fields: [
     ['registered_name', 'Registered legal name', 'text'], ['number', 'Registration number', 'text'], ['country', 'Country of registration', 'text'], ['registered', 'Date of registration', 'date', { optional: true }],
-    ['address', 'Registered address', 'text', { optional: true, hint: 'Optional. Shown on the website if you fill it in.' }],
+    ['address', 'Registered address', 'text', { optional: true, hint: 'Shown on the website if you fill it in.' }],
     ['officer', 'Compliance officer', 'text', { optional: true, hint: 'Full name' }], ['about', 'How the company follows the rules', 'long', { optional: true }]] },
   licence: { page: '/compliance', name: 'Licences and registrations', one: 'a licence or registration', title: (d) => (d.regulator ? `${d.regulator}, ${d.number}` : ''), fields: [
     ['licence', 'Licence', 'licence', { hint: 'From the licence records, so the regulator, the number and the link to the register are always the same everywhere.' }], ['type', 'Kind of licence or registration', 'text'],

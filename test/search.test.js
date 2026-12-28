@@ -152,7 +152,9 @@ test('who we are: search engines get only the facts that were entered, and never
   const P = await import('../src/proof.js'), v = { registered_name: 'Example Register LLC', number: 'X-1', country: 'Exampleland', address: '1 Example Street' }, who = one('SELECT * FROM admins ORDER BY id LIMIT 1'), id = P.save(who, 'company', 0, v);
   assert.equal((await org()).legalName, 'Example Name LLC', 'a draft is not used'); P.publish(who, id, true); o = await org('/about');
   assert.deepEqual([o.legalName, o.identifier.value, o.address.streetAddress, o.sameAs[0]], ['Example Register LLC', 'X-1', '1 Example Street', 'https://www.linkedin.com/company/example']);
-  assert.match((await c('/about')).text, /Example Register LLC.*X-1/s); assert.doesNotMatch((await boss('/admin/proof')).text, /public company register<|name="register_url"/); assert.match((await c('/llms.txt')).text, /Registered name: Example Register LLC/);
+  assert.match((await c('/about')).text, /Example Register LLC.*X-1/s); assert.doesNotMatch((await boss('/admin/proof')).text, /public company register<|name="register_url"/);
+  assert.match((await boss('/admin/proof')).text, /LinkedIn or other public profile<small>Optional\.<\/small>/); assert.match((await boss('/admin/proof')).text, /Registered address<small>Optional\. Shown/); assert.doesNotMatch((await boss('/admin/proof')).text, /Registration number<small>Optional/);
+  const lead = P.save(who, 'leader', 0, { name: 'Sample Leader', role: 'Director', bio: 'Joined in 2020.', url: '' }); assert.throws(() => P.publish(who, lead, true), /photo/, 'the profile link may be empty, the photo may not'); assert.match((await c('/llms.txt')).text, /Registered name: Example Register LLC/);
   P.unpublish(who, id); P.save(who, 'company', id, { ...v, address: '' }); P.publish(who, id, true); o = await org('/about');
   assert.ok(!('address' in o), 'the address is optional'); assert.equal(o.identifier.value, 'X-1'); assert.doesNotMatch((await c('/about')).text, /Registered address/);
   const p = (await boss('/admin/search')).text; assert.match(p, /Can Google and AI tell who we are/); assert.match(p, /To do<\/span>[^]*?Google Search Console/);
