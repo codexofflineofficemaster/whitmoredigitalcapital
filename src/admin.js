@@ -29,7 +29,8 @@ import { inboxAdmin } from './inbox-web.js';
 import { campaignsAdmin } from './campaigns-web.js';
 import { INBOX_COUNT } from './inbox.js';
 import { leadsAdmin } from './leads-web.js';
-import { automationAdmin, TODAY_COUNT, TEAM_ROLES } from './automation-web.js';
+import { automationAdmin, TODAY_COUNT } from './automation-web.js';
+import { ROLES, roleName, access } from './staff-roles.js';
 import { excluded } from './markets.js';
 import { searchAdmin, creditFields, readCredit } from './search-admin.js';
 import { messaging } from './messaging.js';
@@ -58,7 +59,7 @@ const COUNT = { ...TODAY_COUNT, ...CONTENT_COUNT, ...SALES_COUNT, ...CRM_COUNT, 
 const show = (req, title, body, msg, actions) => panel(req, {
   title, body, kind: 'admin', logout: '/admin/logout', msg: msg || (req.query.ok ? note('good', 'Saved.') : req.query.gone ? note('good', 'Deleted.') : ''), exact: ['/admin'],
   groups: MENU.map(([t, l]) => [t, l.filter(([, , p]) => maySee(req.admin, p)).map(([u, n, , i, find]) => [u, n, i, COUNT[u] ? one(COUNT[u]).n : 0, find])]),
-  user: { name: req.admin.name, note: req.admin.role === 'super' ? 'Super admin' : 'Admin' }, actions: actions ?? h`<a class="btn plain to-site" href="/">View the site</a>`,
+  user: { name: req.admin.name, note: roleName(req.admin) }, actions: actions ?? h`<a class="btn plain to-site" href="/">View the site</a>`,
 });
 const stopped = (list) => list.length > 0 && h`<div class="note bad" role="alert"><p>Not saved. The site cannot say this:</p><ul>${list.map((x) => h`<li>${x}</li>`)}</ul></div>`;
 const table = (heads, rows, empty) => (rows.length ? h`<div class="scroll"><table><thead><tr>${heads.map((x) => h`<th>${x}</th>`)}</tr></thead><tbody>${rows.map((r) => h`<tr>${r.map((c) => h`<td>${c}</td>`)}</tr>`)}</tbody></table></div>` : h`<p class="empty">${empty}</p>`);
@@ -378,7 +379,7 @@ admin.post('/contacts', need('contacts'), (req, res) => {
 });
 
 // ---- Email designs and outbox
-const TN = { verify: 'Confirm email', reset: 'Reset password', invite: 'Admin invitation', received: 'Message received', reply: 'Ticket reply', newsletter: 'Confirm newsletter', alert: 'New ticket, to your team', call_booked: 'Call booked or moved', call_reminder: 'Call reminder', call_cancelled: 'Call cancelled', sales_alert: 'Sales alerts, to your team', webinar_joined: 'Place at a webinar', webinar_reminder: 'Webinar reminder', webinar_note: 'Webinar news', review_ask: 'Request for a review', money: 'Deposits and withdrawals', document: 'Documents to sign, reminders and signed copies' };
+const TN = { verify: 'Confirm email', reset: 'Reset password', invite: 'Team invitation', received: 'Message received', reply: 'Ticket reply', newsletter: 'Confirm newsletter', alert: 'New ticket, to your team', call_booked: 'Call booked or moved', call_reminder: 'Call reminder', call_cancelled: 'Call cancelled', sales_alert: 'Sales alerts, to your team', webinar_joined: 'Place at a webinar', webinar_reminder: 'Webinar reminder', webinar_note: 'Webinar news', review_ask: 'Request for a review', money: 'Deposits and withdrawals', document: 'Documents to sign, reminders and signed copies' };
 const emailPage = (req, msg) => show(req, 'Email', h`<h2>Designs</h2><p>Words in double braces, such as <code>{{name}}</code>, are filled in when the email is sent.</p>${all('SELECT * FROM templates').map((t) => h`<details class="edit"><summary><b>${TN[t.key]}</b></summary><form method="post" class="form"><input type="hidden" name="key" value="${t.key}">${field('Subject', 'subject', { value: t.subject })}${area('Message', 'body', t.body, { rows: 9 })}<div class="row"><button class="btn">Save</button><a href="/admin/email/preview/${t.key}" target="_blank">Preview the saved design</a></div></form></details>`)}<h2>Outbox</h2>${table(['To', 'Subject', 'State', 'Created'], all('SELECT * FROM outbox ORDER BY id DESC LIMIT 100').map((m) => [m.recipient, m.subject, m.status === 'sent' ? 'Sent' : m.status === 'skipped' ? 'Not sent, they unsubscribed' : m.status === 'failed' ? `Failed: ${m.error}` : m.error ? `Trying again. ${m.error}` : setting('smtp_host') ? 'Sending' : 'Waiting for email server', when(m.created)]), 'No emails yet.')}<form method="post" action="/admin/email/retry"><button class="btn small plain">Retry failed emails</button></form>`, msg);
 admin.get('/email', need('email'), (req, res) => res.send(emailPage(req)));
 admin.get('/email/preview/:key', need('email'), (req, res) => { const t = one('SELECT * FROM templates WHERE key=?', req.params.key); res.set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'").send(design((t?.body || '').replace(/\{\{link\}\}/g, 'https://example.com').replace(/\{\{(\w+)\}\}/g, '[$1]'))); });
@@ -514,25 +515,25 @@ admin.post('/settings', need('settings'), async (req, res) => {
 });
 
 // ---- Team (super admins only)
-const teamPage = (req, msg) => show(req, 'Team', h`${all('SELECT * FROM admins ORDER BY id').map((a) => h`<details class="edit"><summary><b>${a.name}</b> ${a.email}, ${a.role === 'super' ? 'super admin' : 'admin'}${a.disabled ? ', blocked' : a.totp ? '' : ', not set up yet'}</summary>${a.id === req.admin.id ? h`<p>This is you. Another super admin can change your access.</p>` : h`<form method="post" class="form"><input type="hidden" name="id" value="${a.id}">${roleFields(a)}<div class="row"><button class="btn" name="do" value="save">Save access</button><button class="btn plain" name="do" value="invite">Send a new setup link</button><button class="btn ${a.disabled ? 'plain' : 'danger'}" name="do" value="${a.disabled ? 'enable' : 'disable'}">${a.disabled ? 'Allow log in' : 'Block'}</button></div></form>`}</details>`)}
-<h2>Add an admin</h2><form method="post" class="form">${field('Name', 'name', { attrs: 'maxlength="80"' })}${field('Email', 'email', { type: 'email' })}${roleFields({ role: 'admin', perms: '["tickets"]' })}<button class="btn" name="do" value="add">Send invitation</button></form>${card('Which ticks for which job in sales', table(['Job', 'Tick', 'What they get'], TEAM_ROLES))}`, msg);
-const roleFields = (a) => h`${select('Role', 'role', [['admin', 'Admin, only what is ticked below'], ['super', 'Super admin (identity documents still need their own tick below)']], a.role)}<fieldset><legend>Can use</legend><div class="checks">${Object.entries(PERMS).map(([k, t]) => h`<label class="check"><input type="checkbox" name="perms" value="${k}" ${raw(JSON.parse(a.perms).includes(k) ? 'checked' : '')}> <span>${t}</span></label>`)}</div></fieldset>`;
+const teamPage = (req, msg) => show(req, 'Team', h`${all('SELECT * FROM admins ORDER BY id').map((a) => h`<details class="edit"><summary><b>${a.name}</b> ${a.email}, ${roleName(a)}${a.disabled ? ', blocked' : a.totp ? '' : ', not set up yet'}</summary>${a.id === req.admin.id ? h`<p>This is you. Another super admin can change your access.</p>` : h`<form method="post" class="form"><input type="hidden" name="id" value="${a.id}">${roleFields(a)}<div class="row"><button class="btn" name="do" value="save">Save access</button><button class="btn plain" name="do" value="invite">Send a new setup link</button><button class="btn ${a.disabled ? 'plain' : 'danger'}" name="do" value="${a.disabled ? 'enable' : 'disable'}">${a.disabled ? 'Allow log in' : 'Block'}</button></div></form>`}</details>`)}
+<h2>Add a team member</h2><form method="post" class="form">${field('Name', 'name', { attrs: 'maxlength="80"' })}${field('Email', 'email', { type: 'email' })}${roleFields({ role: 'sales', perms: '[]' })}<button class="btn" name="do" value="add">Send invitation</button></form>${card('What each role can open', table(['Role', 'Access'], [...Object.values(ROLES).map((x) => [x.name, x.can]), ['Partner', 'No login. A private link under Lead sources, Partners, shows their own referrals']]))}`, msg);
+const roleFields = (a) => h`${select('Role', 'role', [...Object.entries(ROLES).filter(([, x]) => x.perms).map(([k, x]) => [k, x.name]), ['admin', 'Admin, only what is ticked below'], ['super', 'Super admin (identity documents still need their own tick below)']], a.role)}<fieldset class="ticks"><legend>Can use</legend><div class="checks">${Object.entries(PERMS).map(([k, t]) => h`<label class="check"><input type="checkbox" name="perms" value="${k}" ${raw(JSON.parse(a.perms).includes(k) ? 'checked' : '')}> <span>${t}</span></label>`)}</div></fieldset>`;
 admin.get('/team', need('super'), (req, res) => res.send(teamPage(req)));
 export function invite(id) { const a = one('SELECT * FROM admins WHERE id=?', id); const url = link(`/admin/setup?t=${makeToken('invite', id, 2 * 864e5)}`); sendTemplate('invite', a.email, { name: a.name, link: url }); return url; }
 admin.post('/team', need('super'), (req, res) => {
-  const b = req.body, role = b.role === 'super' ? 'super' : 'admin', perms = JSON.stringify([b.perms || []].flat().filter((p) => p in PERMS));
+  const b = req.body, to = access(b.role, b.perms), role = to.role, perms = JSON.stringify(to.perms);
   if (b.do === 'add') {
     const email = String(b.email || '').toLowerCase().trim();
     if (!isEmail(email) || !b.name?.trim() || one('SELECT 1 FROM admins WHERE email=?', email)) return res.status(400).send(teamPage(req, note('bad', 'Enter a name and a valid email address that is not already on the team.')));
     const id = Number(run('INSERT INTO admins(email,name,role,perms,created) VALUES(?,?,?,?,?)', email, b.name.trim().slice(0, 80), role, perms, now()).lastInsertRowid);
-    const url = invite(id); audit(req.admin, 'Added admin', `${email}, ${role}`);
+    const url = invite(id); audit(req.admin, 'Added team member', `${email}, ${ROLES[role].name}`);
     return res.send(teamPage(req, h`<div class="note good"><p>Invitation created. It is emailed once the email server is set up. You can also pass on this link, which works for 48 hours:</p><p><code>${url}</code></p></div>`));
   }
   const a = one('SELECT * FROM admins WHERE id=?', Number(b.id) || 0);
   if (!a || a.id === req.admin.id) return res.redirect('/admin/team');
-  if (b.do === 'save') { run('UPDATE admins SET role=?,perms=? WHERE id=?', role, perms, a.id); audit(req.admin, 'Changed admin access', `${a.email}: ${role} ${perms}`); }
+  if (b.do === 'save') { run('UPDATE admins SET role=?,perms=? WHERE id=?', role, perms, a.id); audit(req.admin, 'Changed team access', `${a.email}: ${ROLES[role].name} ${perms}`); }
   if (b.do === 'disable' || b.do === 'enable') { setAdminDisabled(a.id, b.do === 'disable'); audit(req.admin, b.do === 'disable' ? 'Blocked admin' : 'Unblocked admin', a.email); }
-  if (b.do === 'invite' && a.disabled) return res.status(409).send('Enable this administrator before sending a setup link.');
+  if (b.do === 'invite' && a.disabled) return res.status(409).send('Allow this person to log in before sending a setup link.');
   if (b.do === 'invite') { const url = invite(a.id); audit(req.admin, 'Sent new admin link', a.email); return res.send(teamPage(req, h`<div class="note good"><p>New link, works for 48 hours. It resets this person's password and two-step login:</p><p><code>${url}</code></p></div>`)); }
   res.redirect('/admin/team?ok=1');
 });

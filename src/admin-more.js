@@ -1,4 +1,5 @@
 /** Admin pages for newsletters, contacts, saved replies, writing to people, system health and the admin's own account. */
+import { roleName } from './staff-roles.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { h, raw, when } from './html.js';
@@ -120,7 +121,7 @@ ${x.id && h`<fieldset class="panel"><legend>Send it</legend>${field('Send later,
   });
 
   // ---- My own account
-  const mePage = (req, msg) => show(req, 'My account', h`<p>${req.admin.name}, ${req.admin.email}, ${req.admin.role === 'super' ? 'super admin' : 'admin'}. Two-step login is on.</p><h2>Change my password</h2><form method="post" class="form">${field('Current password', 'old', { type: 'password', attrs: 'autocomplete="current-password"' })}${field('New password', 'password', { type: 'password', hint: 'At least 12 characters', attrs: PW })}<button class="btn">Change password</button></form><p>${req.admin.role === 'super' && !req.admin.perms.includes('kyc_review') && h`</p><h2>Identity checks</h2><p>Even a super admin cannot open identity documents without this permission. Add it only if you will do the checks yourself.</p><form method="post" action="/admin/me/reviewer" class="form">${field('Current password', 'old', { type: 'password', attrs: 'autocomplete="current-password"' })}<button class="btn">Let me do identity checks</button></form><p>`}To move two-step login to a new phone, ask another super admin for a new setup link. If you are the only one, run the command in the setup guide on the server.</p>`, msg);
+  const mePage = (req, msg) => show(req, 'My account', h`<p>${req.admin.name}, ${req.admin.email}, ${roleName(req.admin)}. Two-step login is on.</p><h2>Change my password</h2><form method="post" class="form">${field('Current password', 'old', { type: 'password', attrs: 'autocomplete="current-password"' })}${field('New password', 'password', { type: 'password', hint: 'At least 12 characters', attrs: PW })}<button class="btn">Change password</button></form><p>${req.admin.role === 'super' && !req.admin.perms.includes('kyc_review') && h`</p><h2>Identity checks</h2><p>Even a super admin cannot open identity documents without this permission. Add it only if you will do the checks yourself.</p><form method="post" action="/admin/me/reviewer" class="form">${field('Current password', 'old', { type: 'password', attrs: 'autocomplete="current-password"' })}<button class="btn">Let me do identity checks</button></form><p>`}To move two-step login to a new phone, ask another super admin for a new setup link. If you are the only one, run the command in the setup guide on the server.</p>`, msg);
   admin.get('/me', (req, res) => res.send(mePage(req)));
   admin.post('/me', limit('mepw', 8, 15), async (req, res) => {
     const err = (await checkPassword(req.body.old || '', req.admin.password)) ? badPw(req.body.password) : 'Your current password is not right.';
