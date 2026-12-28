@@ -1,46 +1,51 @@
 /**
- * The service that carries sales emails, apart from the mailbox and the email server that customers' own emails use.
- * `simulated` sends nothing at all and is the default. A real service is chosen under Inbox, Email service, and works only after Go live.
+ * How sales emails leave. `own` is the default: the email that is already set up under Settings (SMTP, or the Microsoft 365 mailbox), the same as for newsletters.
+ * A separate service can be chosen under Email campaigns, Sending. `simulated` sends nothing at all and is for tests. Nothing leaves before Go live.
  */
 import { Router, raw } from 'express';
 import crypto from 'node:crypto';
 import { resolveTxt } from 'node:dns/promises';
 import { setting, setSetting, now, one } from './db.js';
 import { SITE_URL } from './env.js';
-import { compose } from './mail.js';
+import { compose, ownRoutes, sendOwn } from './mail.js';
 import { addSwitch } from './go-live.js';
 import { PRODUCTS, getCopy } from './approvals.js';
 import { getItem } from './outreach.js';
 import { date } from './html.js';
 
-/** cold: the service allows a first email to someone who did not ask for it. optIn: it asks that every receiver agreed first. */
+/** cold: the service allows a first email to someone who did not ask for it. optIn: it asks that every receiver agreed first. quiet: it does not report what was delivered. dkim: where its key is published. */
 export const SERVICES = {
+  own: { name: 'The email you already set up', cold: false, optIn: false, quiet: true, dkim: ['selector1', 'selector2', 'default', 'google', 'k1'] },
   simulated: { name: 'Simulated: nothing is sent', cold: true, optIn: false },
-  resend: { name: 'Resend', cold: false, optIn: true, dkim: 'resend' },
+  resend: { name: 'Resend', cold: false, optIn: true, dkim: ['resend'] },
 };
-export const service = () => ({ key: setting('sales_mail_provider'), ...(SERVICES[setting('sales_mail_provider')] || SERVICES.simulated) });
+export const service = () => { const key = Object.hasOwn(SERVICES, setting('sales_mail_provider')) ? setting('sales_mail_provider') : 'own'; return { key, ...SERVICES[key] }; };
+/** The address that sales emails come from. */
+export const sender = () => (service().key === 'own' ? ownRoutes()[0]?.from || '' : setting('sales_mail_from'));
 const root = new URL(SITE_URL).hostname.replace(/^www\./, '');
 export const domainOf = (from) => String(from || '').split('@')[1]?.toLowerCase() || '';
 /** Marketing has a subdomain of its own, so that a problem there never touches emails about someone's account. */
 export const badSender = (from) => (!/^[a-z0-9._-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(from || '') ? 'Give the full sender address.' : !domainOf(from).endsWith(`.${root}`) || domainOf(from) === `www.${root}` ? `Use an address on a subdomain of its own, such as team@news.${root}.` : '');
 const dns = () => { try { return JSON.parse(setting('sales_mail_dns')); } catch { return null; } };
+const FREE = /@(gmail|googlemail|outlook|hotmail|live|msn|yahoo|ymail|aol|icloud|gmx|proton|protonmail)\./i;
 /** What is still missing before a real sales email can leave, or ''. */
 export function mailMissing() {
-  const s = service(), d = dns(), from = setting('sales_mail_from');
-  if (s.key === 'simulated') return 'No email service is connected. Choose one under Inbox, Email service.';
+  const s = service(), d = dns(), from = sender();
+  if (s.key === 'simulated') return 'Sending is set to the simulation, so nothing leaves. Change it under Email campaigns, Sending.';
+  if (s.key === 'own') return !from ? 'No email is set up yet. Connect Microsoft 365 or SMTP under Settings.' : FREE.test(from) ? `${from} is a free address. Sales emails need an address on your own domain.` : !setting('postal_address') ? 'The postal address of the company is missing. Add it under Settings.' : '';
   if (!setting('sales_mail_key')) return `The key for ${s.name} is missing.`; if (!setting('sales_mail_hook')) return `The signing secret for reports from ${s.name} is missing.`;
   if (badSender(from)) return badSender(from); if (!setting('postal_address')) return 'The postal address of the company is missing. Add it under Settings.';
-  return d?.domain === domainOf(from) && d.ok ? '' : 'The records that prove who sends (SPF, DKIM and DMARC) are not confirmed yet. Check them under Inbox, Email service.';
+  return d?.domain === domainOf(from) && d.ok ? '' : 'The records that prove who sends (SPF, DKIM and DMARC) are not confirmed yet. Check them under Email campaigns, Sending.';
 }
 const bySetting = (key, name, ready) => addSwitch({ key, name, service: 'outreach', ready, isOn: () => setting(key) === '1', set: (on) => setSetting(key, on ? '1' : '0') });
 bySetting('mail_on', 'Email follow-up', mailMissing);
 // This one asks for more, because cold email is off unless somebody wants it on purpose.
-bySetting('cold_on', 'Cold email', () => (setting('cold_wanted') !== '1' ? 'Nobody asked for it. A super admin can do that under Inbox, Email service.' : mailMissing() || (service().cold ? '' : `${service().name} does not allow emails to people who did not agree first.`)));
+bySetting('cold_on', 'Cold email', () => (setting('cold_wanted') !== '1' ? 'Nobody asked for it. A super admin can do that under Email campaigns, Sending.' : mailMissing() || (service().cold ? '' : `${service().name} does not allow emails to people who did not agree first.`)));
 
 /** Looks up the three public records. lookup is replaced in tests. */
-export async function checkDomain(domain = domainOf(setting('sales_mail_from')), lookup = resolveTxt) {
-  const has = async (names, re) => { for (const n of names) { try { if ((await lookup(n)).some((x) => re.test(x.join('')))) return true; } catch { /* not there */ } } return false; }, s = service().dkim;
-  const [spf, dkim, dmarc] = await Promise.all([has([domain, `send.${domain}`], /^v=spf1\b/i), s ? has([`${s}._domainkey.${domain}`], /p=\S+/) : false, has([`_dmarc.${domain}`, `_dmarc.${root}`], /^v=DMARC1\b/i)]);
+export async function checkDomain(domain = domainOf(sender()), lookup = resolveTxt) {
+  const has = async (names, re) => { for (const n of names) { try { if ((await lookup(n)).some((x) => re.test(x.join('')))) return true; } catch { /* not there */ } } return false; }, s = service().dkim || [];
+  const [spf, dkim, dmarc] = await Promise.all([has([domain, `send.${domain}`], /^v=spf1\b/i), has(s.map((k) => `${k}._domainkey.${domain}`), /p=\S+/), has([`_dmarc.${domain}`, `_dmarc.${root}`], /^v=DMARC1\b/i)]);
   const r = { domain, at: now(), spf, dkim, dmarc, ok: spf && dkim && dmarc }; setSetting('sales_mail_dns', JSON.stringify(r)); return r;
 }
 export const lastCheck = dns;
@@ -62,13 +67,19 @@ export function letter(item, person) {
   const why = `This is an advertisement from ${setting('company_name')} about ${PRODUCTS[deal?.line]?.name.toLowerCase() || 'our services'}. ${yes ? `You receive it because you agreed to it on ${date(yes.given)} (${yes.place}).` : person.inbound ? 'You receive it because you contacted us.' : `You receive it because of your work. We have your address from: ${person.source}.`}`;
   const m = compose({ subject: fill(l.subject, person).replace(/[\r\n]+/g, ' '), body: `Advertisement\n\n${fill(l.body, person)}`, why }, to);
   if (!m.text.includes(why)) m.text = m.text.replace(/\nUnsubscribe: /, `\n${why}\nUnsubscribe: `);
-  return { to, ...m, headers: { ...m.headers, 'Message-ID': `<wdc-${item.id}@${domainOf(setting('sales_mail_from')) || root}>` } };
+  return { to, ...m, headers: { ...m.headers, 'Message-ID': `<wdc-${item.id}@${domainOf(sender()) || root}>` } };
 }
 const pause = (ms) => new Promise((r) => { setTimeout(r, ms); });
 /** For attempt() in src/outreach.js. An error with `refused` means that it surely was not sent. The supplier knows the number of the message, so asking twice never makes two emails. */
-export async function post(item, person, { fetcher = fetch, wait = 1000 } = {}) {
+export async function post(item, person, { fetcher = fetch, wait = 1000, own = sendOwn } = {}) {
   const m = letter(item, person), s = service(); if (s.key === 'simulated') return `simulated-${item.id}`;
   const missing = mailMissing(); if (missing) wrong(missing);
+  if (s.key === 'own') {
+    const { 'Message-ID': messageId, ...headers } = m.headers;
+    // Exchange may give an email another number. The second header keeps ours, so that a report about it finds the right one.
+    try { return await own({ to: m.to, subject: m.subject, html: m.html, text: m.text, messageId, headers: { ...headers, 'X-Wdc-Item': messageId } }); }
+    catch (e) { if (e.later && Date.now() - Date.parse(item.created) > 3 * 864e5) { delete e.later; e.refused = true; } throw e; }
+  }
   let last;
   for (let i = 0; i < 2; i++) {
     if (i) await pause(wait);

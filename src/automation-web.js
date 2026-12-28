@@ -16,6 +16,7 @@ import { getLicence } from './markets.js';
 import { modeFor, MODES } from './outreach-gate.js';
 import { getItem, STATES } from './outreach.js';
 import { getPartner, partnerWaits, came } from './partners.js';
+import { dayCards } from './crm-web.js';
 import * as C from './crm.js';
 import * as R from './sales-reports.js';
 import * as P from './planner.js';
@@ -26,8 +27,6 @@ import * as S from './sales-ai.js';
 const fail = (m, status = 400) => { throw Object.assign(new Error(m), { status }); };
 const cents = (n) => `$${((n || 0) / 100).toFixed(2)}`, usd = (n) => (n === null || n === undefined ? '' : `$${n.toFixed(2)}`), some = (n) => (n || '');
 const time = (m) => (m === null ? 'No answer yet' : m < 60 ? `${Math.round(m)} minutes` : m < 2880 ? `${(m / 60).toFixed(1)} hours` : `${(m / 1440).toFixed(1)} days`);
-/** Numbers beside the menu. */
-export const TODAY_COUNT = { '/admin/today': "SELECT count(*) n FROM ai_proposals WHERE state='open'" };
 /** What the plan calls the roles of the team, and the ticks that give each one. A partner gets no login. */
 export const TEAM_ROLES = [['Salesperson', 'Enquiries', 'Their own deals and the shared queue, calls and meetings'], ['Sales manager', 'Enquiries, and Sales manager', 'Every deal, assigning, budgets, exports with a reason'], ['Marketing', 'Pages and articles, and Adverts', 'Content, adverts, landing pages and reports. No private conversations'], ['Compliance', 'Licences, legal approvals and wording', 'Every rule and the full log, and may stop anything'], ['Partner', 'No login. A private link under Lead sources, Partners', 'Their own referrals and a simple state'], ['Owner', 'Super admin', 'Everything']];
 
@@ -53,10 +52,10 @@ export function automationAdmin(admin, { show, table }) {
 
   // ---- The plan of the day
   const plan = (req, msg) => {
-    const a = req.admin, boss = C.isManager(a), who = boss && Number(req.query.who) ? one('SELECT id,name FROM admins WHERE id=?', Number(req.query.who)) || a : a, list = P.planOf(who.id), left = list.filter((x) => !x.done), day = P.today();
-    return show(req, who.id === a.id ? 'Today' : `Today, ${who.name}`, h`${tabs(a, '/admin/today')}<p>${date(day)}. ${list.length ? `${list.length - left.length} of ${list.length} done.` : ''} Most urgent first. A line is done when the record says so. Mode now: ${MODES[modeFor({ employee: who.id })]}.</p>
-${card('To do', table(['', 'What', 'Who', 'Why'], left.map((x) => [x.pos, h`<a href="${x.link}">${P.PKINDS[x.kind]}</a>`, x.name || 'Not in the records', x.why]), list.length ? 'Everything on the list is done.' : `No plan yet. It is made on working days at ${setting('plan_time')}.`))}
-${list.length > left.length && h`<details class="edit"><summary>Done (${list.length - left.length})</summary><ul>${list.filter((x) => x.done).map((x) => h`<li>${P.PKINDS[x.kind]}: ${x.name}</li>`)}</ul></details>`}
+    const a = req.admin, boss = C.isManager(a), who = boss && Number(req.query.who) ? one('SELECT id,name FROM admins WHERE id=?', Number(req.query.who)) || a : a, list = P.planOf(who.id), left = list.filter((x) => !x.done), day = P.today(), rest = who.id === a.id ? dayCards(req, left.filter((x) => x.kind === 'task').map((x) => x.ref_id)) : null, done = (x) => x.kind === 'task' && h`<form method="post" action="/admin/crm/tasks/${x.ref_id}"><input type="hidden" name="back" value="/admin/today"><button class="btn small plain">Done</button></form>`;
+    return show(req, who.id === a.id ? 'Today' : `Today, ${who.name}`, h`${tabs(a, '/admin/today')}${rest?.note}<p>${date(day)}. ${list.length ? `${list.length - left.length} of ${list.length} done.` : ''} Most urgent first. A line is done when the record says so. Mode now: ${MODES[modeFor({ employee: who.id })]}.</p>
+<div class="${rest ? 'grid2' : ''}"><div>${card('To do', table(['What', 'Who', 'Why', ''], left.map((x) => [h`<a href="${x.link}">${P.PKINDS[x.kind]}</a>`, x.name || 'Not in the records', x.why, done(x)]), list.length ? 'Everything on the list is done.' : `No plan yet. It is made on working days at ${setting('plan_time')}.`))}
+${list.length > left.length && h`<details class="edit"><summary>Done (${list.length - left.length})</summary><ul>${list.filter((x) => x.done).map((x) => h`<li>${P.PKINDS[x.kind]}: ${x.name}</li>`)}</ul></details>`}${rest?.left}</div>${rest && h`<div>${rest.right}</div>`}</div>${rest?.below}
 ${boss && card('The team', h`${table(['Who', 'Done', 'People who wait for an answer'], P.teamPlan().map((x) => [h`<a href="/admin/today?who=${x.id}">${x.name}</a>`, `${x.done} of ${x.lines}`, x.waits]), 'Nobody has the permission for sales yet.')}<form method="post" action="/admin/today" class="bar"><button class="btn small">Bring the plan up to date</button></form><p class="fine">This also looks for deals that nobody handles. It adds lines and moves none.</p>`)}`, msg, h``);
   };
   admin.get('/today', may, (req, res) => res.send(plan(req)));

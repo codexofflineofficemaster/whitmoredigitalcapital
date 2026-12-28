@@ -10,6 +10,7 @@ import { need, endAll } from './auth.js';
 import { countryName } from './defaults.js';
 import { download } from './admin-more.js';
 import { ref } from './tickets.js';
+import { ST } from './desk-web.js';
 import { ofCustomer, addNote, dropNote, notesCard } from './people.js';
 import { personalData, closeAccount, hasRetainedRecords } from './privacy.js';
 import { fraudCard } from './safety-web.js';
@@ -35,7 +36,6 @@ const WHO = ['customers', 'money', 'loans', 'kyc_review', 'fraud'];
 const IDENTITY = { draft: 'Started, not sent yet', submitted: 'Waiting for our reviewer', changes: 'Waiting for the customer', approved: 'Approved', rejected: 'Rejected' };
 const PAYOUT = { held: 'Waiting for approval', approved: 'Waiting to be paid', sent: 'Completed', rejected: 'Rejected', cancelled: 'Cancelled by the customer' };
 const LOAN = { draft: 'Not sent yet', submitted: 'Waiting for a decision', changes: 'Waiting for the customer', approved: 'Approved, waiting for the customer', pledged: 'Waiting to be paid out', active: 'Running', repaid: 'Repaid', declined: 'Declined', withdrawn: 'Withdrawn', written_off: 'Written off' };
-const TICKET = { open: 'Waiting for us', waiting: 'Answered', closed: 'Closed' };
 
 export function customerAdmin(admin, { show, table }) {
   const open = (req, res, next) => (WHO.some((p) => req.admin.can(p)) ? next() : need('customers')(req, res, next)), may = need('customers');
@@ -71,7 +71,7 @@ ${card('Investments', short(investments(c.id).map((x) => line(x.plan_name, x.sta
     const can = req.admin.can, full = can('customers'), url = `/admin/customers/${c.id}`, t = full || can('tickets') ? all('SELECT * FROM tickets WHERE customer_id=? ORDER BY id DESC', c.id) : [];
     return show(req, c.company || c.name, h`${account(c, { countries: mayCountries(req.admin) })}
 ${full && h`<form method="post" class="row"><button class="btn ${c.disabled ? '' : 'danger'}" name="do" value="${c.disabled ? 'enable' : 'disable'}">${c.disabled ? 'Allow log in again' : 'Block this account'}</button>${c.totp && h`<button class="btn plain" name="do" value="no2fa">Remove two-step login</button>`}</form><p class="row">${can('tickets') && h`<a href="/admin/write?to=${c.id}">Write to them</a>`}<a href="${url}/data">Download their information</a></p>`}
-<div class="grid2"><div>${can('money') && money(c)}${can('loans') && lent(c)}${customerDocumentsCard(c, req.admin)}${(full || can('tickets')) && card('Tickets', table(['Reference', 'Subject', 'Status'], t.map((x) => [ref(x.id), can('tickets') ? h`<a href="/admin/tickets/${x.id}">${x.subject}</a>` : x.subject, TICKET[x.status]]), 'No tickets yet.'))}</div>
+<div class="grid2"><div>${can('money') && money(c)}${can('loans') && lent(c)}${customerDocumentsCard(c, req.admin)}${(full || can('tickets')) && card('Tickets', table(['Reference', 'Subject', 'Status'], t.map((x) => [ref(x.id), can('tickets') ? h`<a href="/admin/tickets/${x.id}">${x.subject}</a>` : x.subject, ST[x.status]]), 'No tickets yet.'))}</div>
 <div>${identity(c, can('kyc_review'))}${services(c)}${can('sales') && selling(c, req.admin)}${(can('contacts') || can('sales')) && marketing(c, can)}${full && card(`Notes about ${c.name}`, notesCard(ofCustomer(c), `${url}/notes`, req.admin))}${can('fraud') && fraudCard(c.id)}</div></div>
 ${full && h`<h2>Close this account</h2><p>Deletes the account and its messages for good. Complaints and signed documents are kept. Do this only when the customer asked and you have checked that it is them.</p><form method="post" class="form">${field('Type their email address to confirm', 'confirm', { type: 'email', attrs: 'autocomplete="off"' })}<button class="btn danger" name="do" value="close">Close and delete</button></form>`}`);
   };

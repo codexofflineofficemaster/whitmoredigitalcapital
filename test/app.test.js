@@ -100,9 +100,9 @@ test('password reset works once and ends old sessions', async () => {
 });
 test('admin roles are enforced', async () => {
   const boss = await newAdmin('boss@example.com', 'super'), helper = await newAdmin('helper@example.com', 'admin', ['tickets']);
-  for (const p of ['tickets', 'customers', 'plans', 'rates', 'pages', 'articles', 'contacts', 'email', 'ai', 'settings', 'team', 'activity']) {
+  for (const p of ['inbox', 'customers', 'plans', 'rates', 'pages', 'articles', 'contacts', 'email', 'ai', 'settings', 'team', 'activity']) {
     assert.equal((await boss(`/admin/${p}`)).status, 200, p);
-    assert.equal((await helper(`/admin/${p}`)).status, p === 'tickets' ? 200 : 403, p);
+    assert.equal((await helper(`/admin/${p}`)).status, p === 'inbox' ? 200 : 403, p);
   }
   assert.equal((await helper('/admin/team', { do: 'add', name: 'x', email: 'x@y.co', role: 'super' })).status, 403);
   assert.equal((await boss('/admin/pages', { home_title: 'Guaranteed returns for all' })).status, 400);
@@ -294,7 +294,7 @@ test('telegram: connects, asks before AI reads, becomes a ticket, and a person c
     write('hello?'); await until(/press one of the buttons/); press('ai'); await until(/email address/); write('ivo@example.com'); await until(/AI assistant<\/b>\nRead <a href="http[^"]+\/fees">fees<\/a>/);
     assert.ok(w.sent.some((m) => m.text.includes(`<b>WDC-${t.id}</b>`))); assert.ok(w.ai[0].includes('fees') && !w.ai[0].includes('ivo@example.com'));
     const raw = rawText(); for (const x of ['Ivo', 'ivo@example.com', 'hello?', key]) assert.ok(!raw.includes(x), `${x} is stored encrypted`);
-    assert.match((await boss('/admin/tickets?q=ivo%20nov')).text, new RegExp(`WDC-${t.id}`), 'search still finds it');
+    assert.match((await boss('/admin/inbox?q=ivo%20nov')).text, new RegExp(`WDC-${t.id}`), 'search still finds it');
     const row = JSON.parse((await boss('/admin/chat/list')).text).open.find((x) => x.id === t.id); assert.deepEqual([row.app, row.state, row.name], ['Telegram', 'ai', 'Ivo Novak']);
     await boss(`/admin/chat/${t.id}`, { do: 'send', text: 'Hello <Ivo> & welcome' }); await until(/<b>Admin, Whitmore team<\/b>\nHello &lt;Ivo&gt; &amp; welcome/);
     const calls = w.ai.length; write('thanks'); await new Promise((r) => setTimeout(r, 60)); assert.equal(w.ai.length, calls, 'the AI stays out');
@@ -367,7 +367,7 @@ test('deleting: only with permission, complaints only by a super admin, and a nu
   assert.deepEqual(JSON.parse((await staff(`/admin/chat/${t.id}`, { do: 'delete' })).text), { gone: true });
   assert.ok(!one('SELECT 1 FROM messages WHERE ticket_id=?', t.id) && !one("SELECT 1 FROM outbox WHERE instr(subject,?)", `[WDC-${t.id}]`)); assert.equal((await staff(`/admin/chat/${t.id}`)).status, 404);
   assert.equal((await v.get()).messages.length, 0); await v.say('hello again'); assert.equal(newest().id, t.id + 1, 'the old number is not used again');
-  assert.equal((await rm(boss, newest().id, true)).to, '/admin/tickets?gone=1'); assert.match((await boss('/admin/activity')).text, /Deleted ticket/);
+  assert.equal((await rm(boss, newest().id, true)).to, '/admin/inbox?gone=1'); assert.match((await boss('/admin/activity')).text, /Deleted ticket/);
   // The AI is still writing when the chat is deleted.
   const w = outsideWorld(), real = globalThis.fetch; let free; const hold = new Promise((r) => { free = r; }); globalThis.fetch = async (u, o) => { if (String(u).includes('deepseek')) await hold; return real(u, o); }; aiOn(true);
   try { const x = talk(); await x.say('What are the fees?'); await x.say('Al'); await x.say('al@example.com'); const { id } = newest(); await soon(() => T.working.has(id)); await boss(`/admin/chat/${id}`, { do: 'delete' }); free(); await soon(() => !T.working.has(id)); assert.ok(!one('SELECT 1 FROM messages WHERE ticket_id=?', id)); } finally { w.done(); aiOn(false); }

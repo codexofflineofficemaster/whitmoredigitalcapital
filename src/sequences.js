@@ -9,6 +9,7 @@ import { PRODUCTS, AUDIENCES, getCopy, saveCopy } from './approvals.js';
 import { mayContact, stopped, PASSING } from './outreach-gate.js';
 import { prepare, attempt, getItem, supplierSays } from './outreach.js';
 import { post, letterProblem, service, onReport } from './sales-mail.js';
+import { codeOf } from './suppression.js';
 import { office, wall, workday, weekday, addDays } from './worktime.js';
 import { tellSales } from './sales.js';
 
@@ -106,7 +107,11 @@ export function heard({ event, item, kind }) {
 }
 onReport(heard);
 /** A bounce that came back to our own mailbox as a letter. */
-export const bounced = (itemId, raw) => { const item = getItem(itemId); if (item && /\b(status:\s*)?5\.\d{1,3}\.\d{1,3}\b|\b55[0-4]\b/i.test(raw)) heard({ event: `letter:${itemId}`, item, kind: 'bounced' }); };
+export const bounced = (itemId, raw, to = '') => {
+  // Without our number, the last sales email to the address that failed is meant.
+  const item = getItem(itemId) || (to && one("SELECT i.* FROM outreach_items i JOIN crm_points p ON p.id=i.point_id WHERE p.code=? AND i.channel='email' AND i.campaign IS NOT NULL AND i.state IN ('sent','unknown') ORDER BY coalesce(i.sent,i.updated) DESC LIMIT 1", codeOf('email', to)));
+  if (item && /\b(status:\s*)?5\.\d{1,3}\.\d{1,3}\b|\b55[0-4]\b/i.test(raw)) heard({ event: `letter:${item.id}`, item, kind: 'bounced' });
+};
 
 // ---- The steps
 const passed = (iso, n) => { let day = wall(iso, office()).slice(0, 10); for (let left = n; left > 0;) { day = addDays(day, 1); if (weekday(day) < 6) left--; } return wall(now(), office()).slice(0, 10) >= day; };
@@ -123,13 +128,13 @@ export function sweep() {
     const why = whyStop(r); if (why) { stopRun(r, why); continue; }
     const c = getCampaign(r.campaign_id), mine = reviewsOf(r), last = mine.filter((v) => v.pos === r.pos).at(-1), item = last?.item_id && getItem(last.item_id), sent = mine.map((v) => v.item_id && getItem(v.item_id)).filter((x) => x?.state === 'sent').at(-1);
     if (item?.state === 'sent') { advance(r); continue; }
-    if (item?.state === 'unknown') { if (mark(c.id, 'unsure', item.id)) task(r, 'Nobody knows whether an email arrived. Decide under Inbox, Approve emails'); continue; }
+    if (item?.state === 'unknown') { if (mark(c.id, 'unsure', item.id)) task(r, 'Nobody knows whether an email arrived. Decide under Email campaigns, Approve emails'); continue; }
     if (['blocked', 'failed', 'cancelled'].includes(item?.state)) { stopRun(r, `A message was not sent. ${item.why || ''}`.trim()); if (item.state === 'failed') task(r, 'An email could not be sent. Look at the reason'); continue; }
     if (sent && passed(sent.sent, c.task_days) && mark(c.id, 'task', `person-${r.id}`)) task(r, `No answer in ${c.task_days} working days. Decide what to do next`);
     if (last || c.state !== 'running' || r.next_at > now()) continue;
     const s = one('SELECT * FROM campaign_steps WHERE campaign_id=? AND pos=?', c.id, r.pos);
     if (!s) { run("UPDATE campaign_people SET state='finished',why='No answer. They rest now.',rest_until=?,updated=? WHERE id=?", later(c.rest_days * 24), now(), r.id); continue; }
-    const fits = s.only_if === 'delivered' ? sent?.supplier_status === 'delivered' : s.only_if === 'not_talking' ? ['new', 'allowed'].includes(C.getDeal(r.deal_id).stage) : true, copy = approvedNow(s.copy_number); if (!copy) continue;
+    const fits = s.only_if === 'delivered' ? sent?.supplier_status === 'delivered' || (service().quiet && !!sent && sent.supplier_status !== 'bounced') : s.only_if === 'not_talking' ? ['new', 'allowed'].includes(C.getDeal(r.deal_id).stage) : true, copy = approvedNow(s.copy_number); if (!copy) continue;
     run('INSERT OR IGNORE INTO mail_reviews(run_id,pos,copy_id,state,created,updated) VALUES(?,?,?,?,?,?)', r.id, r.pos, copy.id, fits ? 'waiting' : 'skipped', now(), now()); if (!fits) advance(r);
   }
   // Opt-outs count for the campaign that wrote last, also after its last step.

@@ -11,7 +11,7 @@ import { forget } from './whatsapp.js';
 import { resume } from './channels.js';
 import { sendDue } from './newsletter.js';
 import { remindTeam, countCustomers } from './sales.js';
-import { syncLeads } from './crm.js';
+import { syncLeads, joinLists } from './crm.js';
 import { remindRecords } from './crm-web.js';
 import { afterRestart } from './outreach.js';
 import { gather, chase, replied } from './inbox.js';
@@ -49,6 +49,7 @@ import { monthly } from './tracking.js';
 import { openTicket, addMessage, answer } from './tickets.js';
 
 connectPapers();
+joinLists();
 const every = (ms, f) => setInterval(() => Promise.resolve(f()).catch((e) => console.error(e.message)), ms);
 every(5e3, flushOutbox);
 every(60e3, () => pollInbox({ openTicket, addMessage, answer, replied, bounced }));

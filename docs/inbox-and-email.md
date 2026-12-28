@@ -1,6 +1,6 @@
 # Inbox and email follow-up
 
-Sales phases 3 and 4. No sales email and no automatic reviewed answer leaves until a super admin presses **Go live**, and no campaign email while the email service is `simulated`. The inbox itself works after a deploy, because it only sorts what people write to us and lets staff answer. The formats of phases 1 and 2 are in [sales-records.md](sales-records.md).
+Sales phases 3 and 4. No sales email and no automatic reviewed answer leaves until a super admin presses **Go live**, and no campaign email while no email is set up under Settings. The inbox itself works after a deploy, because it only sorts what people write to us and lets staff answer. The formats of phases 1 and 2 are in [sales-records.md](sales-records.md).
 
 ## Who answers
 
@@ -47,7 +47,11 @@ Cold means that the person did not contact us and did not agree. It has its own 
 
 ## The email service
 
-**Inbox, Email service** connects Resend. Email follow-up turns on with Go live only when there is a key, a signing secret, a postal address, a sender on a subdomain of its own, and SPF, DKIM and DMARC are found. Reports arrive at `/hooks/sales-mail`.
+**Email campaigns, Sending** shows how sales emails leave. By default they use the email that is already set up under Settings: the email server (SMTP) first, or else the Microsoft 365 mailbox, the same as newsletters. Go live then needs only that email, on our own domain, and a postal address. The daily limit of a campaign starts at 25, because these emails share the good name of the address with emails about accounts. [Microsoft allows 30 emails a minute and 10,000 a day](https://learn.microsoft.com/en-us/office365/servicedescriptions/exchange-online-service-description/exchange-online-limits) for each mailbox and advises a separate service for bulk email.
+
+A bounce counts when the report comes back to the mailbox that the website reads. Spam complaints are not reported this way. Through Microsoft 365 the header for the unsubscribe button of a mail program may be lost. The unsubscribe link in the email itself always works.
+
+A separate service, Resend, is optional. With it, email follow-up turns on with Go live only when there is a key, a signing secret, a postal address, a sender on a subdomain of its own, and SPF, DKIM and DMARC are found. Reports arrive at `/hooks/sales-mail`.
 
 Resend asks that every receiver agreed first, so each person needs a recorded consent. [Its rules](https://resend.com/legal/acceptable-use) also forbid some loans and investment offers. Ask Resend whether it accepts Whitmore before going live.
 
@@ -66,3 +70,11 @@ Resend asks that every receiver agreed first, so each person needs a recorded co
 | `mail_dead` | an address that bounced, as a keyed code |
 
 `src/signals.js` tells other parts what happened: `message`, `reply`, `owner` and `merged`.
+
+## One inbox for support and sales
+
+- `/admin/inbox` is the only list, for everyone with the permission for tickets or for sales. Someone with only sales sees sales conversations that are free, their own or handled by AI.
+- `/admin/tickets/<number>` is the only page of a conversation. `/admin/tickets` and `/admin/inbox/<row>` lead there. Both are in `src/desk-web.js`.
+- Every answer follows the rules in `src/ownership.js`, whoever writes it. Complaints and security keep their own steps.
+- Live chat stays apart, because it is the app that staff install on a phone. It shows the same conversations. Complaints stay apart because of their legal deadlines.
+- `/admin/today` is the one daily page. The old enquiries are joined with the customer records at the first start after the update, if every count matches (`joinLists` in `src/crm.js`). The old rows stay in the database. If a count differs, nothing switches, and a sales manager sees a link on Today.

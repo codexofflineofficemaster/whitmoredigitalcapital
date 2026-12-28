@@ -21,10 +21,8 @@ import { tell } from './signals.js';
 import { calendarNote } from './content-web.js';
 import { HOLD, score } from './reviews.js';
 
-const DUE = "due<=strftime('%Y-%m-%dT%H:%M:%fZ','now')";
 /** Numbers beside the menu. */
 export const SALES_COUNT = {
-  '/admin/sales': `SELECT count(*) n FROM sales_tasks WHERE done IS NULL AND ${DUE}`,
   '/admin/calls': "SELECT count(*) n FROM sales_calls WHERE status='booked' AND starts<strftime('%Y-%m-%dT%H:%M:%fZ','now')",
   '/admin/reviews': "SELECT count(*) n FROM sales_reviews WHERE status='waiting'",
 };
@@ -33,11 +31,6 @@ const nameOf = (id) => (id && one('SELECT name FROM admins WHERE id=?', id)?.nam
 const tasks = (where, ...a) => all(`SELECT t.*,l.name lead FROM sales_tasks t JOIN sales_leads l ON l.id=t.lead_id WHERE t.done IS NULL AND ${where} ORDER BY t.due LIMIT 50`, ...a);
 const day = (iso) => wall(iso, office()).slice(0, 10);
 const taskList = (list, back) => h`<ul class="todo-tasks">${list.map((t) => h`<li class="${t.due <= now() ? 'late' : ''}"><div><a href="/admin/sales/${t.lead_id}">${t.lead}</a> ${t.title}<small>${day(t.due) < day(now()) ? 'Was due' : 'Due'} ${date(t.due)}${(t.owner || '') && `, ${nameOf(t.owner)}`}</small></div><form method="post" action="/admin/sales/tasks/${t.id}"><input type="hidden" name="back" value="${back}"><button class="btn small plain">Done</button></form></li>`)}</ul>`;
-/** For the overview: what this person should do today. */
-export function salesToday(admin) {
-  const due = tasks("t.due<=? AND (t.owner IS NULL OR t.owner=?)", now(), admin.id), calls = all("SELECT c.*,l.name FROM sales_calls c JOIN sales_leads l ON l.id=c.lead_id WHERE c.status='booked' AND c.starts>? ORDER BY c.starts LIMIT 3", now());
-  return card('Sales', h`${due.length ? taskList(due.slice(0, 5), '/admin') : h`<p>No follow-ups are due.</p>`}${calls.length > 0 && h`<ul class="list">${calls.map((c) => h`<li><a href="/admin/sales/${c.lead_id}">${c.name}</a><span>${speak(c.starts, office())}</span></li>`)}</ul>`}`, { more: h`<a href="/admin/sales">Enquiries</a>` });
-}
 const httpsOnly = (s) => !s || /^https:\/\/[^\s<>"']+$/.test(s);
 
 export function adminSales(admin, { show, table, stopped }) {
@@ -55,9 +48,9 @@ ${table(['Name', 'Stage', 'About', 'Came from', 'Next follow-up', 'Handled by'],
   // After the switch, the customer records are the only working list. Old links still lead to the right person.
   admin.use('/sales', (req, res, next) => {
     if (!switched() || !req.admin.can('sales')) return next();
-    const id = req.path.match(/^\/(\d+)$/)?.[1], from = req.path.startsWith('/from-ticket/');
-    if (id) { syncLeads(); const r = one('SELECT person_id FROM crm_refs WHERE lead_id=?', Number(id)); return res.redirect(303, r ? `/admin/crm/people/${r.person_id}` : '/admin/crm'); }
-    return from ? next() : res.redirect(303, '/admin/crm/deals');
+    const id = req.path.match(/^\/(\d+)$/)?.[1];
+    if (id) { syncLeads(); const r = one('SELECT person_id FROM crm_refs WHERE lead_id=?', Number(id)); return res.redirect(303, r ? `/admin/crm/people/${r.person_id}` : '/admin/crm/deals'); }
+    return res.redirect(303, '/admin/crm/deals');
   });
   admin.get('/sales', may, (req, res) => res.send(enquiries(req)));
   admin.get('/sales/export', may, (req, res) => { audit(req.admin, 'Exported enquiries'); download(res, `whitmore-enquiries-${now().slice(0, 10)}.csv`, 'text/csv; charset=utf-8', csv([['name', 'email', 'phone', 'company', 'type', 'about', 'stage', 'came from', 'campaign', 'said they heard of us through', 'handled by', 'first contact', 'last change'], ...all('SELECT * FROM sales_leads ORDER BY id').map((l) => [l.name, l.email, l.phone, l.company, LEAD_KINDS[l.kind], l.interest, STAGES[l.stage], CHANNELS[l.channel], l.campaign, HEARD[l.heard] || '', nameOf(l.owner), l.created, l.updated])])); });
@@ -67,15 +60,6 @@ ${table(['Name', 'Stage', 'About', 'Came from', 'Next follow-up', 'Handled by'],
     const src = { channel: Object.hasOwn(CHANNELS, b.channel) ? b.channel : 'direct', campaign: '' };
     const r = leadFrom({ email: b.email, name, company: text(req, 'company', 120) || null, phone: text(req, 'phone', 24) || null, kind: b.kind, interest: text(req, 'interest', 120) || null, src, event: 'Added by hand.', adminId: req.admin.id, task: 'Get in touch' });
     if (r.fresh) { touch('enquiry', src, { leadId: r.id }); audit(req.admin, 'Added an enquiry', `Enquiry ${r.id}`); }
-    return res.redirect(`/admin/sales/${r.id}`);
-  });
-  admin.post('/sales/from-ticket/:id', may, need('tickets'), (req, res) => {
-    const t = one('SELECT * FROM tickets WHERE id=?', Number(req.params.id) || 0);
-    if (!t || !isEmail(t.email) || t.category === 'complaint') return res.redirect('/admin/tickets');
-    const old = one('SELECT id FROM sales_leads WHERE email=?', t.email.toLowerCase());
-    if (old) return res.redirect(`/admin/sales/${old.id}`);
-    const src = { channel: 'direct', campaign: '' }, r = leadFrom({ email: t.email, name: cleanName(t.name) || 'Not given', interest: null, customerId: t.customer_id, src, event: 'Added from a conversation.', adminId: req.admin.id, ticketId: t.id, task: 'Follow up the conversation' });
-    touch('enquiry', src, { leadId: r.id, customerId: t.customer_id }); audit(req.admin, 'Added an enquiry', `From ${ref(t.id)}`);
     return res.redirect(`/admin/sales/${r.id}`);
   });
   admin.post('/sales/tasks/:id', may, (req, res) => {

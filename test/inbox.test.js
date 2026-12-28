@@ -31,9 +31,9 @@ test('contact form, chat and booked call arrive in one inbox, each with a person
   I.gather(); await tick();
   const f = one("SELECT i.* FROM inbox i JOIN tickets t ON t.id=i.ticket_id WHERE t.email='fiona@visitor.example'"), c = rowOf(chat), call = one('SELECT * FROM inbox WHERE call_id IS NOT NULL');
   for (const x of [f, c, call]) assert.ok(x?.person_id && x.deal_id, JSON.stringify(x)); assert.equal(C.getDeal(f.deal_id).line, 'loans'); assert.equal(C.getDeal(c.deal_id).line, 'investments'); assert.equal(call.label, 'booking');
-  const page = await sam.go('/admin/inbox'); assert.equal(page.status, 200); for (const w of ['Fiona Form', 'Carl Chat', 'Cora Call', 'Contact form', 'Website chat', 'Booked call']) assert.ok(page.text.includes(w), w);
-  assert.equal((await tom.go('/admin/inbox')).status, 403); I.gather(); assert.equal(one('SELECT count(*) n FROM inbox').n, 3, 'reading again adds nothing');
-  for (const x of [f, c, call]) assert.equal((await sam.go(`/admin/inbox/${x.id}`)).status, 200);
+  const page = await sam.go('/admin/inbox'); assert.equal(page.status, 200); for (const w of ['Fiona Form', 'Carl Chat', 'Cora Call', 'Contact form', 'Website chat', 'Booked meeting']) assert.ok(page.text.includes(w), w);
+  const desk = (await tom.go('/admin/inbox')).text; for (const w of ['Fiona Form', 'Carl Chat']) assert.ok(desk.includes(w), `support sees ${w} in the same list`); assert.ok(!desk.includes('Cora Call'), 'meetings are for sales'); I.gather(); assert.equal(one('SELECT count(*) n FROM inbox').n, 3, 'reading again adds nothing');
+  for (const x of [f, c]) { assert.equal((await sam.go(`/admin/inbox/${x.id}`)).to, `/admin/tickets/${x.ticket_id}`); for (const who of [sam, tom]) assert.equal((await who.go(`/admin/tickets/${x.ticket_id}`)).status, 200, 'one page for both'); } assert.equal((await sam.go(`/admin/inbox/${call.id}`)).status, 200);
 });
 test('an ordinary support question stays with support', () => { const id = T.openTicket({ subject: 'Login', category: 'support', channel: 'email', email: 'nobody@visitor.example', name: 'Ned', body: 'I forgot my password.' }); assert.equal(rowOf(id), undefined); });
 test('take over silences AI everywhere at once, and two people cannot both take it', async () => {
@@ -89,4 +89,28 @@ test('merging two records keeps the conversations together', () => {
 });
 test('the pages work for each role, and only a manager changes reviewed answers', async () => {
   assert.equal((await sam.go('/admin/inbox/answers')).status, 200); assert.equal((await sam.go('/admin/inbox/answers', { number: '1', phrases: 'x' })).status, 403); assert.equal((await mia.go('/admin/inbox/answers', { number: '999', phrases: 'x' })).status, 400); for (const s of ['open', 'mine', 'all']) assert.equal((await sam.go(`/admin/inbox?show=${s}&label=question`)).status, 200); assert.equal((await sam.go('/admin/inbox/99999')).status, 404);
+});
+
+// ---- One inbox for support and sales
+test('support and sales work in one list, and each sees what it may', async () => {
+  const s = T.openTicket({ subject: 'Password trouble', category: 'support', channel: 'email', email: 'pw@visitor.example', name: 'Pia Password', body: 'I forgot my password.' }), l = mail('What do loans cost?', { name: 'Lea Loan', email: 'lea@visitor.example' }), c = T.openTicket({ subject: 'Not happy', category: 'complaint', channel: 'email', email: 'cc@visitor.example', name: 'Cid Complaint', body: 'I complain.' });
+  const list = async (who, q = '') => (await who.go(`/admin/inbox${q}`)).text, desk = await list(tom), sales = await list(sam); for (const w of ['Pia Password', 'Lea Loan', 'Cid Complaint']) assert.ok(desk.includes(w), w); assert.ok(sales.includes('Lea Loan')); assert.ok(!sales.includes('Pia Password') && !sales.includes('Cid Complaint'));
+  assert.ok((await list(tom, '?show=sales')).includes('Lea Loan')); assert.ok(!(await list(tom, '?show=sales')).includes('Pia Password')); assert.ok(!(await list(tom, '?show=support')).includes('Lea Loan')); assert.ok((await list(tom, `?q=WDC-${s}`)).includes('Pia Password')); assert.equal((await tom.go('/admin/tickets?status=closed')).to, '/admin/inbox?status=closed');
+  for (const u of [s, c]) assert.equal((await sam.go(`/admin/tickets/${u}`)).status, 404); assert.equal((await sam.go(`/admin/tickets/${s}`, { do: 'send', message: 'Hi' })).status, 404); for (const [u, b] of [['set', { category: 'support', status: 'closed' }], ['notes', { note: 'x' }]]) assert.equal((await sam.go(`/admin/tickets/${l}/${u}`, b)).status, 403, u); assert.equal((await tom.go(`/admin/tickets/${l}`, { do: 'label', label: 'stop' })).status, 403);
+  const menu = desk.match(/<nav aria-label="Admin">.*?<\/nav>/s)[0]; assert.equal(menu.match(/<span>Inbox<\/span>/g).length, 1); assert.ok(!menu.includes('<span>Tickets</span>')); for (const p of [s, c]) assert.ok(!/undefined|\[object/.test((await tom.go(`/admin/tickets/${p}`)).text));
+});
+test('an answer from the shared page follows one set of rules, whoever writes it', async () => {
+  const id = T.openTicket({ subject: 'Limits', category: 'support', channel: 'email', email: 'lim@visitor.example', name: 'Lim', body: 'What is the limit on my card?' }), ann = t.staff('Ann', ['tickets']); assert.equal((await tom.go(`/admin/tickets/${id}`, { do: 'send', message: 'Hello Lim.' })).status, 303); assert.equal(W.active({ ticket: id }).id, tom.id);
+  assert.equal((await ann.go(`/admin/tickets/${id}`, { do: 'send', message: 'Me too.' })).status, 409); assert.equal((await ann.go(`/admin/tickets/${id}`, { do: 'note', message: 'I know Lim.' })).status, 303); assert.equal((await ann.go(`/admin/tickets/${id}`, { do: 'take' })).status, 303); assert.equal((await ann.go(`/admin/tickets/${id}`, { do: 'send', message: 'Hello again.' })).status, 303); assert.equal(said(id, 'agent').length, 2);
+  const row = mail('Is there a fee for a loan? When can I start?', { name: 'Quin' }), qs = I.openQuestions(null, row), rev = W.active({ ticket: row }).rev, r = JSON.parse((await sam.go(`/admin/tickets/${row}`, { do: 'send', message: 'There is no fee.', rev, asked: '1', done: qs[0].id }, { 'x-ajax': '1' })).text); assert.ok(r.reload); assert.notEqual(r.rev, rev); assert.deepEqual(I.openQuestions(null, row).map((q) => q.text), ['When can I start?']);
+  const none = await sam.go(`/admin/tickets/${row}`, { do: 'send', message: 'More soon.', rev: r.rev, asked: '1' }, { 'x-ajax': '1' }); assert.equal(none.status, 200); assert.equal(I.openQuestions(null, row).length, 1, 'nothing ticked leaves the question open');
+});
+test('changing the type or who handles it changes the one record behind it', async () => {
+  const id = T.openTicket({ subject: 'A thought', category: 'support', channel: 'email', email: 'tho@visitor.example', name: 'Thora', body: 'I have a thought.' }), lee = t.staff('Lee', ['tickets', 'sales', 'sales_manage']); assert.equal(rowOf(id), undefined);
+  assert.equal((await lee.go(`/admin/tickets/${id}/set`, { category: 'sales', status: 'open', assigned: '' })).status, 303); const r = rowOf(id); assert.ok(r.person_id && r.deal_id); await lee.go(`/admin/tickets/${id}/set`, { category: 'sales', status: 'waiting', assigned: String(sam.id) }); assert.equal(W.active({ ticket: id }).id, sam.id); assert.equal(C.getDeal(r.deal_id).owner_id, sam.id, 'the deal goes along'); assert.equal(ticket(id).status, 'waiting');
+  await tom.go(`/admin/tickets/${id}/set`, { category: 'support', status: 'open', assigned: String(tom.id) }); assert.equal(C.getDeal(r.deal_id).owner_id, sam.id, 'support does not hand out deals'); assert.equal(ticket(id).assigned, tom.id); assert.equal(rowOf(id).sales, 0);
+});
+test('notes of support and of sales show on both pages', async () => {
+  const id = mail('Tell me about loans', { name: 'Nora Note', email: 'nora@visitor.example' }), r = rowOf(id), both = t.staff('Bo', ['tickets', 'sales']); await tom.go(`/admin/tickets/${id}/notes`, { note: 'Prefers mornings' }); await sam.go(`/admin/crm/people/${r.person_id}`, { do: 'note', body: 'Met at the fair' });
+  assert.match((await sam.go(`/admin/crm/people/${r.person_id}`)).text, /Prefers mornings/); assert.match((await both.go(`/admin/tickets/${id}`)).text, /Met at the fair/); assert.match((await sam.go(`/admin/crm/people/${r.person_id}`)).text, new RegExp(`/admin/tickets/${id}"`));
 });
