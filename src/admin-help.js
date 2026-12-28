@@ -1,6 +1,7 @@
 /** The short "How this works" box at the top of the sales and marketing pages. The frame in src/admin.js shows it by itself.
  * By address: what the page is for, in one plain sentence, and up to four steps. A key that ends in "/" is for the pages below that address. Write for someone who never did sales or marketing. */
 export const HELP = {
+  '/admin/launch': ['Everything that has to be done before the website opens to customers. When nothing is left here, you can press Go live.', ['Open the first step, and do what it says.', 'Most steps are marked done by themselves.', 'For work done elsewhere, such as by a lawyer, someone signs here with where the proof is.', 'When every needed step is done, press Go live.']],
   '/admin/today': ['Your list for today. Start at the top and work down.', ['Open the first line.', 'Do what it says: answer someone, follow up, or approve an email.', 'It leaves the list when it is done.']],
   '/admin/leads': ['Search Apollo, Hunter.io and the other lead services from here. You never have to visit their websites.', ['Choose the service and the country, and write a job title or a company.', 'Tick the people you want.', 'Press Save. Their email address comes with them.', 'Find them again under People and deals.']],
   '/admin/leads/search/': ['What the search found. Nobody is saved until you choose them.', ['Tick the people you want.', 'Press Save the chosen ones.']],
