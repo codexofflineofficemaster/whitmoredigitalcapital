@@ -206,6 +206,27 @@ CREATE TABLE IF NOT EXISTS ai_mentions(id INTEGER PRIMARY KEY, month TEXT NOT NU
   },
   // 28 December 2026: a question page that says what the company is.
   () => { for (const a of loadAnswers().filter((x) => x.slug === 'what-is-whitmore-digital-capital')) run("INSERT OR IGNORE INTO answers(slug,question,short,topic,body,related,status,updated,published) VALUES(?,?,?,?,?,?,'published',?,?)", a.slug, a.question, a.summary, a.topic, a.body, a.related || '', now(), now()); },
+  // 28 December 2026: questions say what is true today, never what comes later. A text that the team changed is left alone.
+  () => {
+    for (const [col, slug, from, to] of [
+      ['body', 'is-crypto-insured', "There is no deposit insurance on any Whitmore plan or loan, and no government scheme covers it. What is planned for safekeeping is on the [custody page](/custody).",
+        "There is no deposit insurance on any Whitmore plan or loan, and no government scheme covers it. Who holds crypto, and what that means for you, is on the [custody page](/custody)."],
+      ['short', 'is-whitmore-genuine', "Whitmore takes money only inside your own account on this website. Anyone who asks you for money in its name by email, chat, phone or social media is not acting for it. Its permissions are listed on this website once they can be checked.",
+        "Whitmore takes money only inside your own account on this website. Anyone who asks you for money in its name by email, chat, phone or social media is not acting for it. Compare what it says about itself with the public registers."],
+      ['body', 'is-whitmore-genuine', "- Whitmore does not claim a licence in any country at this time.",
+        "- What the company has published about itself is on the [transparency page](/transparency)."],
+      ['body', 'is-whitmore-genuine', "The [transparency page](/transparency) lists what we have said we will publish: company details, custodian, outside reviewer and results after costs. Check each one with its source, as you should with any company. [How to check a financial company](/learn/check-a-company) shows where to look.",
+        "Look for the registered company, its licences, who holds the crypto, an outside reviewer and results after costs. If one of them is not on the transparency page, we have not published it, so ask us before you decide. Check each one with its source, as you should with any company. [How to check a financial company](/learn/check-a-company) shows where to look."],
+      ['body', 'management-fee-cost', "What Whitmore plans to charge is listed on the [fees page](/fees).",
+        "What Whitmore charges is listed on the [fees page](/fees)."],
+      ['body', 'what-is-whitmore-digital-capital', "The [status page](/status) shows each service. Pages about a plan or a loan can be read before that service opens.",
+        "The [status page](/status) shows each service that is running, and [what you can use today](/opening) shows how to begin."],
+      ['body', 'what-is-whitmore-digital-capital', "Several companies use the name Whitmore, so a search can show the wrong one. Before you take a page, a profile or a register entry to be about Whitmore Digital Capital, check that this website links to it. The [about page](/about) lists the company details published so far.",
+        "Several companies use the name Whitmore, so a search can show the wrong one. Before you take a page, a profile or a register entry to be about Whitmore Digital Capital, check that this website links to it. The [about page](/about) lists the company details."],
+      ['body', 'what-is-whitmore-digital-capital', "Read [how to check that Whitmore Digital Capital is genuine](/answers/is-whitmore-genuine), and compare each detail with its source. Whitmore does not claim a licence in any country at this time.",
+        "Read [how to check that Whitmore Digital Capital is genuine](/answers/is-whitmore-genuine), and compare each detail with its source. Licences appear on the [transparency page](/transparency) when the company publishes them."],
+    ]) run(`UPDATE answers SET ${col}=replace(${col},?,?) WHERE slug=?`, from, to, slug);
+  },
 ];
 db.exec('BEGIN IMMEDIATE');
 try {

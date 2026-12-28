@@ -279,8 +279,8 @@ Can I borrow with a poor credit history?
 Possibly. The decision looks mainly at how you will repay and at the security. No one is approved automatically.
 `);
 ask('Deposits and withdrawals', 'faq_money', `
-Where do I find a deposit address?
-Only in your wallet, after you log in. If someone gives you one in our name by email, chat, phone or social media, it is a scam.
+How do I deposit?
+Log in and open your wallet. It is the only place that shows an address of ours. If someone gives you one in our name by email, chat, phone or social media, it is a scam.
 
 Which coins do you accept?
 Bitcoin, Ether, dollar coins such as USDT and USDC, and other large coins. The [coins page](/assets) lists each one with its networks and risks. No company can take every coin, so [tell us](/contact) if yours is not on the list.

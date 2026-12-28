@@ -204,14 +204,14 @@ test('money that is converted on its way out is still noticed', () => {
   assert.deepEqual(quick('conv-a', true), ['in_and_out']); assert.deepEqual(quick('conv-b', false), []);
 });
 test('investments and loans join the status page when they open', async () => {
-  assert.ok(status.closed().includes('Loans')); assert.ok(status.closed().includes('Fixed-term plan'));
-  setSetting('loans_on', '1'); assert.ok(!status.closed().includes('Loans')); assert.equal(status.parts().find((p) => p[0] === 'loans')[2], true);
+  const on = (k) => status.parts().some((p) => p[0] === k); assert.ok(!on('loans') && !on('fixed'));
+  setSetting('loans_on', '1'); assert.equal(status.parts().find((p) => p[0] === 'loans')[2], true);
   run("INSERT INTO health(key,error,error_at) VALUES('loans','No fresh prices',?) ON CONFLICT(key) DO UPDATE SET error=excluded.error", now());
-  assert.equal(status.parts().find((p) => p[0] === 'loans')[2], false); assert.match((await go('/status')).text, /Loans[\s\S]*Not available right now/);
-  run("DELETE FROM health WHERE key='loans'"); setSetting('loans_on', '0'); assert.ok(status.closed().includes('Loans'));
+  assert.equal(status.parts().find((p) => p[0] === 'loans')[2], false); assert.match((await go('/status')).text, /Loans[\s\S]*Not working/);
+  run("DELETE FROM health WHERE key='loans'"); setSetting('loans_on', '0'); assert.ok(!on('loans'));
 });
 test('the status page measures itself, counts gaps, and never rounds up to 100%', async () => {
-  assert.match((await go('/status')).text, /Everything that is open is working|Not everything/);
+  assert.match((await go('/status')).text, /Everything is working|Not everything/);
   const S = 5 * 60e3, end = Math.floor(Date.parse('2026-06-10T12:00:00Z') / S);
   setSetting('status_since', end - 288); setSetting('status_slot', end - 289);
   for (let i = 288; i > 0; i--) if (i > 12 || i <= 0) { status.tick((end - i) * S); status.tick((end - i) * S + 1000); }
@@ -219,7 +219,7 @@ test('the status page measures itself, counts gaps, and never rounds up to 100%'
   assert.equal(r.days.at(-1).day, '2026-06-10'); assert.equal(r.days[0].share, null);
   run("DELETE FROM status_days"); setSetting('status_since', ''); setSetting('status_slot', '');
   run("INSERT INTO status_days VALUES('website',?,99999,1)", now().slice(0, 10)); status.tick();
-  const page = (await go('/status')).text; assert.match(page, /99\.99% over 1 day/); assert.match(page, /Loans<\/dt><dd><span class="state off">Not open yet/); assert.match(page, /Deposits and withdrawals<\/dt><dd><span class="state off">Not open yet/);
+  const page = (await go('/status')).text; assert.match(page, /99\.99% over 1 day/); assert.doesNotMatch(page, /<dt>(Loans|Deposits and withdrawals)/, 'only what is running is listed'); assert.match(page, /takes no deposits/);
 });
 test('the team can report a problem and planned work, and customers see it until it is over', async () => {
   const f = { title: 'Chat is slow <b>', body: 'Answers take longer today.', parts: 'chat', impact: 'minor', planned: '0' };
@@ -232,7 +232,7 @@ test('the team can report a problem and planned work, and customers see it until
   const t = (h) => new Date(Date.now() + h * 36e5).toISOString().slice(0, 16);
   assert.equal((await go('/admin/status', C.boss, { ...f, planned: '1', starts: t(5), ends: t(2) })).status, 400);
   assert.equal((await go('/admin/status', C.boss, { ...f, title: 'Server move', planned: '1', starts: t(2), ends: t(5) })).status, 303);
-  page = (await go('/status')).text; assert.match(page, /Planned work<\/h2>[\s\S]*Server move/); assert.ok(!page.includes('Happening now'));
+  page = (await go('/status')).text; assert.match(page, /Maintenance<\/h2>[\s\S]*Server move/); assert.ok(!page.includes('Happening now'));
   run('UPDATE incidents SET starts=? WHERE title=?', ago(1), 'Server move'); assert.match((await go('/status')).text, /Happening now[\s\S]*Server move/);
 });
 

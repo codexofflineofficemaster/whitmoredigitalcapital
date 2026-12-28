@@ -98,6 +98,6 @@ export function setSwitch(key, on, admin) {
     audit(admin, on ? 'Started a service' : 'Stopped a service', s.name);
   });
 }
-/** Which words the website uses: "not open yet" or "open". Go live sets it too. It switches on no service. */
-export function setWords(admin, open) { boss(admin); setSetting('site_open', open ? '1' : '0'); audit(admin, 'Changed what the website says', open ? 'Open' : 'Not open yet'); }
+/** Which words the website uses: that no service is open, or which ones are. Go live sets it too. It switches on no service. */
+export function setWords(admin, open) { boss(admin); setSetting('site_open', open ? '1' : '0'); audit(admin, 'Changed what the website says', open ? 'Which services are open' : 'No service is open'); }
 export const liveNow = () => ({ services: one('SELECT count(*) n FROM market_services').n, last: one("SELECT who,action,created FROM audit WHERE action IN ('Went live','Switched everything off') ORDER BY id DESC LIMIT 1") });

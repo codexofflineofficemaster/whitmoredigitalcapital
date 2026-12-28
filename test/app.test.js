@@ -67,9 +67,9 @@ test('markdown never lets HTML or script links through', () => {
   const o = md('<script>x</script> [a](javascript:alert(1)) "q"').toString();
   assert.ok(!o.includes('<script') && !o.includes('href'));
 });
-test('public pages load, say the service is not open, and list no African country', async () => {
+test('public pages load, say what can be used today, and list no African country', async () => {
   const c = client();
-  for (const u of ['/', '/invest', '/loans', '/how-returns-are-earned', ...PATHS, '/learn', '/learn/staking-explained', '/learn/laddering-terms', '/help', '/risk', '/security', '/terms', '/privacy', '/contact', '/register']) { const r = await c(u); assert.equal(r.status, 200, u); assert.match(r.text, /not open for investments, deposits or loans yet/, u); assert.doesNotMatch(r.text, /class="status"/, 'no banner'); }
+  for (const u of ['/', '/invest', '/loans', '/how-returns-are-earned', ...PATHS, '/learn', '/learn/staking-explained', '/learn/laddering-terms', '/help', '/risk', '/security', '/terms', '/privacy', '/contact', '/register']) { const r = await c(u); assert.equal(r.status, 200, u); assert.match(r.text, /takes no deposits, investments or loan applications today/, u); assert.doesNotMatch(r.text, /class="status"/, 'no banner'); }
   assert.equal((await c('/learn/none')).status, 404);
   for (const x of ['NG', 'ZA', 'KE', 'EG', 'GH', 'IR', 'KP', 'CU']) assert.ok(!Object.values(REGIONS).flat().includes(x), x);
 });
@@ -210,7 +210,7 @@ test('AI knows the website, and links read well in each app', async () => {
   const AI = await import('../src/ai.js'), real = globalThis.fetch; let system;
   globalThis.fetch = async (u, o) => { if (!String(u).includes('api.deepseek.com')) return real(u, o); system = JSON.parse(o.body).messages[0].content; return new Response(JSON.stringify({ choices: [{ message: { content: '{"reply":"Hi","simple":true,"needs_human":false}' } }] })); };
   aiOn(true); try { await AI.draftReply({ channel: 'chat', category: 'support' }, [{ author: 'customer', body: 'What is a margin call?' }]); } finally { globalThis.fetch = real; aiOn(false); }
-  for (const x of ['(/fees)', 'Dogecoin (DOGE)', 'Whitmore Reserve', '60 days of return', '### Margin calls', 'not open for investments']) assert.ok(system.includes(x), x);
+  for (const x of ['(/fees)', 'Dogecoin (DOGE)', 'Whitmore Reserve', '60 days of return', '### Margin calls', 'takes no deposits, investments or loan applications today']) assert.ok(system.includes(x), x);
   const at = (channel, x) => AI.placeLinks({ channel }, x), W = SITE_URL;
   assert.equal(at('whatsapp', 'Our [investment plans](/invest) run for 3 months. See [fees](/fees).\n\nAnything else?'), `Our investment plans run for 3 months. See fees.\n${W}/invest\n${W}/fees\n\nAnything else?`);
   assert.equal(at('whatsapp', '- [Fees](/fees)\n- [Loans](/loans)'), `- Fees: ${W}/fees\n- Loans: ${W}/loans`);
@@ -295,7 +295,7 @@ test('telegram: connects, asks before AI reads, becomes a ticket, and a person c
     assert.match((await boss('/admin/apps', { app: 'telegram', do: 'connect', token: key })).text, /@WhitmoreTestBot/);
     assert.match((await client()('/contact')).text, /t\.me\/WhitmoreTestBot/);
     write('What are the <b>fees</b>?'); await until(/Who would you like/); const t = lastOf('telegram');
-    assert.deepEqual([t.name, t.stage, t.ai_ok], ['Ivo Novak', 'choice', null]); assert.deepEqual(w.sent.at(-1).buttons, ['ai', 'person']); assert.match(w.sent[0].text, /not open for investments/); assert.equal(w.ai.length, 0, 'AI reads nothing before the person agrees');
+    assert.deepEqual([t.name, t.stage, t.ai_ok], ['Ivo Novak', 'choice', null]); assert.deepEqual(w.sent.at(-1).buttons, ['ai', 'person']); assert.match(w.sent[0].text, /takes no deposits, investments or loan applications today/); assert.equal(w.ai.length, 0, 'AI reads nothing before the person agrees');
     write('hello?'); await until(/press one of the buttons/); press('ai'); await until(/email address/); write('ivo@example.com'); await until(/AI assistant<\/b>\nRead <a href="http[^"]+\/fees">fees<\/a>/);
     assert.ok(w.sent.some((m) => m.text.includes(`<b>WDC-${t.id}</b>`))); assert.ok(w.ai[0].includes('fees') && !w.ai[0].includes('ivo@example.com'));
     const raw = rawText(); for (const x of ['Ivo', 'ivo@example.com', 'hello?', key]) assert.ok(!raw.includes(x), `${x} is stored encrypted`);
@@ -414,7 +414,7 @@ let dash; // Registering is rate limited, so a later test closes this account.
 test('the customer dashboard shows real figures only', async () => {
   const c = dash = client(); await c('/register', { ...person, email: 'dash@example.com' });
   for (const u of ['', '/invest', '/loans', '/wallet', '/markets', '/messages', '/settings']) { const r = await c(`/account${u}`); assert.equal(r.status, 200, u); assert.doesNotMatch(r.text, /class="status"/); }
-  assert.match((await c('/account')).text, /€0\.00/); assert.match((await c('/account/wallet')).text, /<button class="btn" disabled>.*Deposit/); assert.equal((await client()('/account/wallet')).to, '/login');
+  assert.match((await c('/account')).text, /€0\.00/); const w = (await c('/account/wallet')).text; assert.match(w, /takes no deposits/); assert.doesNotMatch(w, /<button[^>]* disabled/, 'no button that does nothing'); assert.equal((await client()('/account/wallet')).to, '/login');
 });
 test('competitor checks refuse private addresses and keep the last good result', async () => {
   const { isPublic, fetchPage, checkRates, toText } = await import('../src/rates.js');
@@ -477,7 +477,7 @@ test('an update keeps the data of a site already running', async () => {
 });
 test('market prices and news: parsed, filtered, and hidden when out of date', async () => {
   const M = await import('../src/market.js'); const c = client(), t = Math.floor(Date.now() / 1000), ago = (h) => new Date(Date.now() - h * 36e5).toUTCString();
-  assert.ok((await c('/markets')).text.includes('not available right now'), 'no prices is said plainly');
+  assert.ok((await c('/markets')).text.includes('Prices are being updated'), 'no prices is said plainly');
   const pages = {
     'Ticker?': JSON.stringify({ error: [], result: { XXBTZUSD: { c: ['50000.5', '1'] }, XETHZUSD: { c: ['2000', '1'] }, SOLUSD: { c: ['bad'] } } }),
     'OHLC?pair=XBTUSD': JSON.stringify({ error: [], result: { XXBTZUSD: Array.from({ length: 168 }, (_, i) => [t - (168 - i) * 3600, '1', '1', '1', '40000.4', '1', '1', 1]), last: t } }), 'OHLC?': JSON.stringify({ error: ['EGeneral:Too many requests'] }),
@@ -657,7 +657,7 @@ test('Microsoft mailbox: only a super admin connects it, mail becomes tickets on
 test('database steps that servers already ran are never edited', async () => {
   // A running server does each step once, so a change to an old one never reaches it. Add a new step instead, then update both values.
   const { STEPS } = await import('../src/db.js'), n = 11;
-  assert.equal(STEPS.length, n + 14); assert.equal(sec.sha(STEPS.slice(0, n).map(String).join()).slice(0, 16), '64aee830de57773b');
+  assert.equal(STEPS.length, n + 15); assert.equal(sec.sha(STEPS.slice(0, n).map(String).join()).slice(0, 16), '64aee830de57773b');
 });
 test('admin two-step can be switched off and on from the server', async () => {
   app.set('trust proxy', 1); // Own addresses, so the sign-in limits do not clash with other tests.

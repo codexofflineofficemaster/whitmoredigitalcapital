@@ -25,9 +25,9 @@ const legal=admin('legal',['kyc_review']), support=admin('support',['customers']
 
 
 test('append-only schema migration preserves all eleven historic steps',()=>{
-  assert.equal(STEPS.length,25);
+  assert.equal(STEPS.length,26);
   assert.equal(sha(STEPS.slice(0,11).map(String).join()).slice(0,16),'64aee830de57773b');
-  assert.equal(one('PRAGMA user_version').user_version,25);
+  assert.equal(one('PRAGMA user_version').user_version,26);
   assert.equal(one('PRAGMA foreign_keys').foreign_keys,1);
 });
 

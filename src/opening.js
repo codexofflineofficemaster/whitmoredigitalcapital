@@ -34,10 +34,11 @@ export const servicesIn = (country) => (siteOpen() ? list(services().filter(([ke
 /** Sentences about the company that follow what the team has published under Compliance and proof pages. */
 const PUBLISHED = {
   status: openStatus,
-  licences: () => (pageLive('/compliance') && shown('licence').length ? 'The licences and registrations of the company are on the [company and permissions](/compliance) page, with links to the public registers.' : 'Whitmore has not published a licence for any country.'),
+  licences: () => (licenceShown() ? 'The licences and registrations of the company are on the [company and permissions](/compliance) page, with links to the public registers.' : 'Whitmore has not published a licence for any country.'),
   custodian: () => (hasFirm('Custodian') ? 'Our custodian is named on the [company and permissions](/compliance) page, with what it does and what it does not cover.' : 'Whitmore has not named an outside custodian. Take that into account before you transfer crypto.'),
   officer: () => (pageLive('/compliance') && items('company')[0]?.data.officer ? 'The compliance officer responsible for the programme is named on the [company and permissions](/compliance) page.' : ''),
 };
+export const licenceShown = () => pageLive('/compliance') && shown('licence').length > 0;
 export const hasFirm = (...roles) => pageLive('/compliance') && shown('partner').some((x) => roles.includes(x.data.role));
 
 /** Page text may hold {{status}}, {{licences}}, {{custodian}} and {{officer}} for the sentences above, and [[words while closed||words while open]]. */
@@ -46,4 +47,4 @@ export function say(text, open = siteOpen()) {
 }
 
 /** Words that make a page read as unfinished. Used by the tests, and to find such words in texts that the team changed. */
-export const UNFINISHED = /coming soon|under construction|watch this space|stay tuned|\bnot (?:\w+ ){0,2}yet\b|\bbefore (?:we )?open(?:ing)?\b|\bwhen (?:we|it|whitmore|the service|the plan|plans|loans) opens?\b|\bonce (?:we|it|plans|loans) (?:are|is) open\b|\b(?:we|whitmore) (?:do not )?plans? to\b|\bplanned (?:coins?|network|use|terms|levels|minimum|for)\b|\bbeing studied\b|\bis (?:building|preparing)\b|\bstill (?:missing|to come)\b|\bopening stages\b|\bwill (?:be (?:published|named|announced|listed|available|stated)|open|publish|work)\b/i;
+export const UNFINISHED = /coming soon|under construction|watch this space|stay tuned|\bnot (?:\w+ ){0,2}yet\b(?! appointed)|\bbefore (?:we )?open(?:ing)?\b|\bwhen (?:we|it|whitmore|the service|the plan|plans|loans) opens?\b|\bonce (?:we|it|plans|loans) (?:are|is) open\b|\b(?:we|whitmore) (?:do not )?plans? to\b|\bplanned (?:coins?|network|use|terms|levels|minimum)\b|\bbeing studied\b|\bis (?:building|preparing)\b|\bstill (?:missing|to come)\b|\bopening stages\b|\bwill (?:be (?:published|named|announced|listed|available|stated)|open|publish|work)\b/i;

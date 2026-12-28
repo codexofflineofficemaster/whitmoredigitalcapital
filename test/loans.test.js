@@ -59,7 +59,7 @@ test('a loan needs an approved identity check before the application is sent', (
 
 test('an application needs a rate, a form and its documents, and only its owner and the loan team can open them', async () => {
   const c = customer('ann-other'), top = session('admin', boss);
-  assert.match(await (await go('/account/loans', c.cookie)).text(), /Applications are not open yet/);
+  assert.match(await (await go('/account/loans', c.cookie)).text(), /New applications are closed today/);
   assert.equal((await go('/admin/go-live', top, { do: 'start', key: 'loans_on' })).status, 409, 'a rate comes first');
   run("UPDATE plans SET data=json_set(data,'$.rate','12') WHERE kind='loan'"); assert.equal((await go('/admin/go-live', top, { do: 'start', key: 'loans_on' })).status, 303); assert.equal((await go('/admin/loans/rules', top, { ai: 'anthropic' })).status, 303);
   assert.equal((await go('/admin/loans', session('admin', cashier))).status, 403);

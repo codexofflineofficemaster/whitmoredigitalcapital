@@ -11,6 +11,8 @@ Each thing is kept in one place. Other pages show it and link to it, and never h
 | Meetings | `crm_meetings` (`src/meetings.js`), arranged by email | The calendar in People and deals, Today, the customer page |
 | Sending email | The company mailbox or SMTP server under Settings (`src/mail.js`) | Every email, for support and sales |
 | Every step before the website can open | Steps to go live (`src/launch.js`), at `/admin/launch`. A step looks at the record it is about, and keeps no copy | The overview, Go live, and the start page for sales |
+| What the website says is open, licensed or named | `src/opening.js`, from Go live and what is published under Compliance and proof pages | Home, help, status, transparency, plans, country pages, account, the AI assistant |
+| What the company has published | The table on the transparency page, made in `src/pages.js`. A row appears when the thing is published | Transparency |
 | The admin menu | `src/admin-menu.js` | Every admin page |
 | Where to begin with sales and marketing | `src/start-web.js`, at `/admin/start`. It only counts and links | The top of the menu |
 | "How this works" at the top of a page | `src/admin-help.js`, one entry for each address | The sales and marketing pages |
@@ -35,3 +37,5 @@ Each thing is kept in one place. Other pages show it and link to it, and never h
 - **The inbox** opens for support and for sales. Support sees every conversation, and sales staff only those about sales that are not a colleague's.
 - **The customer page** opens for Customers, Money, Loans, Identity and Fraud. Each person sees only the parts their role covers, and only Customers can change the account.
 - **A list of people** is imported once, into the customer records. Contacts no longer has an import of its own.
+- **What visitors read is true today.** No page says that something comes later, is planned or is missing. Leave it out, and let it appear by itself when it is there. Page text can hold `{{status}}`, `{{licences}}`, `{{custodian}}` and `{{officer}}`, and `[[words while closed||words while open]]`. A test reads every public and customer page, closed and open, and looks for the words in `UNFINISHED` (`src/opening.js`). The step "Finish every text on the website" does the same for texts that the team changed.
+- **A country has a page** only when its rules have been checked and saved under Countries. Before that the address gives "not found" and nothing links to it.
