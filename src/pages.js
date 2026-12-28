@@ -130,13 +130,12 @@ const published = () => { const has = (path, kind) => pageLive(path) && shown(ki
   [has('/results', 'result'), 'Result of each plan, gains and losses', 'Monthly', '[Monthly results](/results)'],
   [has('/proof', 'reserves'), 'Assets held and amounts owed to customers', 'After each outside check', '[Accounts and reserves](/proof)'],
   [has('/proof', 'accounts'), 'Audited accounts', 'Every year', '[Accounts and reserves](/proof)'],
-  [has('/leadership', 'leader'), 'Who runs the company', 'At each change', '[Leadership](/leadership)'],
   [true, 'All fees', 'At each change', '[Fees](/fees)'],
   [true, 'Which services are working', 'Every five minutes', '[Service status](/status)'],
   [true, 'What AI may and may not do', 'At each change', '[How we use AI](/how-we-use-ai)'],
   [true, 'How complaints are handled', 'At each change', '[Complaints](/complaints)'],
 ].filter(([on]) => on).map(([, ...x]) => `| ${x.join(' | ')} |`).join('\n')}`; };
-add('/transparency', 'Transparency', 'What Whitmore publishes about itself, how often, and where to read it.', () => h`${hero('Check us, do not just trust us', block('transparency_intro'))}<section class="wrap band">${md(published())}<p>If something you look for is not in this table, Whitmore has not published it. <a href="/contact">Ask us about it</a> before you decide.</p></section><section class="tint">${prose('transparency_body')}</section>${related(['/compliance', '/proof', '/results', '/leadership'])}`);
+add('/transparency', 'Transparency', 'What Whitmore publishes about itself, how often, and where to read it.', () => h`${hero('Check us, do not just trust us', block('transparency_intro'))}<section class="wrap band">${md(published())}<p>If something you look for is not in this table, Whitmore has not published it. <a href="/contact">Ask us about it</a> before you decide.</p></section><section class="tint">${prose('transparency_body')}</section>${related(['/compliance', '/proof', '/results'])}`);
 add('/custody', 'Custody', 'Who holds customer crypto, whether it is lent out, and what happens if a company fails.', () => h`${hero('Who holds your crypto?', 'The questions to ask any crypto company, and our answers.')}${prose('custody_body')}`);
 /** The coins, read from the table that the team edits in admin: name and short name. */
 export const coinList = () => [...block('assets_table').matchAll(/^\|\s*([^|(]+?)\s*\(([^)|]+)\)\s*\|/gm)].map(([, name, sym]) => ({ name, sym }));

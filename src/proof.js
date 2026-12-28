@@ -1,5 +1,5 @@
 /**
- * What the company publishes so that people can check it: permissions, custodian, auditor, audited accounts, reserves, results and leaders.
+ * What the company publishes so that people can check it: permissions, custodian, auditor, audited accounts, reserves and results.
  * Everything is entered by the team. Nothing is shown until it is published, and nothing here is filled in by the software.
  * Published figures cannot be edited or deleted. A correction is added beside the first figure, with the reason.
  */
@@ -32,14 +32,11 @@ export const PROOF = {
   result: { page: '/results', name: 'Monthly results', one: 'a monthly result', locked: true, title: (d) => `${planName(d.plan)}, ${d.month}`, fields: [
     ['plan', 'Plan', 'plan'], ['month', 'Month', 'month', { hint: 'For example 2027-01' }], ['start', 'Value of the plan at the start of the month, $', 'money'],
     ['change', 'Earned or lost in the month before costs, $', 'money', { signed: true, hint: 'Put a minus sign in front of a loss.' }], ['costs', 'Fees and costs, $', 'money'], ['note', 'What happened this month', 'long', { optional: true }]] },
-  leader: { page: '/leadership', name: 'Leaders', one: 'a leader', file: 'photo', title: (d) => d.name, fields: [
-    ['name', 'Full name', 'text'], ['role', 'Role', 'text'], ['bio', 'Short biography', 'long', { hint: 'Only facts that someone could check.' }], ['url', 'LinkedIn or other public profile', 'url', { optional: true }], ['pos', 'Position in the list', 'money', { optional: true }]] },
 };
 export const PAGE = {
   '/compliance': { title: 'Company and permissions', desc: 'The registered company, its licences with links to the public registers, and the custodian and auditor it works with.', menu: 'Details you can check' },
   '/proof': { title: 'Accounts and reserves', desc: 'Audited accounts, and what is held compared with what is owed to customers, checked by a named outside firm.', menu: 'Checked by outside firms' },
   '/results': { title: 'Monthly results', desc: 'The result of every plan after fees, month by month, including losses and corrections.', menu: 'Good and bad months' },
-  '/leadership': { title: 'Leadership', desc: 'The people who run Whitmore Digital Capital, with their names, photos and backgrounds.', menu: 'Who runs the company' },
 };
 export const planName = (slug) => one('SELECT name FROM plans WHERE slug=?', slug)?.name || slug;
 
@@ -49,7 +46,8 @@ function filled(data) {
   const l = data.licence && currentLicence(data.licence); if (!l) return data;
   return { ...data, regulator: l.regulator, number: l.number, country: l.region ? `${plainName(l.country)}, ${l.region}` : plainName(l.country), register_url: l.evidence, inForce: licenceRuns(l) };
 }
-const open = (r) => r && { ...r, data: filled(JSON.parse(r.data)) };
+/** Records of a kind that the website no longer has, such as leaders, stay in the database but are never read. */
+const open = (r) => r && Object.hasOwn(PROOF, r.kind) && { ...r, data: filled(JSON.parse(r.data)) };
 /** What visitors see: published, and for a licence only while the record is in force. */
 export const shown = (kind) => items(kind).filter((x) => x.data.inForce !== false);
 const FILE = ',(SELECT mime FROM proof_files f WHERE f.item_id=p.id) mime,(SELECT bytes FROM proof_files f WHERE f.item_id=p.id) bytes';
@@ -122,7 +120,6 @@ function check(kind, data, it) {
   if (gap) fail(`Fill in "${gap[1]}" first.`);
   if (kind === 'licence' && !filled(data).inForce) fail('This licence has ended or has not started. Change it under Licences first.');
   if (p.file === 'report' && !it.mime && !data.url) fail('Upload the report or add a link to it first.');
-  if (p.file === 'photo' && !it.mime) fail('Upload a photo first.');
   const claims = checkClaims(...p.fields.filter(([, , t]) => t === 'long').map(([k]) => data[k]), it.reason || '');
   if (claims.length) fail(claims.join(' '));
 }
@@ -157,41 +154,13 @@ export function correct(admin, id) {
   audit(admin, 'Started a correction', PROOF[x.kind].title(x.data));
   return to;
 }
-/** Phones write the place and time into a photo. That part is taken out before the photo goes on the website. */
-export function stripPhoto(buf) {
-  const out = [buf.subarray(0, 2)]; let i = 2;
-  while (i + 4 <= buf.length && buf[i] === 0xff) {
-    const mark = buf[i + 1], size = buf.readUInt16BE(i + 2);
-    if (mark === 0xda || size < 2) break;
-    // APP2 holds the colours. The other application parts and comments can hold personal details.
-    if (!((mark >= 0xe1 && mark <= 0xef && mark !== 0xe2) || mark === 0xfe)) out.push(buf.subarray(i, i + 2 + size));
-    i += 2 + size;
-  }
-  return Buffer.concat([...out, buf.subarray(i)]);
-}
-/** Which way up the photo is, as phones record it. 1 is upright. */
-export function turned(buf) {
-  for (let i = 2; i + 4 <= buf.length && buf[i] === 0xff && buf[i + 1] !== 0xda;) {
-    const size = buf.readUInt16BE(i + 2);
-    if (size < 2) return 1;
-    if (buf[i + 1] === 0xe1 && buf.subarray(i + 4, i + 8).toString('latin1') === 'Exif' && i + 2 + size <= buf.length) {
-      const t = buf.subarray(i + 10, i + 2 + size), le = t.subarray(0, 2).toString('latin1') === 'II', u16 = (o) => (le ? t.readUInt16LE(o) : t.readUInt16BE(o));
-      try { const at = le ? t.readUInt32LE(4) : t.readUInt32BE(4); for (let n = 0; n < u16(at); n++) if (u16(at + 2 + n * 12) === 0x112) return u16(at + 2 + n * 12 + 8); } catch { return 1; }
-    }
-    i += 2 + size;
-  }
-  return 1;
-}
 export function attach(admin, id, buf) {
-  const x = item(id), want = x && PROOF[x.kind].file;
-  if (!want) fail('That does not take a file.');
+  const x = item(id);
+  if (!x || !PROOF[x.kind].file) fail('That does not take a file.');
   if (x.status === 'published' && PROOF[x.kind].locked) fail('Published figures cannot be changed. Add a correction instead.');
   if (!Buffer.isBuffer(buf) || buf.length < 32 || buf.length > 15 * 1024 * 1024) fail('Choose a file up to 15 MB.');
-  const jpg = buf[0] === 255 && buf[1] === 216 && buf[2] === 255, png = buf.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])), pdf = buf.subarray(0, 5).toString('latin1') === '%PDF-';
-  if (want === 'photo' ? !(jpg || png) : !pdf) fail(want === 'photo' ? 'Choose a JPEG or PNG photo.' : 'Choose a PDF file.');
-  if (jpg && turned(buf) !== 1) fail('This photo is stored on its side. Open it on your phone or computer, save it upright, and upload that copy.');
-  const body = jpg ? stripPhoto(buf) : buf;
-  run('INSERT INTO proof_files(item_id,mime,bytes,body,created) VALUES(?,?,?,?,?) ON CONFLICT(item_id) DO UPDATE SET mime=excluded.mime,bytes=excluded.bytes,body=excluded.body,created=excluded.created', x.id, jpg ? 'image/jpeg' : png ? 'image/png' : 'application/pdf', body.length, body, now());
+  if (buf.subarray(0, 5).toString('latin1') !== '%PDF-') fail('Choose a PDF file.');
+  run('INSERT INTO proof_files(item_id,mime,bytes,body,created) VALUES(?,?,?,?,?) ON CONFLICT(item_id) DO UPDATE SET mime=excluded.mime,bytes=excluded.bytes,body=excluded.body,created=excluded.created', x.id, 'application/pdf', buf.length, buf, now());
   audit(admin, `Uploaded a file for ${PROOF[x.kind].one}`, PROOF[x.kind].title(x.data));
 }
 export function setProof(admin, on) {
