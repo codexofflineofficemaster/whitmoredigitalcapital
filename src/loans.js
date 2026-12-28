@@ -385,8 +385,7 @@ export function loanQueue() {
   const active = by('active').map((l) => ({ ...l, health: health(l), owes: owed(l), late: overdue(l), sell: maySell(l) })).sort((a, b) => (a.health.ratio ?? 0) - (b.health.ratio ?? 0));
   return { submitted: by('submitted').reverse(), pay: by('pledged').reverse(), waiting: by('approved', 'changes'), active, sell: active.filter((l) => l.sell), closed: by('repaid', 'declined', 'withdrawn', 'written_off').slice(0, 50) };
 }
-export function saveLoanRules(admin, { on, ai }) {
+export function saveLoanRules(admin, { ai }) {
   const who = superAdmin(admin);
-  if (on === '1' && !plans('loan').some((p) => Number(p.rate) > 0)) fail('Set the interest rate of at least one loan first, under Plans and loans.');
-  setSetting('loans_on', on === '1' ? '1' : '0'); setSetting('loan_ai', PROVIDERS[ai] ? ai : ''); audit(who, 'Changed loans', `Applications ${on === '1' ? 'on' : 'off'}, AI summary ${PROVIDERS[ai] || 'off'}`);
+  setSetting('loan_ai', PROVIDERS[ai] ? ai : ''); audit(who, 'Changed loans', `AI summary ${PROVIDERS[ai] || 'off'}`);
 }

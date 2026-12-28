@@ -82,8 +82,7 @@ ${q.missing.length > 0 && card('Results to publish', h`<p>These months are over,
 ${card('Invested now', totals.size ? h`<ul class="list">${[...totals].map(([a, n]) => h`<li><b>${m.units(a, n)}</b><span>${m.network(a)}</span></li>`)}</ul>` : h`<p class="empty">Nothing is invested yet.</p>`)}
 ${card('Open investments', q.open.length ? table(['Customer', 'Plan', 'Value', 'State', 'Ends'], q.open.map((x) => [who(x), h`${x.plan_name}${x.rate && h`<br><small>${x.rate}% a year</small>`}`, m.units(x.asset, x.value), x.status === 'signing' ? 'Waiting for signature' : investState(x), x.end_day ? date(x.end_day) : ''])) : h`<p class="empty">None yet.</p>`)}
 ${card('Finished', q.ended.length ? table(['Customer', 'Plan', 'Put in', 'Paid back', 'Result'], q.ended.map((x) => [who(x), x.plan_name, m.units(x.asset, x.principal), m.units(x.asset, x.paid), x.status === 'ended' ? 'Ended' : 'Cancelled'])) : h`<p class="empty">None yet.</p>`)}
-${req.admin.role === 'super' && card('Open or close', h`<form method="post" class="form">${select('Investing', 'on', [[0, 'Off'], [1, 'On, in the countries that are live']], setting('invest_on'))}<button class="btn">Save</button></form><p class="fine">Plans, minimums and fixed rates are on <a href="/admin/plans">Plans and loans</a>. A fixed term is offered only when it has a rate.</p>`)}`, msg);
+${req.admin.role === 'super' && card('Open or close', h`<p>Investing starts and stops under <a href="/admin/go-live">Go live</a>.</p><p class="fine">Plans, minimums and fixed rates are on <a href="/admin/plans">Plans and loans</a>. A fixed term is offered only when it has a rate.</p>`)}`, msg);
   };
   admin.get('/investments', perm, (req, res) => res.send(screen(req)));
-  admin.post('/investments', need('super'), (req, res) => { try { v.switchInvesting(req.admin.id, req.body.on); res.redirect(303, `${url}?ok=1`); } catch (e) { if (!e.status) throw e; res.status(e.status).send(screen(req, note('bad', e.message))); } });
 }

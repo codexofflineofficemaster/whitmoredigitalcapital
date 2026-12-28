@@ -60,7 +60,7 @@ test('no practice or test pages are left, and the admin menu and availability pa
   const boss=session('admin',admin('boss',[],'super')),c=session('customer',customer('carol'));
   for(const u of ['/admin/sandbox','/admin/sandbox/nowpayments','/admin/sandbox/crm'])assert.equal((await request(u,boss)).status,404);
   assert.equal((await request('/account/sandbox',c)).status,404);
-  for(const u of ['/admin','/admin/platform-status','/admin/money','/admin/investments','/admin/loans']){const r=await request(u,boss);assert.equal(r.status,200,u);assert.doesNotMatch(await r.text(),/sandbox|\(test\)|rehears|Next phase|fictional/i,u);}
-  const page=await (await request('/admin/platform-status',boss)).text();assert.match(page,/Real money services/);assert.match(page,/NOWPayments API key first/);
+  for(const u of ['/admin','/admin/go-live','/admin/money','/admin/investments','/admin/loans']){const r=await request(u,boss);assert.equal(r.status,200,u);assert.doesNotMatch(await r.text(),/sandbox|\(test\)|rehears|Next phase|fictional/i,u);}
+  const page=await (await request('/admin/go-live',boss)).text();assert.match(page,/Switches now/);assert.match(page,/What the website says/);assert.equal((await request('/admin/platform-status',boss)).status,302,'the older address still leads there');
   assert.doesNotMatch(await (await request('/account',c)).text(),/sandbox|Practice/i);
 });

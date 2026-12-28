@@ -47,7 +47,7 @@ function market({ product, audience, country, region, channel, campaign, text, a
   if (!country) add('country_unknown', 'The country is not known.');
   else if (!COUNTRIES.includes(country)) add('country_unknown', 'The country is not one we serve.');
   else if (excluded(country)) add('country_banned', `${plainName(country)} is marked as a country where these services are banned.`);
-  else if (setting('countries_off').split(',').includes(country)) add('country_closed', `${plainName(country)} is closed in Settings.`);
+  else if (setting('countries_off').split(',').includes(country)) add('country_closed', `${plainName(country)} is closed under Countries.`);
   else {
     for (const s of ['outreach', ...(service ? [] : PRODUCTS[product].needs)]) { const x = serviceOpen(s, country, { region, at }); if (x.allowed) { if (!licences.includes(x.licence.id)) licences.push(x.licence.id); } else add(x.code, x.reason); }
     if (!service) { const a = approvalFor({ product, audience, country, channel, at }); rule = a.rule || null; if (a.code) add(a.code, a.reason); }
