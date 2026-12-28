@@ -177,9 +177,6 @@ test('reserves and licences need what lets people check them', async () => {
   M.revokeLicence(M.licences()[0].id, top, 'It ended'); assert.equal((await go('/compliance')).status, 404, 'an ended licence is never shown');
   const firm = proof.save(who, 'partner', 0, { role: 'Custodian', firm: 'Invented Custody', url: 'https://custody.example' }); proof.publish(who, firm, true);
   assert.match(await (await go('/compliance')).text(), /Custodian: Invented Custody<\/h3><p><a href="https:\/\/custody\.example"/, 'role, name and website are enough'); proof.unpublish(who, firm);
-  // Audited accounts were taken out too. No public page may suggest that there are any.
-  assert.throws(() => proof.save(who, 'accounts', 0, { auditor: 'Invented Auditors' }), /Unknown kind/);
-  for (const u of ['/proof', '/transparency', '/', '/sitemap.xml', '/llms.txt', '/admin/proof']) assert.doesNotMatch(await (await go(u, u.startsWith('/admin') ? me : undefined)).text(), /audited accounts|accounts and reserves/i, u);
   // Leaders were taken out. A record saved before that stays in the database, and nobody can open it.
   assert.throws(() => proof.save(who, 'leader', 0, { name: 'Invented Leader' }), /Unknown kind/);
   const old = Number(run("INSERT INTO proof_items(kind,data,status,published,created,updated) VALUES('leader',?,'published',?,?,?)", JSON.stringify({ name: 'Invented Leader' }), now(), now(), now()).lastInsertRowid);

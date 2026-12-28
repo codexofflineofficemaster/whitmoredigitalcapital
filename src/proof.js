@@ -1,5 +1,5 @@
 /**
- * What the company publishes so that people can check it: permissions, custodian, auditor, reserves and results.
+ * What the company publishes so that people can check it: permissions, custodian, auditor, audited accounts, reserves and results.
  * Everything is entered by the team. Nothing is shown until it is published, and nothing here is filled in by the software.
  * Published figures cannot be edited or deleted. A correction is added beside the first figure, with the reason.
  */
@@ -10,6 +10,7 @@ import { currentLicence, licenceRuns } from './markets.js';
 import { plainName } from './countries.js';
 
 export const fail = (message) => { throw Object.assign(new Error(message), { status: 400 }); };
+const OPINIONS = ['Clean (unqualified)', 'Qualified', 'Adverse', 'No opinion given'];
 // Each field: key, question, kind, options. A field is needed before publishing unless `optional` is set.
 export const PROOF = {
   company: { page: '/compliance', name: 'Company details', one: 'the company details', single: true, title: (d) => d.registered_name, fields: [
@@ -22,6 +23,9 @@ export const PROOF = {
   partner: { page: '/compliance', name: 'Custodian, auditor and other firms', one: 'a firm', title: (d) => `${d.role}: ${d.firm}`, fields: [
     ['role', 'Role', 'choice', { of: ['Custodian', 'Auditor', 'Reserves reviewer', 'Insurer', 'Legal adviser', 'Other'] }], ['firm', 'Legal name of the firm', 'text'], ['url', 'Website', 'url'],
     ['since', 'Working with us since', 'date', { optional: true, past: true }]] },
+  accounts: { page: '/proof', name: 'Audited accounts', one: 'audited accounts', locked: true, file: 'report', title: (d) => `Year to ${d.period_end}`, fields: [
+    ['period_end', 'Last day of the financial year', 'date', { past: true }], ['auditor', 'Auditor', 'text'], ['signed', 'Date the auditor signed', 'date', { past: true }], ['opinion', 'The auditor\'s opinion', 'choice', { of: OPINIONS }],
+    ['summary', 'Summary, with anything the auditor drew attention to', 'long'], ['url', 'Link to the report', 'url', { optional: true, hint: 'Needed only if you do not upload the report.' }]] },
   reserves: { page: '/proof', name: 'Proof of reserves', one: 'a proof of reserves', locked: true, file: 'report', title: (d) => `Reserves on ${d.date}`, fields: [
     ['date', 'Date the assets were counted', 'date', { past: true }], ['firm', 'Outside firm that checked it', 'text'], ['lines', 'Assets, one on each line', 'lines', { hint: 'Coin, then what is held, then what is owed to customers. BTC | 12.5 | 12.1' }],
     ['method', 'How it was checked, and what was not checked', 'long'], ['url', 'Link to the firm\'s report', 'url', { optional: true, hint: 'Needed only if you do not upload the report.' }]] },
@@ -30,8 +34,8 @@ export const PROOF = {
     ['change', 'Earned or lost in the month before costs, $', 'money', { signed: true, hint: 'Put a minus sign in front of a loss.' }], ['costs', 'Fees and costs, $', 'money'], ['note', 'What happened this month', 'long', { optional: true }]] },
 };
 export const PAGE = {
-  '/compliance': { title: 'Company and permissions', desc: 'The registered company, its licences with links to the public registers, and the firms it works with.', menu: 'Details you can check' },
-  '/proof': { title: 'Proof of reserves', desc: 'What is held compared with what is owed to customers, checked by a named outside firm.', menu: 'Checked by an outside firm' },
+  '/compliance': { title: 'Company and permissions', desc: 'The registered company, its licences with links to the public registers, and the custodian and auditor it works with.', menu: 'Details you can check' },
+  '/proof': { title: 'Accounts and reserves', desc: 'Audited accounts, and what is held compared with what is owed to customers, checked by a named outside firm.', menu: 'Checked by outside firms' },
   '/results': { title: 'Monthly results', desc: 'The result of every plan after fees, month by month, including losses and corrections.', menu: 'Good and bad months' },
 };
 export const planName = (slug) => one('SELECT name FROM plans WHERE slug=?', slug)?.name || slug;
@@ -42,7 +46,7 @@ function filled(data) {
   const l = data.licence && currentLicence(data.licence); if (!l) return data;
   return { ...data, regulator: l.regulator, number: l.number, country: l.region ? `${plainName(l.country)}, ${l.region}` : plainName(l.country), register_url: l.evidence, inForce: licenceRuns(l) };
 }
-/** Records of a kind that the website no longer has, such as leaders and audited accounts, stay in the database but are never read. */
+/** Records of a kind that the website no longer has, such as leaders, stay in the database but are never read. */
 const open = (r) => r && Object.hasOwn(PROOF, r.kind) && { ...r, data: filled(JSON.parse(r.data)) };
 /** What visitors see: published, and for a licence only while the record is in force. */
 export const shown = (kind) => items(kind).filter((x) => x.data.inForce !== false);
