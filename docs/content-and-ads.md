@@ -54,7 +54,7 @@ To connect a real network, call `connect('google', adapter)` with the functions 
 - `mayPublish()` has a new channel, `social`, for posts. A stop for `channel:advert` or `campaign:ad-7` works on adverts.
 - A post whose fate is not known is never sent again by itself. A person says whether it arrived.
 - A post about anything but general education needs a network that can limit it to chosen countries.
-- Advert spending is kept in `ad_spend`. The spending that the team types under Channels is separate and does not change.
+- Advert spending is kept in `ad_spend`. Channels and the sales reports use the same sum (`src/spend.js`): what a network reported counts before what the team typed in for the same channel.
 
 ## Not built yet
 

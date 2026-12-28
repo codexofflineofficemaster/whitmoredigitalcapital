@@ -7,7 +7,7 @@ import { all, one, run, now, setting } from './db.js';
 import { wall, office, addDays, moment } from './worktime.js';
 import { STAGES, FLOW, isManager } from './crm.js';
 import { CHANNELS } from './sources.js';
-import { isReal } from './ad-networks.js';
+import { spentIn } from './spend.js';
 import { fromAtomic } from './ledger.js';
 import { partnerWaits, partners } from './partners.js';
 
@@ -32,7 +32,7 @@ function deals(owner = null) {
 }
 /** One person is one customer, however many products, records or repeats there are. */
 const customersIn = (list, p) => { const seen = new Map(); for (const d of list) if (d.won) { const k = d.customer_id ? `c${d.customer_id}` : `p${d.person_id}`; if (!seen.has(k) || seen.get(k).won > d.won) seen.set(k, d); } return [...seen.values()].filter((d) => inside(p, d.won)); };
-const meetings = (p, owner) => [...all("SELECT 'meeting' kind,m.id,m.host,m.starts,m.status,m.deal_id,m.person_id FROM crm_meetings m JOIN crm_people p ON p.id=m.person_id WHERE m.starts>=? AND m.starts<? AND " + REAL, p.a, p.b), ...all('SELECT \'call\' kind,s.id,s.host,s.starts,s.status,r.deal_id,r.person_id FROM sales_calls s LEFT JOIN crm_refs r ON r.lead_id=s.lead_id WHERE s.starts>=? AND s.starts<?', p.a, p.b)].filter((m) => !owner || m.host === owner);
+const meetings = (p, owner) => [...all("SELECT 'meeting' kind,m.id,m.host,m.starts,m.status,m.deal_id,m.person_id FROM crm_meetings m JOIN crm_people p ON p.id=m.person_id WHERE m.starts>=? AND m.starts<? AND " + REAL, p.a, p.b), ...all('SELECT \'call\' kind,s.id,s.host,s.starts,s.status,r.deal_id,r.person_id FROM sales_calls s LEFT JOIN crm_refs r ON r.lead_id=s.lead_id WHERE s.meeting_id IS NULL AND s.starts>=? AND s.starts<?', p.a, p.b)].filter((m) => !owner || m.host === owner);
 const nameOf = (id) => one('SELECT name FROM admins WHERE id=?', id)?.name || 'Someone who left';
 
 // ---- 1. Pipeline
@@ -63,27 +63,19 @@ export function speed(p, owner = null) {
 }
 
 // ---- 3. Channels
-const AD = { google: 'google_ads', meta: 'meta_ads' };
-/** The part of a month's amount that falls into the period. Whole days, because nobody types in more than a month. */
-function typedIn(p) {
-  const out = {}; for (const x of all('SELECT * FROM sales_spend WHERE month BETWEEN ? AND ?', p.from.slice(0, 7), p.to.slice(0, 7))) { const first = `${x.month}-01`, next = new Date(Date.UTC(+x.month.slice(0, 4), +x.month.slice(5), 1)).toISOString().slice(0, 10), size = (Date.parse(next) - Date.parse(first)) / 864e5, a = p.from > first ? p.from : first, b = addDays(p.to, 1) < next ? addDays(p.to, 1) : next; out[x.channel] = (out[x.channel] || 0) + x.amount * Math.max(0, (Date.parse(b) - Date.parse(a)) / 864e5) / size; }
-  return out;
-}
 export function channels(p) {
-  const list = deals(), typed = typedIn(p), ads = {}, touches = new Map(), at = (k, t) => { if (!touches.has(k)) touches.set(k, []); touches.get(k).push(t); };
-  for (const x of all('SELECT c.network,s.spent FROM ad_spend s JOIN ad_campaigns c ON c.id=s.campaign_id WHERE s.day BETWEEN ? AND ?', p.from, p.to)) if (isReal(x.network)) ads[AD[x.network] || 'ads'] = (ads[AD[x.network] || 'ads'] || 0) + x.spent / 100;
+  const list = deals(), spent = spentIn(p.from, p.to), touches = new Map(), at = (k, t) => { if (!touches.has(k)) touches.set(k, []); touches.get(k).push(t); };
   // The touch of a new customer repeats an earlier channel, so it is no contact of its own.
   for (const t of all("SELECT channel,customer_id,lead_id,created FROM sales_touches WHERE kind<>'customer' ORDER BY created,id")) { if (t.lead_id) at(`l${t.lead_id}`, t); if (t.customer_id) at(`c${t.customer_id}`, t); }
   const leadChannel = new Map(all('SELECT id,channel FROM sales_leads').map((l) => [l.id, l.channel]));
   const reach = (d, last) => { const l = [...(touches.get(`l${d.lead}`) || []), ...(d.customer_id ? touches.get(`c${d.customer_id}`) || [] : [])].filter((t) => !d.won || t.created <= d.won).sort((a, b) => (a.created < b.created ? -1 : 1)); return (last ? l.at(-1)?.channel : l[0]?.channel) || leadChannel.get(d.lead) || (/partner/i.test(d.source || '') ? 'partner' : 'ours'); };
   const held = meetings(p).filter((m) => m.status === 'done'), won = customersIn(list, p), rows = [...Object.keys(CHANNELS), 'ours'].map((c) => {
     const side = (last) => { const mine = list.filter((d) => reach(d, last) === c), ids = new Set(mine.map((d) => d.id)); return { leads: mine.filter((d) => inside(p, d.created)).length, qualified: mine.filter((d) => d.qualified && inside(p, d.qualified)).length, meetings: held.filter((m) => ids.has(m.deal_id)).length, customers: won.filter((d) => ids.has(d.id)).length }; };
-    // What a network reported counts before what somebody typed in for the same channel, so nothing counts twice.
-    const cost = ads[c] ?? typed[c] ?? null, basis = c in ads ? 'reported' : c in typed ? 'typed' : ''; const first = side(false), last = side(true), per = (n) => (cost === null || !n ? null : cost / n);
+    const { cost = null, basis = '' } = spent[c] || {}, first = side(false), last = side(true), per = (n) => (cost === null || !n ? null : cost / n);
     return { channel: c, name: CHANNELS[c] || 'Not known, or added by us', cost, basis, first, last, per: Object.fromEntries(Object.keys(first).map((k) => [k, { first: per(first[k]), last: per(last[k]) }])) };
   }).filter((r) => r.cost !== null || Object.values(r.first).some(Boolean) || Object.values(r.last).some(Boolean));
-  const sum = (sql, ...a) => one(sql, ...a).n || 0, simulated = setting('phone_supplier') === 'simulated';
-  return { rows, other: { phone: simulated ? null : sum('SELECT sum(amount) n FROM phone_costs WHERE created>=? AND created<?', p.a, p.b), ai: sum('SELECT sum(cost)/100 n FROM ai_usage WHERE role IS NOT NULL AND created>=? AND created<?', p.a, p.b), credits: sum("SELECT sum(l.credits) n FROM lead_calls l JOIN data_sources s ON s.id=l.terms_id WHERE s.practice=0 AND l.state<>'failed' AND l.at>=? AND l.at<?", p.a, p.b) } };
+  const sum = (sql, ...a) => one(sql, ...a).n || 0;
+  return { rows, other: { ai: sum('SELECT sum(cost)/100 n FROM ai_usage WHERE role IS NOT NULL AND created>=? AND created<?', p.a, p.b), credits: sum("SELECT sum(l.credits) n FROM lead_calls l JOIN data_sources s ON s.id=l.terms_id WHERE s.practice=0 AND l.state<>'failed' AND l.at>=? AND l.at<?", p.a, p.b) } };
 }
 
 // ---- 4. AI and people
@@ -99,7 +91,7 @@ export function aiAndPeople(p) {
 export function ending(days = 30, at = now()) {
   const today = at.slice(0, 10), last = addDays(today, days), out = [], add = (kind, name, when, link) => { if (when && when.slice(0, 10) >= today && when.slice(0, 10) <= last) out.push({ kind, name, when: when.slice(0, 10), link }); };
   for (const x of all("SELECT * FROM licences WHERE state='active'")) add('Licence', `${x.country}, ${x.regulator} ${x.number}`, x.expires, '/admin/licences'); for (const x of all("SELECT * FROM legal_approvals WHERE state='confirmed' AND effect='allow'")) add('Legal approval', `Rule ${x.rule}, version ${x.version}`, x.valid_to, '/admin/approvals');
-  for (const x of all("SELECT * FROM data_sources WHERE state='confirmed' AND practice=0")) add('Supplier terms', x.name, x.valid_to, '/admin/supplier-terms'); for (const x of all("SELECT * FROM channel_permits WHERE state='confirmed'")) add('Supplier permission', x.supplier, x.valid_to, '/admin/phone/settings');
+  for (const x of all("SELECT * FROM data_sources WHERE state='confirmed' AND practice=0")) add('Supplier terms', x.name, x.valid_to, '/admin/supplier-terms');
   for (const x of all("SELECT * FROM network_rules WHERE state='confirmed'")) add('Network rule', x.network, x.valid_to, '/admin/adverts'); for (const x of partners()) if (!partnerWaits(x)) { add('Partner licence', x.name, x.expires, '/admin/leads/partners'); add('Partner check', x.name, new Date(Date.parse(x.checked) + 365 * 864e5).toISOString(), '/admin/leads/partners'); }
   return out.sort((a, b) => (a.when < b.when ? -1 : 1));
 }

@@ -1,5 +1,5 @@
 /**
- * Whether the website describes the service as open. A super admin decides this under Platform availability.
+ * Whether the website describes the service as open. A super admin decides this under Go live.
  * It changes words only: deposits, investments and loans each have their own switch and need a country where they are open, and the words follow those too.
  * Functions, not constants, because db.js and this file use each other.
  */

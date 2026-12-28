@@ -402,9 +402,9 @@ export function saveFees(admin, b) {
   for (const k of keys) setSetting(k, String(Number(v[k]))); setSetting('bank_on', b.bank_on === '1' ? '1' : '0');
   audit(who, 'Changed withdrawal fees', `Crypto ${v.crypto_fee}% + $${v.crypto_fee_usd}, bank ${v.bank_fee}% + $${v.bank_fee_usd}, bank withdrawals ${b.bank_on === '1' ? 'on' : 'off'}`);
 }
-export function saveRules(admin, { two_person, on }) {
+/** Deposits are switched on and off under Go live. */
+export function saveRules(admin, { two_person }) {
   const who = superAdmin(admin);
-  if (on === '1' && !connected()) fail('Connect NOWPayments before switching deposits on.');
-  setSetting('money_two_person', two_person === '0' ? '0' : '1'); setSetting('money_on', on === '1' ? '1' : '0');
-  audit(who, 'Changed the deposit and withdrawal rules', `Deposits ${on === '1' ? 'on' : 'off'}; ${twoPerson() ? 'two people' : 'one person'} for each withdrawal`);
+  setSetting('money_two_person', two_person === '0' ? '0' : '1');
+  audit(who, 'Changed the deposit and withdrawal rules', `${twoPerson() ? 'Two people' : 'One person'} for each withdrawal`);
 }

@@ -1,5 +1,5 @@
 /**
- * Each salesperson's own Google or Microsoft calendar. We read only when they are busy, never what the entry is about, and we write our calls and meetings there without any customer's name.
+ * Each salesperson's own Google or Microsoft calendar. We read only when they are busy, never what the entry is about, and we write our meetings there without any customer's name.
  * read(pass, from, to) returns [{ id, starts, ends }]. write(pass, entry, ext) returns the calendar's own number. erase(pass, ext) removes one entry.
  */
 import crypto from 'node:crypto';
@@ -96,7 +96,7 @@ async function pass(c) {
 }
 
 // ---- Keeping both sides the same
-const planned = (host) => [...all("SELECT 'call' kind,id,starts,minutes,moves FROM sales_calls WHERE status='booked' AND host=? AND starts>?", host, now()), ...all("SELECT 'meeting' kind,id,starts,minutes,moves FROM crm_meetings WHERE status='booked' AND host=? AND starts>?", host, now())];
+const planned = (host) => all("SELECT 'meeting' kind,id,starts,minutes,moves FROM crm_meetings WHERE status='booked' AND host=? AND starts>?", host, now());
 const versionOf = (m) => `${m.starts} ${m.minutes}`;
 async function syncOne(c) {
   const x = KINDS[c.kind], p = await pass(c), list = planned(c.admin_id), gone = async (l) => { try { await x.erase(p, l.ext); } catch (e) { if (![404, 410].includes(e.status)) throw e; } run('DELETE FROM meeting_links WHERE kind=? AND ref_id=?', l.kind, l.ref_id); };
@@ -107,7 +107,7 @@ async function syncOne(c) {
   }
   for (const m of list) {
     const l = one('SELECT * FROM meeting_links WHERE kind=? AND ref_id=?', m.kind, m.id); if (l && l.admin_id !== c.admin_id) continue; if (l?.version === versionOf(m)) continue;
-    const ext = await x.write(p, { code: sha(`${m.kind} ${m.id} ${c.admin_id} ${c.created}`).slice(0, 32), title: m.kind === 'call' ? 'Whitmore call' : 'Whitmore meeting', text: `Open the details: ${SITE_URL}/admin/crm/calendar?week=${m.starts.slice(0, 10)}`, starts: m.starts, minutes: m.minutes }, l?.ext);
+    const ext = await x.write(p, { code: sha(`${m.kind} ${m.id} ${c.admin_id} ${c.created}`).slice(0, 32), title: 'Whitmore meeting', text: `Open the details: ${SITE_URL}/admin/crm/calendar?week=${m.starts.slice(0, 10)}`, starts: m.starts, minutes: m.minutes }, l?.ext);
     run('INSERT INTO meeting_links VALUES(?,?,?,?,?) ON CONFLICT(kind,ref_id) DO UPDATE SET admin_id=excluded.admin_id,ext=excluded.ext,version=excluded.version', m.kind, m.id, c.admin_id, ext, versionOf(m));
   }
   const ours = new Set(all('SELECT ext FROM meeting_links WHERE admin_id=?', c.admin_id).map((l) => l.ext)), from = new Date(Date.now() - 864e5).toISOString(), busy = (await x.read(p, from, new Date(Date.now() + 95 * 864e5).toISOString())).filter((e) => !ours.has(e.id) && e.ends > e.starts);

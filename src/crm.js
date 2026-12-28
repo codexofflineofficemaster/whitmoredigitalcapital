@@ -4,7 +4,7 @@
  */
 import { all, one, run, now, lock, setting, setSetting, audit, db } from './db.js';
 import { COUNTRIES } from './markets.js';
-import { PRODUCTS, AUDIENCES, CHANNELS, productName } from './approvals.js';
+import { PRODUCTS, AUDIENCES, CHANNELS, productName, channelLabel } from './approvals.js';
 import { codeOf, normal, suppressCode, suppressedCode, suppressed, liftCode, leave, copyUnsubscribed } from './suppression.js';
 import { mayContact, record, POINT, PASSING } from './outreach-gate.js';
 import { cancelWaiting } from './outreach.js';
@@ -138,7 +138,7 @@ export function canMove(d, stage, { why = '' } = {}) {
   if (!p.source || !p.country) return `Add ${!p.source ? 'where the contact came from' : 'the country'} first.`;
   if (!p.inbound) {
     // Someone we found ourselves: at least one channel must pass. The words, the hour and who writes are checked for each message.
-    const soft = new Set([...PASSING, 'text', 'claims', 'ai_call', 'no_owner', 'owner', 'mode']), tries = Object.keys(POINT).map((c) => mayContact(d.id, c, null, '', { save: false }).reasons.filter((r) => !soft.has(r.code)));
+    const soft = new Set([...PASSING, 'text', 'claims', 'no_owner', 'owner', 'mode']), tries = Object.keys(POINT).map((c) => mayContact(d.id, c, null, '', { save: false }).reasons.filter((r) => !soft.has(r.code)));
     if (tries.every((t) => t.length)) return `We may not contact this person yet. ${tries.sort((a, b) => a.length - b.length)[0][0].reason}`;
   }
   if (FLOW.indexOf(stage) >= FLOW.indexOf('qualified') && stage !== 'account') for (const s of PRODUCTS[d.line].needs) { const x = serviceOpen(s, p.country, { region: p.region }); if (!x.allowed) return x.reason; }
@@ -184,7 +184,7 @@ export function addConsent(person, { channel, purpose, words, place, proof, give
 export function withdrawConsent(consentId, person, admin) {
   const c = one('SELECT * FROM consents WHERE id=? AND person_id=? AND withdrawn IS NULL', Number(consentId) || 0, person); if (!c) return;
   run('UPDATE consents SET withdrawn=? WHERE id=?', now(), c.id); record({ actor: `admin:${admin.id}`, action: 'consent', outcome: 'withdrawn', person, channel: c.channel });
-  event(person, `Took back the consent for ${CHANNELS[c.channel].toLowerCase()} about ${productName(c.purpose).toLowerCase()}.`, { kind: 'consent', admin: admin.id });
+  event(person, `Took back the consent for ${channelLabel(c.channel).toLowerCase()} about ${productName(c.purpose).toLowerCase()}.`, { kind: 'consent', admin: admin.id });
 }
 /** One word is enough, through any channel. Everything that waits is cancelled, on every channel. */
 export function optOut(person, { reason = 'They asked us to stop', admin = null } = {}) {
@@ -206,16 +206,16 @@ export function pause(person, on, admin) {
 }
 
 // ---- Meetings
-/** Whether a member of staff is free, over booked calls and meetings together. A call that nobody hosts keeps everyone busy. */
-export function hostFree(host, starts, minutes, { call = 0, meeting = 0 } = {}) {
+/** Whether a member of staff is free: no meeting here, and nothing in their own calendar. */
+export function hostFree(host, starts, minutes, { meeting = 0 } = {}) {
   const a = Date.parse(starts), b = a + minutes * 60e3, near = new Date(a - 864e5).toISOString(), end = new Date(b).toISOString();
-  return ![...all("SELECT starts,minutes FROM sales_calls WHERE status='booked' AND id<>? AND (host=? OR host IS NULL) AND starts>? AND starts<?", call, host, near, end), ...all("SELECT starts,minutes FROM crm_meetings WHERE status='booked' AND id<>? AND host=? AND starts>? AND starts<?", meeting, host, near, end), ...all('SELECT starts,(julianday(ends)-julianday(starts))*1440 minutes FROM meeting_busy WHERE admin_id=? AND starts<? AND ends>?', host, end, new Date(a).toISOString())].some((x) => Date.parse(x.starts) < b && Date.parse(x.starts) + x.minutes * 60e3 > a);
+  return ![...all("SELECT starts,minutes FROM crm_meetings WHERE status='booked' AND id<>? AND host=? AND starts>? AND starts<?", meeting, host, near, end), ...all('SELECT starts,(julianday(ends)-julianday(starts))*1440 minutes FROM meeting_busy WHERE admin_id=? AND starts<? AND ends>?', host, end, new Date(a).toISOString())].some((x) => Date.parse(x.starts) < b && Date.parse(x.starts) + x.minutes * 60e3 > a);
 }
 export function bookMeeting({ person, deal, host, starts, minutes, topic, place }, admin) {
   return whole(() => {
     if (!starts || starts < now()) wrong('Choose a day and time in the future.'); if (!(minutes >= 10 && minutes <= 480)) wrong('A meeting takes 10 to 480 minutes.');
     if (!one('SELECT 1 FROM admins WHERE id=? AND disabled=0', host)) wrong('Choose who holds the meeting.');
-    if (!hostFree(host, starts, minutes)) wrong('That person already has a call or meeting at that time.', 409);
+    if (!hostFree(host, starts, minutes)) wrong('That person already has a meeting at that time.', 409);
     const n = id(run('INSERT INTO crm_meetings(person_id,deal_id,host,starts,minutes,topic,place,created) VALUES(?,?,?,?,?,?,?,?)', person, deal, host, starts, minutes, clip(topic), clip(place, 400), now()));
     event(person, `Meeting planned for ${starts.slice(0, 16).replace('T', ' ')} UTC.${topic ? ` About: ${clip(topic)}` : ''}`, { deal, kind: 'meeting', admin: admin.id }); return n;
   });
@@ -336,6 +336,11 @@ export function compare() {
 }
 export function copyOver(admin) { return whole(() => { copyUnsubscribed(); syncLeads({ force: true }); const c = compare(); audit(admin, 'Copied enquiries to customer records', c.rows.map((r) => `${r.name} ${r.before}/${r.after}`).join(', ')); return c; }); }
 export function switchOver(admin) { const c = copyOver(admin); if (!c.ok) wrong('The counts differ, so nothing was switched. Look at the lines marked below.', 409); setSetting('crm_on', '1'); audit(admin, 'Switched to customer records'); return c; }
+/** At a start: one list of people instead of two. The old enquiries are copied, and the switch happens only when every line matches. Otherwise a sales manager looks at the differences. */
+export function joinLists() {
+  if (switched()) return true;
+  try { switchOver(null); return true; } catch (e) { console.error('Enquiries were not joined with the customer records:', e.message); return false; }
+}
 
 // ---- A copy of someone's information, and forgetting them
 const peopleOf = (email, customer) => all('SELECT DISTINCT p.* FROM crm_people p LEFT JOIN crm_points t ON t.person_id=p.id WHERE (t.kind=\'email\' AND t.code=?) OR (p.customer_id IS NOT NULL AND p.customer_id=?)', email ? codeOf('email', email) : '', customer ?? -1);

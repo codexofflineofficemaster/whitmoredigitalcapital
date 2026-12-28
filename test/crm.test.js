@@ -2,9 +2,9 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { start } from './sales-helper.js';
-const t = await start('crm'), { one, all, run, setting, now } = t;
+const t = await start('crm'), { one, run, setting, now } = t;
 await (await import('./licence-helper.js')).openEverywhere();
-const C = await import('../src/crm.js'), S = await import('../src/sales.js'), K = await import('../src/calls.js'), W = await import('../src/crm-web.js');
+const C = await import('../src/crm.js'), S = await import('../src/sales.js'), W = await import('../src/crm-web.js');
 const boss = t.staff('Bea', [], 'super'), mia = t.staff('Mia', ['sales', 'sales_manage']), sam = t.staff('Sam', ['sales']), eve = t.staff('Eve', ['sales']);
 after(t.stop);
 const ago = (d) => new Date(Date.now() - d * 864e5).toISOString(), ahead = (h) => { const d = new Date(Date.now() + h * 36e5); d.setUTCMinutes(0, 0, 0); return d.toISOString(); };
@@ -17,10 +17,14 @@ test('the old enquiries are copied, compared line by line and switched, without 
   const id = one("SELECT id FROM sales_leads WHERE email='anna@example.test'").id; run("INSERT INTO contacts(email,source,created,unsubscribed) VALUES('cy@example.test','news',?,1)", now()); S.addTask(id, 'Call Anna', ago(1), sam.id); assert.ok(a !== b && b !== c);
   assert.equal((await sam.go('/admin/crm/move')).status, 403); const page = await mia.go('/admin/crm/move', { do: 'copy' }); assert.equal(page.status, 200); assert.ok(!page.text.includes('Differs')); assert.equal(C.switched(), false);
   const n = () => ['crm_people', 'crm_deals', 'crm_events', 'crm_tasks', 'crm_refs'].map((x) => one(`SELECT count(*) n FROM ${x}`).n), first = n(); await mia.go('/admin/crm/move', { do: 'copy' }); assert.deepEqual(n(), first, 'a second copy adds nothing'); assert.equal(first[0], 3);
-  assert.equal((await mia.go('/admin/crm/move', { do: 'switch' })).to, '/admin/crm?ok=1'); assert.ok(C.switched());
+  assert.equal((await mia.go('/admin/crm/move', { do: 'switch' })).to, '/admin/crm/deals?ok=1'); assert.ok(C.switched());
   const anna = one("SELECT * FROM crm_people WHERE name='Anna Apfel'"), d = C.openDeal(anna.id); assert.equal(d.line, 'loans'); assert.equal(d.owner_id, sam.id); assert.ok(C.getPerson(one("SELECT id FROM crm_people WHERE name='Cy Closed'").id).opted_out); assert.equal(one("SELECT country FROM crm_people WHERE name='Ben Berg'").country, 'FR');
   assert.equal((await sam.go(`/admin/sales/${id}`)).to, `/admin/crm/people/${anna.id}`); assert.equal((await sam.go('/admin/sales')).to, '/admin/crm/deals');
   lead({ email: 'new@example.test', name: 'Nia New' }); C.syncLeads(); assert.ok(one("SELECT 1 FROM crm_people WHERE name='Nia New'"), 'later enquiries arrive too');
+});
+test('one daily page shows follow-ups with a button, and the overview shows them too', async () => {
+  const p = one("SELECT * FROM crm_people WHERE name='Anna Apfel'"); C.addTask(p.id, 'Send Anna the fees', ago(1), { owner: sam.id }); for (const u of ['/admin/today', '/admin']) assert.match((await sam.go(u)).text, /Send Anna the fees/, u);
+  const id = one("SELECT id FROM crm_tasks WHERE title='Send Anna the fees'").id; assert.equal((await sam.go(`/admin/crm/tasks/${id}`, { back: '/admin/today' })).to, '/admin/today'); assert.ok(!(await sam.go('/admin/today')).text.includes('Send Anna the fees')); assert.equal(C.joinLists(), true);
 });
 test('the same contact is found again; the same address with another name waits for a person', async () => {
   const sheet = 'name,email,phone,company,country\nOla Orr,ola@example.test,,Orr Ltd,Germany\nOLA ORR,ola@example.test,,,\nBad Row,,,,\nZed Zoo,zed@example.test,,,Atlantis\n', v = { source: 'Sample list', line: 'company', audience: 'company', sheet };
@@ -51,17 +55,17 @@ test('meeting, handover and a first deposit: one customer, counted once', async 
   assert.equal(S.becameCustomer({ customerId: c }), true); assert.equal(S.becameCustomer({ customerId: c }), false); C.syncLeads(); C.syncLeads();
   assert.equal(C.getDeal(p.deal).stage, 'customer'); assert.equal(one("SELECT count(*) n FROM crm_moves WHERE deal_id=? AND stage='customer'", p.deal).n, 1); assert.match((await mia.go(url)).text, /Handed over to Mia/);
 });
-test('two members of staff can each have a call at the same time', () => {
-  assert.equal(typeof K.hosts, 'function'); const at = ahead(50); run("INSERT INTO sales_calls(lead_id,zone,starts,minutes,status,host,created) SELECT id,'Europe/Berlin',?,30,'booked',?,? FROM sales_leads LIMIT 1", at, sam.id, now());
-  assert.equal(C.hostFree(sam.id, at, 30), false); assert.equal(C.hostFree(eve.id, at, 30), true); assert.throws(() => run("INSERT INTO sales_calls(lead_id,zone,starts,minutes,status,host,created) SELECT id,'Europe/Berlin',?,30,'booked',?,? FROM sales_leads LIMIT 1", at, sam.id, now()));
+test('two members of staff can each have a meeting at the same time, and nobody has two', () => {
+  const p = one("SELECT id FROM crm_people WHERE name='Hal Hand'").id, at = ahead(50), plan = (who) => C.bookMeeting({ person: p, deal: null, host: who.id, starts: at, minutes: 30 }, mia); plan(sam);
+  assert.equal(C.hostFree(sam.id, at, 30), false); assert.equal(C.hostFree(eve.id, at, 30), true); plan(eve); assert.throws(() => plan(sam), /already has a meeting/);
 });
 test('every page opens, an export needs a manager and a reason, and saved views stay private', async () => {
   const p = one("SELECT id FROM crm_people WHERE name='Hal Hand'").id, firm = one('SELECT id FROM crm_companies').id;
-  for (const u of ['', '/deals', '/deals?view=list', '/deals?line=loans&owner=none&q=a&stage=new', '/people', '/people?q=hal@example.test', `/people/${p}`, `/people/${p}?check=email&deal=${one('SELECT id FROM crm_deals WHERE person_id=?', p).id}`, '/new', '/companies', `/companies/${firm}`, '/calendar', '/calendar?week=2027-03-28', '/duplicates', '/import', '/move']) { const r = await mia.go(`/admin/crm${u}`); assert.equal(r.status, 200, `${u} ${r.to || ''}`); assert.ok(!/undefined|\[object/.test(r.text), u); }
-  for (const u of ['', '/deals', '/people', '/companies', '/calendar']) assert.equal((await sam.go(`/admin/crm${u}`)).status, 200, u); for (const u of ['/duplicates', '/import']) assert.equal((await sam.go(`/admin/crm${u}`)).status, 403, u);
+  assert.equal((await mia.go('/admin/crm')).to, '/admin/crm/deals'); for (const u of ['/deals', '/deals?view=list', '/deals?line=loans&owner=none&q=a&stage=new', '/people', '/people?q=hal@example.test', `/people/${p}`, `/people/${p}?check=email&deal=${one('SELECT id FROM crm_deals WHERE person_id=?', p).id}`, '/new', '/companies', `/companies/${firm}`, '/calendar', '/calendar?week=2027-03-28', '/duplicates', '/import', '/move']) { const r = await mia.go(`/admin/crm${u}`); assert.equal(r.status, 200, `${u} ${r.to || ''}`); assert.ok(!/undefined|\[object/.test(r.text), u); }
+  for (const u of ['/deals', '/people', '/companies', '/calendar']) assert.equal((await sam.go(`/admin/crm${u}`)).status, 200, u); for (const u of ['/duplicates', '/import']) assert.equal((await sam.go(`/admin/crm${u}`)).status, 403, u);
   assert.equal((await sam.go('/admin/crm/export', { reason: 'I want it' })).status, 403); assert.equal((await mia.go('/admin/crm/export', { reason: '' })).status, 400); assert.match((await mia.go('/admin/crm/export', { reason: 'Yearly review' })).text, /Hal Hand/); assert.ok(one("SELECT 1 FROM audit WHERE action='Exported deals' AND who='Mia'"));
   await sam.go('/admin/crm/views', { name: 'My loans', query: 'line=loans&evil=1' }); assert.match((await sam.go('/admin/crm/deals')).text, /line=loans">My loans/); assert.ok(!(await eve.go('/admin/crm/deals')).text.includes('My loans'));
-  assert.equal((await boss.go('/admin/settings')).status, 200); assert.equal((await mia.go('/admin/calls')).status, 200);
+  assert.equal((await boss.go('/admin/settings')).status, 200); assert.equal((await mia.go('/admin/meetings')).status, 200);
 });
 test('a record can be saved, exported for its owner and deleted, and does not come back', async () => {
   const p = one("SELECT * FROM crm_people WHERE name='Anna Apfel'"), url = `/admin/crm/people/${p.id}`; assert.equal((await sam.go(url, { do: 'save', name: 'Anna Apfel', country: 'DE', audience: 'private', zone: 'Nowhere' })).status, 400); assert.equal((await sam.go(url, { do: 'save', name: 'Anna Apfel', country: 'DE', audience: 'private', zone: 'Europe/Berlin', company: 'Apfel GmbH' })).status, 303);

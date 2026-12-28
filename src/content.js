@@ -10,13 +10,16 @@ import { addSwitch } from './go-live.js';
 import { tellTeam } from './tickets.js';
 import { anchor } from './html.js';
 import { askFor } from './ai-roles.js';
+import { guideTopics } from './guides.js';
 import { SITE_URL } from './env.js';
+import { on } from './signals.js';
+import { draftWebinar, getWebinar } from './webinars.js';
 
 const wrong = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
 /** made: what happens when the item is due. */
 export const KINDS = {
   page: { name: 'Landing page', made: 'It opens on the website.' }, post: { name: 'Social post', made: 'It goes to the network.' }, guide: { name: 'Guide', made: 'It opens in the learning centre.' },
-  newsletter: { name: 'Newsletter', made: 'A draft is made under Newsletters. A person sends it there.' }, webinar: { name: 'Webinar', byHand: true, made: 'A person sets it up under Webinars and adds the link here.' }, video: { name: 'Video', byHand: true, made: 'A person uploads it and adds the link here.' },
+  newsletter: { name: 'Newsletter', made: 'A draft is made under Newsletters. A person sends it there.' }, webinar: { name: 'Webinar', byHand: true, made: 'It is set up under Webinars with the approved words. The date, the link and the state here follow it.' }, video: { name: 'Video', byHand: true, link: true, made: 'A person uploads it and adds the link here.' },
 };
 export const STAGES = { idea: 'Idea', review: 'Waits for approval', approved: 'Approved', scheduled: 'Scheduled', sending: 'Being sent', published: 'Published', unknown: 'Not known whether it arrived', stopped: 'Held back', withdrawn: 'Taken down' };
 addSwitch({ key: 'social_on', name: 'Social posts', service: 'outreach', ready: () => (anyReal(true) ? '' : 'No real social network is connected yet, only the practice ones.'), isOn: () => setting('social_on') === '1', set: (on) => setSetting('social_on', on ? '1' : '0') });
@@ -123,15 +126,16 @@ export function problems(x, { save = false, at = now(), actor } = {}) {
 export function schedule(id, at, admin) {
   const x = getItem(id) || wrong('That item does not exist.', 404), when = at || now();
   if (Number.isNaN(Date.parse(when))) wrong('Check the date and time.');
+  if (x.kind === 'webinar' && x.ref) wrong('Change the time under Webinars, so that everyone with a place is told.', 409);
   if (KINDS[x.kind].byHand) { run('UPDATE content_items SET publish_at=?,updated=? WHERE id=?', new Date(when).toISOString(), now(), x.id); return; }
   if (!['approved', 'scheduled', 'stopped'].includes(stage(x)) && !(x.state === 'withdrawn' && x.kind === 'page')) wrong(x.state === 'open' ? 'A second person has to approve the words first.' : 'This is already out, or on its way.', 409);
   if (!liveCopy(x.copy)) wrong('A second person has to approve the words first.', 409);
   const { list } = problems(x, { save: true, actor: { kind: 'person', id: admin.id } }); if (list.length) wrong(`Not possible yet. ${list.map((r) => r.reason).join(' ')}`, 409);
   run("UPDATE content_items SET state='scheduled',publish_at=?,why=NULL,updated=? WHERE id=?", new Date(when).toISOString(), now(), x.id); audit(admin, 'Scheduled content', `${x.title}, ${new Date(when).toISOString()}`);
 }
-/** For a video or a webinar, which a person puts up. */
+/** For a video, which a person puts up. */
 export function doneByHand(id, link, admin) {
-  const x = getItem(id); if (!x || !KINDS[x.kind].byHand) wrong('This is not published by hand.', 409);
+  const x = getItem(id); if (!x || !KINDS[x.kind].link) wrong('This is not published by hand.', 409);
   if (!liveCopy(x.copy)) wrong('A second person has to approve the words first.', 409);
   if (!isLink(String(link || '')) && !String(link || '').startsWith(`${SITE_URL}/`)) wrong('Add the https:// link.');
   run("UPDATE content_items SET state='published',link=?,publish_at=coalesce(publish_at,?),updated=? WHERE id=?", String(link).slice(0, 500), now(), now(), x.id); audit(admin, 'Published content', x.title);
@@ -139,7 +143,11 @@ export function doneByHand(id, link, admin) {
 export async function takeDown(id, admin) {
   const x = getItem(id); if (!x || !['scheduled', 'published', 'unknown', 'stopped'].includes(x.state)) wrong('There is nothing to take down.', 409);
   if (x.state === 'scheduled' || x.state === 'stopped') { run("UPDATE content_items SET state='open',why=NULL,updated=? WHERE id=? AND state=?", now(), x.id, x.state); audit(admin, 'Took content off the schedule', x.title); return; }
-  const why = { guide: 'The guide itself is still under Articles. Hide it there.', newsletter: 'The draft or sent email is still under Newsletters.', video: 'Take it down where it was put up.', webinar: 'Cancel it under Webinars.' }[x.kind] || null;
+  const from = made(x), why = { video: 'Take it down where it was put up.' }[x.kind] || null;
+  if (x.kind === 'webinar' && from?.live) wrong('Cancel it under Webinars, so that everyone with a place is told.', 409);
+  if (x.kind === 'newsletter' && from?.sent) wrong('This newsletter has been sent, so it cannot be taken back.', 409);
+  if (x.kind === 'guide' && from) run("UPDATE articles SET status='draft',updated=? WHERE id=?", now(), Number(x.ref));
+  if (x.kind === 'newsletter' && from) run("UPDATE newsletters SET status='draft',send_at=NULL,updated=? WHERE id=? AND status<>'sent'", now(), Number(x.ref));
   if (x.kind === 'post') try { await call(x.network, 'remove', [`content-${x.id}`], { always: true }); } catch (e) { run('UPDATE content_items SET why=?,updated=? WHERE id=?', `Not taken down: ${e.message} Try again, or delete it on ${networkName(x.network)}.`, now(), x.id); wrong(`${networkName(x.network)} did not take it down. Try again, or delete it there.`, 502); }
   run("UPDATE content_items SET state='withdrawn',why=?,updated=? WHERE id=?", why, now(), x.id); audit(admin, 'Took content down', x.title);
 }
@@ -158,9 +166,45 @@ async function send(x, at) {
     if (!run("UPDATE content_items SET state='sending',updated=? WHERE id=? AND state='scheduled'", now(), x.id).changes) return null;
     try { return end('published', null, String(await call(x.network, 'publish', [`content-${x.id}`, { text: c.text, link: null, countries: x.countries }]))); } catch (e) { return e.waits ? end('scheduled') : end(e.refused ? 'stopped' : 'unknown', String(e.message).slice(0, 300)); }
   }
-  if (x.kind === 'guide') { const [first, ...rest] = body.split('\n\n'); run("INSERT INTO articles(slug,title,summary,topic,body,status,updated) VALUES(?,?,?,'Basics',?,'published',?)", freeSlug(anchor(headline)), headline, first.slice(0, 300), rest.join('\n\n') || first, now()); return end('published'); }
-  if (x.kind === 'newsletter') { const id = run("INSERT INTO newsletters(subject,body,status,created,updated) VALUES(?,?,'draft',?,?)", headline.slice(0, 150), body, now(), now()).lastInsertRowid; return end('published', 'The draft is under Newsletters. A person sends it there.', String(id)); }
+  if (x.kind === 'guide') { const [first, ...rest] = body.split('\n\n'), id = run("INSERT INTO articles(slug,title,summary,topic,body,status,updated,published) VALUES(?,?,?,'Basics',?,'published',?,?)", freeSlug(anchor(headline)), headline, first.slice(0, 300), rest.join('\n\n') || first, now(), now()).lastInsertRowid; return end('published', null, String(id)); }
+  if (x.kind === 'newsletter') { const id = run("INSERT INTO newsletters(subject,body,status,created,updated) VALUES(?,?,'draft',?,?)", headline.slice(0, 150), body, now(), now()).lastInsertRowid; return end('published', null, String(id)); }
   return end('published');
+}
+
+// ---- What an item became
+/** The article, newsletter or webinar behind an item, and how it stands now. The record itself is the truth; the calendar follows it. */
+export function made(x) {
+  if (!x.ref) return null;
+  if (x.kind === 'guide') { const a = one('SELECT id,slug,status FROM articles WHERE id=?', Number(x.ref)); return a && { name: 'the article', url: `/admin/articles/${a.id}`, perm: 'content', live: a.status === 'published', state: a.status === 'published' ? 'On the website' : 'Hidden' }; }
+  if (x.kind === 'newsletter') { const n = one('SELECT * FROM newsletters WHERE id=?', Number(x.ref)); return n && { name: 'the newsletter', url: `/admin/newsletters/${n.id}`, perm: 'contacts', live: n.status !== 'draft', sent: n.status === 'sent', at: n.sent_at || n.send_at, state: { draft: 'A draft. A person sends it', scheduled: 'Waits to be sent', sent: `Sent to ${n.recipients} people` }[n.status] }; }
+  if (x.kind === 'webinar') { const w = getWebinar(x.ref); return w && { name: 'the webinar', url: `/admin/webinars/${w.id}`, perm: 'sales', live: w.status === 'open', at: w.starts, link: `${SITE_URL}/webinars/${w.slug}`, state: { draft: 'A draft', open: 'On the website', cancelled: 'Cancelled' }[w.status] }; }
+  return null;
+}
+export const fromCalendar = (kind, id) => read(one('SELECT * FROM content_items WHERE kind=? AND ref=?', kind, String(id)));
+function follow(kind, id) {
+  const x = fromCalendar(kind, id), m = x && made(x); if (!x) return;
+  const to = (state, why = null) => run('UPDATE content_items SET state=?,why=?,publish_at=coalesce(?,publish_at),link=?,updated=? WHERE id=?', state, why, m?.at ?? null, m?.live && m.link ? m.link : null, now(), x.id);
+  if (!m) { run("UPDATE content_items SET ref=NULL,state='open',link=NULL,why=?,updated=? WHERE id=?", 'What was made from it has been deleted.', now(), x.id); return; }
+  if (kind === 'newsletter' ? m.live || x.state !== 'withdrawn' : m.live) to('published');
+  else if (kind === 'newsletter') to('withdrawn');
+  else if (kind === 'webinar') to(m.state === 'Cancelled' ? 'withdrawn' : 'open', m.state === 'Cancelled' ? 'The webinar was cancelled.' : null); else to('withdrawn', 'The article is hidden.');
+}
+for (const [signal, kind] of [['article', 'guide'], ['newsletter', 'newsletter'], ['webinar', 'webinar']]) on(signal, (id) => follow(kind, id));
+/** Turns the approved words into a draft under Webinars, where the speaker, the time and the link are added. */
+export function setUpWebinar(id, admin) {
+  const x = getItem(id); if (x?.kind !== 'webinar' || made(x)) wrong('This webinar is already set up.', 409);
+  const c = liveCopy(x.copy) || wrong('A second person has to approve the words first.', 409), { headline, body } = words(c.text, x);
+  const w = draftWebinar({ title: headline.slice(0, 120), about: body, starts: x.publish_at });
+  run('UPDATE content_items SET ref=?,why=NULL,updated=? WHERE id=?', String(w), now(), x.id); audit(admin, 'Set up a webinar from the content calendar', x.title); return w;
+}
+/** Webinars, newsletters and the weekly guide that were made without the calendar, so that the month shows everything. */
+export function alsoPlanned() {
+  const free = (kind, col) => `NOT EXISTS(SELECT 1 FROM content_items i WHERE i.kind='${kind}' AND i.ref=CAST(${col} AS TEXT))`, [topic] = setting('guide_weekly') === '1' ? guideTopics() : [], next = Number(setting('guide_next'));
+  return [
+    ...all(`SELECT * FROM sales_webinars w WHERE status<>'cancelled' AND ${free('webinar', 'w.id')}`).map((w) => ({ kind: 'webinar', at: w.starts, title: w.title, state: w.status === 'open' ? 'On the website' : 'A draft', url: `/admin/webinars/${w.id}`, perm: 'sales' })),
+    ...all(`SELECT * FROM newsletters n WHERE status<>'draft' AND ${free('newsletter', 'n.id')}`).map((n) => ({ kind: 'newsletter', at: n.sent_at || n.send_at, title: n.subject, state: n.status === 'sent' ? 'Sent' : 'Scheduled', url: `/admin/newsletters/${n.id}`, perm: 'contacts' })),
+    ...(topic ? [{ kind: 'guide', at: new Date(Math.max(next, Date.now())).toISOString(), title: topic, state: 'The weekly guide that AI writes', url: '/admin/articles', perm: 'content' }] : []),
+  ];
 }
 let busy = false;
 /** Runs every minute. */

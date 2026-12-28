@@ -84,7 +84,7 @@ export async function msFinish(admin, q) {
 
 // ---- Mail
 const build = nodemailer.createTransport({ streamTransport: true, buffer: true, newline: 'windows' });
-export const msTransport = { async sendMail(m) { const { message } = await build.sendMail(m); await graph('/me/sendMail', { method: 'POST', headers: { 'content-type': 'text/plain' }, body: message.toString('base64') }); } };
+export const msTransport = { async sendMail(m) { const { message } = await build.sendMail(m); try { await pass(); } catch (e) { e.unsent = true; throw e; } await graph('/me/sendMail', { method: 'POST', headers: { 'content-type': 'text/plain' }, body: message.toString('base64') }); } };
 /** Hands over each new email once. Mail from before the connection is left alone. */
 export async function msPoll(take) {
   // Looks ten minutes back, because mail can be filed a little out of order. `mail_seen` stops repeats.

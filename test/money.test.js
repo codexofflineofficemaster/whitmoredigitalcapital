@@ -67,11 +67,11 @@ const fund = async (c, paid = '0.0025') => { const d = await m.createDeposit(c.i
 test('the key is saved only when NOWPayments accepts it, and is never shown', async () => {
   const c = customer('zoe'), top = session('admin', boss), at = '/admin/money';
   assert.match(await (await go('/account/wallet', c.cookie)).text(), /Whitmore has no deposit address yet/);
-  assert.equal((await go(`${at}/rules`, top, { on: '1', two_person: '1' })).status, 400, 'cannot be on without a key');
+  assert.equal((await go('/admin/go-live', top, { do: 'start', key: 'money_on' })).status, 409, 'cannot be on without a key');
   assert.equal((await go(`${at}/connection`, session('admin', ann), { key: KEY })).status, 403);
   assert.equal((await go(`${at}/connection`, top, { key: 'a-wrong-key-123' })).status, 502); assert.equal(setting('nowpayments_key'), '');
   assert.equal((await go(`${at}/connection`, top, { key: KEY, ipn: SECRET })).status, 303);
-  assert.equal((await go(`${at}/rules`, top, { on: '1', two_person: '1' })).status, 303);
+  assert.equal((await go('/admin/go-live', top, { do: 'start', key: 'money_on' })).status, 303);
   const page = await (await go(at, top)).text();
   assert.match(page, /saved and accepted/); assert.match(page, /\$0\.53/); assert.match(page, /\$12\.40/); assert.ok(!page.includes(KEY) && !page.includes(SECRET));
   assert.ok(!JSON.stringify(all('SELECT * FROM settings')).includes(KEY)); assert.ok(!JSON.stringify(all('SELECT * FROM audit')).includes(KEY));
@@ -220,8 +220,8 @@ test('cancelling and rejecting return the money, and one person can do both step
   m.reviewWithdrawal(ann, id, 'reject', 'Address belongs to an exchange'); assert.deepEqual(have(c.id), ['250000', '0']);
   assert.throws(() => m.saveRules(ann, { two_person: '0' }), /super admin/);
   assert.equal((await go('/admin/money/rules', session('admin', ann), { two_person: '0' })).status, 403);
-  m.saveRules(boss, { on: '1', two_person: '0' }); id = ask(); m.reviewWithdrawal(ann, id, 'approve'); m.reviewWithdrawal(ann, id, 'complete', 'b'.repeat(64));
-  m.saveRules(boss, { on: '1', two_person: '1' }); assert.deepEqual(have(c.id), ['150000', '0']);
+  m.saveRules(boss, { two_person: '0' }); id = ask(); m.reviewWithdrawal(ann, id, 'approve'); m.reviewWithdrawal(ann, id, 'complete', 'b'.repeat(64));
+  m.saveRules(boss, { two_person: '1' }); assert.deepEqual(have(c.id), ['150000', '0']);
   assert.ok(!all('SELECT detail FROM audit').some((x) => x.detail.includes(SECRET)));
 });
 
@@ -232,7 +232,7 @@ test('deposits are open to every customer with two-step login, and close again w
   assert.throws(() => m.requestWithdrawal(c.id, 'BTC:bitcoin', '1', BTC, randomUUID()), /two-step login/);
   const holder = customer('ivan'); await fund(holder);
   const pending = await m.createDeposit(holder.id, 'BTC:bitcoin', '100', randomUUID());
-  m.saveRules(boss, { on: '0', two_person: '1' });
+  setSetting('money_on', '0');
   assert.match(await (await go('/account/wallet', c.cookie)).text(), /Whitmore has no deposit address yet/);
   assert.equal((await go('/account/wallet/deposit', c.cookie)).status, 404);
   assert.match(await (await go('/account/wallet', holder.cookie)).text(), /0\.0025/);
@@ -241,12 +241,12 @@ test('deposits are open to every customer with two-step login, and close again w
   change(pending, 'finished', '0.001'); run('UPDATE money_deposits SET checked=0 WHERE id=?', pending.id); await m.refreshDue();
   assert.deepEqual(have(holder.id), ['350000', '0']);
   m.requestWithdrawal(holder.id, 'BTC:bitcoin', '0.001', BTC, randomUUID());
-  m.saveRules(boss, { on: '1', two_person: '1' });
+  setSetting('money_on', '1');
 });
 
 test('real money needs an admin with two-step login', () => {
   const c = customer('jane'), none = Number(run("INSERT INTO admins(email,name,role,perms,created) VALUES('no2@example.test','no2','super','[]',?)", now()).lastInsertRowid);
-  assert.throws(() => m.saveRules(none, { on: '1' }), /two-step/); assert.ok(c);
+  assert.throws(() => m.saveRules(none, { two_person: '1' }), /two-step/); assert.ok(c);
   setSetting('admin_2fa', '0'); assert.throws(() => m.reviewWithdrawal(boss, randomUUID(), 'approve'), /two-step/); setSetting('admin_2fa', '1');
 });
 

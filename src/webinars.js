@@ -7,6 +7,14 @@ import { touch } from './sources.js';
 
 export const getWebinar = (id) => one('SELECT * FROM sales_webinars WHERE id=?', Number(id) || 0);
 export const bySlug = (slug) => one("SELECT * FROM sales_webinars WHERE slug=? AND status<>'draft'", slug);
+/** A free address made from the title. */
+export function webinarSlug(title) {
+  const base = title.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'webinar'; let slug = base;
+  for (let i = 2; one('SELECT 1 FROM sales_webinars WHERE slug=?', slug) || slug === 'place'; i++) slug = `${base}-${i}`;
+  return slug;
+}
+/** A draft that still needs a speaker and, if none was planned, a time. */
+export const draftWebinar = ({ title, about, starts }) => Number(run("INSERT INTO sales_webinars(slug,title,speaker,about,minutes,starts,status,created) VALUES(?,?,'',?,45,?,'draft',?)", webinarSlug(title), title, about, starts || new Date(Date.now() + 14 * 864e5).toISOString(), now()).lastInsertRowid);
 const over = (w) => Date.parse(w.starts) + w.minutes * 60e3 < Date.now();
 export const upcoming = () => all("SELECT * FROM sales_webinars WHERE status='open' ORDER BY starts").filter((w) => !over(w));
 export const past = () => all("SELECT * FROM sales_webinars WHERE status='open' ORDER BY starts DESC").filter(over);

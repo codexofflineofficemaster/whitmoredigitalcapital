@@ -109,6 +109,8 @@ export async function askDraft(id) {
   if (r.redirected) { location.href = '/admin/login'; throw new Error('Please log in again.'); }
   const d = await r.json().catch(() => ({ error: 'Something went wrong. Please try again.' })); if (!r.ok) throw new Error(d.error); return d.text;
 }
+/** Everything in the form, such as who answered when the page was opened and which questions this settles. */
+const sending = (form, act, text) => { const b = new URLSearchParams(new FormData(form)); b.set('do', act); b.set('message', text); return b; };
 // On admin pages, every box marked data-rich gets the buttons.
 for (const area of document.querySelectorAll('.admin textarea[data-rich]')) {
   const box = editor(area), form = area.form, ai = form.querySelector('[value=draft]'), pick = document.querySelector('#use-reply');
@@ -120,11 +122,12 @@ for (const area of document.querySelectorAll('.admin textarea[data-rich]')) {
     if (!area.value.trim()) { box.say('Write a message first.'); box.focus(); return; }
     const btn = e.submitter, was = btn.textContent; btn.disabled = true; btn.textContent = act === 'note' ? 'Saving...' : 'Sending...';
     try {
-      const r = await fetch(location.pathname, { method: 'POST', headers: { 'x-ajax': '1' }, body: new URLSearchParams({ do: act, message: area.value }) });
+      const r = await fetch(location.pathname, { method: 'POST', headers: { 'x-ajax': '1' }, body: sending(form, act, area.value) });
       if (r.redirected) { location.href = '/admin/login'; return; }
       const d = await r.json().catch(() => ({ error: 'Something went wrong. Please try again.' }));
       if (!r.ok || d.error) { box.say(d.error || 'Could not send.'); }
-      else { const th = document.querySelector('#thread'); if (th && d.thread != null) { th.innerHTML = d.thread; th.scrollIntoView({ block: 'end' }); } box.set(''); box.say(d.ok || 'Done.'); }
+      else if (d.reload) { box.set(''); location.assign(`${location.pathname}?ok=1`); return; } // Someone else answers now, or a question is settled: show the whole page again.
+      else { if (d.rev) for (const x of document.querySelectorAll('input[name=rev]')) x.value = d.rev; const th = document.querySelector('#thread'); if (th && d.thread != null) { th.innerHTML = d.thread; th.scrollIntoView({ block: 'end' }); } box.set(''); box.say(d.ok || 'Done.'); }
     } catch { box.say('Could not reach the server. Please try again.'); }
     btn.disabled = false; btn.textContent = was;
   });

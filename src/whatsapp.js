@@ -9,6 +9,7 @@ import { unmark } from '../public/format.js';
 import { sha, token as random } from './security.js';
 import { SITE_URL } from './env.js';
 import { report } from './health.js';
+import { tell } from './signals.js';
 import { plug, failed, marks, pieces, writer } from './channels.js';
 import { incoming, CHOICE } from './conversation.js';
 
@@ -46,18 +47,6 @@ async function post(address, text, buttons) {
     : { type: 'text', text: { body: text, preview_url: false } }) } });
   return d.messages?.[0]?.id;
 }
-/** Writes first, with a template that Meta approved. values fill {{1}}, {{2}} and so on. Whether we may is decided in outreach-gate.js. */
-export async function sendApproved(to, name, language, values) {
-  if (!ready()) throw Object.assign(new Error('WhatsApp is not connected.'), { refused: true });
-  try { return (await api(`${setting('whatsapp_phone')}/messages`, { body: { messaging_product: 'whatsapp', recipient_type: 'individual', to, type: 'template', template: { name, language: { code: language }, ...(values.length ? { components: [{ type: 'body', parameters: values.map((text) => ({ type: 'text', text })) }] } : {}) } } })).messages?.[0]?.id; } catch (e) {
-    // With a code, Meta answered and sent nothing. Without one, the message may have left.
-    if (e.code) { if (e.retry) e.later = 60e3; else e.refused = true; } if (e.account) report('whatsapp', e); throw e;
-  }
-}
-/** Later parts hear what happened to a message, and that someone wrote only STOP. */
-const listeners = { status: [], stop: [] };
-export const onStatus = (f) => { listeners.status.push(f); };
-export const onStop = (f) => { listeners.stop.push(f); };
 plug('whatsapp', {
   blocked: (t) => (!ready() ? 'WhatsApp is not connected, so this cannot be sent.' : Date.now() - Date.parse(t.heard || t.created) > DAY ? `WhatsApp only allows replies within 24 hours of the customer's last message.${t.email ? ' Write to them by email instead, under Tickets, Write to someone.' : ' Wait until they write again.'}` : ''),
   async send(t, m) {
@@ -84,11 +73,10 @@ function message(m, contacts) {
   const pressed = m.type === 'interactive' && m.interactive?.button_reply?.id, media = KINDS[m.type];
   const text = String((m.type === 'text' ? m.text?.body : media && m[m.type]?.caption) || '').trim();
   const command = pressed || (m.type === 'text' && WORD[text.toLowerCase().replace(/^\/|["'.!]/g, '')]) || '';
-  if (phone && m.type === 'text' && /^\W*stop\W*$/i.test(text)) for (const f of listeners.stop) f(phone);
+  if (phone && m.type === 'text' && /^\W*stop\W*$/i.test(text)) tell('stop', { phone });
   if (command) incoming(app, who, { command, reply: m.id }); else if (text || media) incoming(app, who, { text, kind: media || '', reply: m.id });
 }
 function status(s) {
-  for (const f of listeners.status) f(String(s.id), String(s.status));
   if (s.status !== 'failed') return;
   const m = one('SELECT * FROM messages WHERE ext=? AND sent=1', String(s.id)), e = s.errors?.[0] || {}, text = words(e.code, e.error_data?.details || e.title);
   if (e.code in ACCOUNT) report('whatsapp', text);
