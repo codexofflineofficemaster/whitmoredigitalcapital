@@ -11,6 +11,7 @@ const { checkClaims, checkOthers } = await import('../src/claims.js');
 const { REGIONS } = await import('../src/defaults.js');
 const { publicPages, search } = await import('../src/pages.js');
 const { RULES, CURRENCY, STANCES, slugOf } = await import('../src/countries.js');
+const { DRAFTS } = await import('../src/country-drafts.js');
 const T = await import('../src/tracking.js');
 const { invite } = await import('../src/admin.js');
 const { SITE_URL } = await import('../src/env.js');
@@ -64,6 +65,20 @@ test('countries: the team can write the rules with a source, and go back', async
   const { excluded, setBan } = await import('../src/markets.js'), why = { reason: 'The law changed, says the regulator.', source: 'https://regulator.example.test/notice' };
   setBan('QA', false, why, { id: 1, name: 'Admin', role: 'super' }); assert.equal(excluded('QA'), false); assert.match((await boss('/admin/countries')).text, /say different things for:<\/b> Qatar/);
   setBan('QA', true, why, { id: 1, name: 'Admin', role: 'super' }); assert.ok(!(await boss('/admin/countries')).text.includes('say different things'));
+});
+test('country drafts: every country without rules has one, only admin sees it, and saving it publishes it', async () => {
+  const c = client(), codes = Object.values(REGIONS).flat(), strip = (s) => s.replace(/&#?\w+;|['’]/g, '');
+  assert.deepEqual(Object.keys(DRAFTS).sort(), codes.filter((x) => !RULES[x]).sort());
+  for (const [x, d] of Object.entries(DRAFTS)) {
+    assert.ok(Object.hasOwn(STANCES, d.stance) && d.regulator && d.regulator.length <= 160 && d.rules.length <= 6000 && d.unsure.length, x); assert.deepEqual(checkOthers(d.regulator, d.rules), [], x);
+    assert.ok(d.sources.every(([n, u]) => n && !n.includes('|') && /^https:\/\/\S+$/.test(u)), x); assert.ok(d.sources.length || /no source/.test(d.unsure[0]), x);
+    const r = (await c(`/countries/${slugOf(x)}`)).text; assert.match(r, /have not checked the local rules/, x); assert.match(r, /noindex/, x); assert.ok(!strip(r).includes(strip(d.rules.slice(0, 60))), x);
+  }
+  assert.match((await boss('/admin/countries')).text, /57 drafts wait for review/); assert.match((await boss('/admin/countries/GE')).text, /This is a draft from/);
+  const d = DRAFTS.GE, v = { stance: d.stance, regulator: d.regulator, rules: d.rules, sources: d.sources.map((s) => s.join(' | ')).join('\n') };
+  assert.equal((await boss('/admin/countries/GE', v)).status, 400, 'not without reading the sources'); assert.equal((await boss('/admin/countries/GE', { ...v, read: '1' })).status, 302);
+  const r = (await c('/countries/georgia')).text; assert.ok(!r.includes('noindex') && !r.includes(d.unsure[0]) && r.includes('nbg.gov.ge')); assert.ok(!(await boss('/admin/countries/GE')).text.includes('This is a draft from'));
+  await boss('/admin/countries/GE', { do: 'reset' }); assert.match((await c('/countries/georgia')).text, /noindex/);
 });
 test('authors and reviewers: only confirmed people, never the same person, and a check ends when the text changes', async () => {
   const c = client(), p = { name: 'Test Writer', title: 'Accountant', qualifications: 'Example diploma, 2015', about: 'Writes about lending.', links: 'https://example.com/w', real: '1' };
