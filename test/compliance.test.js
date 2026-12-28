@@ -175,6 +175,8 @@ test('reserves and licences need what lets people check them', async () => {
   proof.save(who, 'licence', l, { ...words, scope: 'It covers deposits only.' }); proof.publish(who, l, true); let open = await (await go('/compliance')).text(); assert.match(open, /INV-1/); assert.match(open, /register\.example\/1/);
   M.recordLicence(M.readLicence({ ...sheet, evidence: 'https://register.example/2' }).value, top); open = await (await go('/compliance')).text(); assert.match(open, /register\.example\/2/, 'a new version of the record shows by itself');
   M.revokeLicence(M.licences()[0].id, top, 'It ended'); assert.equal((await go('/compliance')).status, 404, 'an ended licence is never shown');
+  const firm = proof.save(who, 'partner', 0, { role: 'Custodian', firm: 'Invented Custody', url: 'https://custody.example' }); proof.publish(who, firm, true);
+  assert.match(await (await go('/compliance')).text(), /Custodian: Invented Custody<\/h3><p><a href="https:\/\/custody\.example"/, 'role, name and website are enough'); proof.unpublish(who, firm);
   // Leaders were taken out. A record saved before that stays in the database, and nobody can open it.
   assert.throws(() => proof.save(who, 'leader', 0, { name: 'Invented Leader' }), /Unknown kind/);
   const old = Number(run("INSERT INTO proof_items(kind,data,status,published,created,updated) VALUES('leader',?,'published',?,?,?)", JSON.stringify({ name: 'Invented Leader' }), now(), now(), now()).lastInsertRowid);
