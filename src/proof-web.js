@@ -72,7 +72,8 @@ proofPages.get('/proof/file/:id', (req, res, next) => {
 export function proofAdmin(admin, show) {
   const url = '/admin/proof', may = need('proof'), slow = limit('proof', 200, 60, (r) => r.admin.id);
   const input = ([k, label, type, o = {}], d) => {
-    const opt = { ...o, value: d[k], optional: true };
+    // A draft may have gaps, so the browser never insists. The form says which boxes can stay empty when it is published.
+    const opt = { ...o, value: d[k], optional: true, hint: o.optional ? `Optional. ${o.hint || ''}`.trim() : o.hint };
     if (type === 'choice') return select(label, k, [['', 'Choose'], ...o.of.map((x) => [x, x])], d[k], o.hint);
     if (type === 'plan') return select(label, k, [['', 'Choose'], ...plans('invest', true).map((x) => [x.slug, x.name])], d[k], o.hint);
     if (type === 'licence') return h`${select(label, k, [['', 'Choose'], ...licences().filter((l) => l.state === 'active').map((l) => [l.id, `${plainName(l.country)}${l.region && `, ${l.region}`}: ${l.regulator}, ${l.number}`])], currentLicence(d[k])?.id ?? '', o.hint)}<p class="fine">Not in the list? A licence is added once, under <a href="/admin/licences">Licences</a>.</p>`;
