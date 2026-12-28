@@ -18,6 +18,7 @@ Each thing is kept in one place. Other pages show it and link to it, and never h
 | Keeping robots out of forms | Settings (`src/human.js`). The Cloudflare keys are entered once, and every public form and the chat use them | Every public form, System health |
 | What a role may do | `src/staff-roles.js` | Team |
 | One customer | `/admin/customers/:id` (`src/customer-web.js`) | Linked from money, investments, loans, identity checks, documents and the sales record |
+| Keys of the lead services | Lead services (`/admin/leads/services`), entered once | Find new customers, the page of a person |
 | Spending on adverts | `src/spend.js` | Where people come from, and Sales reports |
 | Who must get no marketing | The do-not-contact list (`src/suppression.js`) | Newsletters, email series, review requests, outreach |
 | How each connected service is doing | `src/system-state.js` | The overview and System health |

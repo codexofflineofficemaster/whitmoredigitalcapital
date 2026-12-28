@@ -4,7 +4,7 @@ import { start } from './sales-helper.js';
 const t = await start('roles'), { ROLES, access } = await import('../src/staff-roles.js'), { PERMS } = await import('../src/defaults.js');
 after(() => t.stop());
 const boss = t.staff('Boss', [], 'super'), saved = (email) => t.one('SELECT * FROM admins WHERE email=?', email);
-const PAGES = { sales: '/admin/crm/deals', sales_manage: '/admin/leads', tickets: '/admin/replies', customers: '/admin/customers', content: '/admin/pages', ads: '/admin/adverts', money: '/admin/money', loans: '/admin/loans', fraud: '/admin/fraud', rules: '/admin/licences', settings: '/admin/settings', audit: '/admin/activity', kyc_review: '/admin/verification', super: '/admin/team' };
+const PAGES = { sales: '/admin/crm/deals', sales_manage: '/admin/leads/costs', tickets: '/admin/replies', customers: '/admin/customers', content: '/admin/pages', ads: '/admin/adverts', money: '/admin/money', loans: '/admin/loans', fraud: '/admin/fraud', rules: '/admin/licences', settings: '/admin/settings', audit: '/admin/activity', kyc_review: '/admin/verification', super: '/admin/team' };
 // Compliance reads the adverts, because it approves their words.
 const SEES = { compliance: ['ads'] };
 

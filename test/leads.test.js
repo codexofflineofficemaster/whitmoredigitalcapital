@@ -12,7 +12,7 @@ const pick = async (source, kind, o = {}) => { const c = await L.search({ source
 
 let sample, register;
 test('nobody without the permission gets in, and without practice or terms there is nothing to search', async () => {
-  for (const u of ['', '/files', '/partners', '/costs', '/search/1']) assert.equal((await sam.go(`/admin/leads${u}`)).status, 403, u); assert.equal((await mia.go('/admin/supplier-terms')).status, 403);
+  const tim = t.staff('Tim', ['tickets']); for (const u of ['', '/services', '/files', '/partners', '/costs', '/search/1']) assert.equal((await tim.go(`/admin/leads${u}`)).status, 403, u); for (const u of ['/services', '/files', '/partners', '/costs']) assert.equal((await sam.go(`/admin/leads${u}`)).status, 403, u); assert.equal((await sam.go('/admin/leads')).status, 200, 'sales staff may search'); assert.equal((await mia.go('/admin/supplier-terms')).status, 403);
   assert.equal((await mia.go('/admin/leads/practice', {})).status, 303); await mia.go('/admin/leads/practice', {}); assert.equal(L.sources().length, 2, 'starting twice adds nothing');
   sample = L.sources().find((s) => s.kind === 'supplier').source; register = L.sources().find((s) => s.kind === 'register').source; assert.equal(setting('sourcing_on'), '0');
 });
@@ -30,7 +30,7 @@ test('an address check is shown, and an address that does not work blocks contac
   const { list, c } = await pick(sample, 'people', { country: 'FR' }); const [r] = await L.takeResults(c.id, [list[0].id], { want: ['email'] }, mia), p = C.getPerson(r.person), point = C.pointsOf(p.id).find((x) => x.kind === 'email');
   const html = (await mia.go(`/admin/crm/people/${p.id}`)).text; assert.match(html, /Check the email address with/); assert.equal((await mia.go(`/admin/leads/person/${p.id}`, { do: 'check', source: sample, point: point.id, key: 'c1' })).status, 303);
   assert.match((await mia.go(`/admin/crm/people/${p.id}`)).text, /it does not work/); assert.ok(codes(O.mayContact(C.openDeal(p.id).id, 'email')).includes('bad_address'));
-  assert.equal((await mia.go(`/admin/leads/person/${person('Tessa Marlow').id}`, { do: 'check', source: sample, point: point.id, key: 'c2' })).status, 404); assert.equal((await sam.go(`/admin/leads/person/${p.id}`, { do: 'fill', source: sample, want: 'email', key: 'c3' })).status, 403);
+  assert.equal((await mia.go(`/admin/leads/person/${person('Tessa Marlow').id}`, { do: 'check', source: sample, point: point.id, key: 'c2' })).status, 404); assert.equal((await t.staff('Tom', ['tickets']).go(`/admin/leads/person/${p.id}`, { do: 'fill', source: sample, want: 'email', key: 'c3' })).status, 403);
 });
 test('invented answers never go into the record of a real person', async () => {
   const real = C.addPerson({ name: 'Tessa Marlow', phone: '+44 20 7946 0001', country: 'GB', audience: 'adviser', source: 'Fair', line: 'partners' }); await assert.rejects(L.fillIn(real.id, sample, ['email'], 'x1', mia), /only works on practice records/);

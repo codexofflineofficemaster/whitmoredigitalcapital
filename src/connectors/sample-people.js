@@ -5,7 +5,8 @@ export default {
   key: 'sample-people', name: 'Practice supplier', kind: 'supplier', practice: true, can: ['companies', 'people', 'fill', 'check'],
   terms: { uses: ['companies', 'people', 'fill', 'check'], channels: { email: 'consent', linkedin: 'no' }, keep_days: 30, approval: 'Not needed. Every detail is invented.' },
   cost: (job) => (['fill', 'check'].includes(job) ? 1 : 0),
-  async search({ kind, country, words }) {
+  async search({ kind, country, ...asked }) {
+    const words = [asked.title, asked.company, asked.words].filter(Boolean).join(' ');
     if (kind === 'companies') return { rows: COMPANIES.filter((c) => (!country || c.country === country) && match(words, c.name, c.type)), credits: 0 };
     return { rows: PEOPLE.map(row).filter((p) => (!country || p.country === country) && match(words, p.name, p.company, p.job, p.type)), credits: 0 };
   },
