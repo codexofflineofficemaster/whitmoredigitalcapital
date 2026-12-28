@@ -20,6 +20,11 @@ export const SERVICES = {
   resend: { name: 'Resend', cold: false, optIn: true, dkim: ['resend'] },
 };
 export const service = () => { const key = Object.hasOwn(SERVICES, setting('sales_mail_provider')) ? setting('sales_mail_provider') : 'own'; return { key, ...SERVICES[key] }; };
+/** First emails to someone who never contacted us, from our own address: how many a day a super admin allows. 0 is none. */
+const firstMax = () => Math.min(20, Math.max(0, Math.floor(Number(setting('first_day_max'))) || 0));
+export const coldOk = () => !!service().cold || (service().key === 'own' && firstMax() > 0);
+/** Whether today's number of first emails from our own address is used up. */
+export const coldFull = () => service().key === 'own' && one("SELECT count(*) n FROM outreach_items i JOIN crm_people p ON p.id=i.person_id JOIN crm_deals d ON d.id=i.deal_id WHERE i.channel='email' AND i.purpose='sales' AND i.state IN ('sending','sent','unknown') AND coalesce(i.sent,i.updated)>? AND p.inbound IS NULL AND NOT EXISTS(SELECT 1 FROM consents c WHERE c.person_id=p.id AND c.channel='email' AND c.purpose=d.line AND c.withdrawn IS NULL)", new Date(Date.now() - 864e5).toISOString()).n >= firstMax();
 /** The address that sales emails come from. */
 export const sender = () => (service().key === 'own' ? ownRoutes()[0]?.from || '' : setting('sales_mail_from'));
 const root = new URL(SITE_URL).hostname.replace(/^www\./, '');
@@ -40,7 +45,7 @@ export function mailMissing() {
 const bySetting = (key, name, ready) => addSwitch({ key, name, service: 'outreach', ready, isOn: () => setting(key) === '1', set: (on) => setSetting(key, on ? '1' : '0') });
 bySetting('mail_on', 'Email follow-up', mailMissing);
 // This one asks for more, because cold email is off unless somebody wants it on purpose.
-bySetting('cold_on', 'Cold email', () => (setting('cold_wanted') !== '1' ? 'Nobody asked for it. A super admin can do that under Email campaigns, Sending.' : mailMissing() || (service().cold ? '' : `${service().name} does not allow emails to people who did not agree first.`)));
+bySetting('cold_on', 'Cold email', () => (setting('cold_wanted') !== '1' ? 'Nobody asked for it. A super admin can do that under Email campaigns, Sending.' : mailMissing() || (coldOk() ? '' : service().key === 'own' ? 'The number of first emails a day is 0. Change it under Email campaigns, Sending.' : `${service().name} does not allow emails to people who did not agree first.`)));
 
 /** Looks up the three public records. lookup is replaced in tests. */
 export async function checkDomain(domain = domainOf(sender()), lookup = resolveTxt) {
@@ -65,7 +70,9 @@ export function letter(item, person) {
   const text = getCopy(item.copy_id)?.text, l = readLetter(text), bad = letterProblem(text); if (bad) wrong(bad);
   const deal = one('SELECT line FROM crm_deals WHERE id=?', item.deal_id), yes = one("SELECT given,place FROM consents WHERE person_id=? AND channel='email' AND purpose=? AND withdrawn IS NULL ORDER BY id DESC LIMIT 1", person.id, deal?.line ?? ''), to = one('SELECT value FROM crm_points WHERE id=?', item.point_id)?.value; if (!to) wrong('The email address is gone.');
   const why = `This is an advertisement from ${setting('company_name')} about ${PRODUCTS[deal?.line]?.name.toLowerCase() || 'our services'}. ${yes ? `You receive it because you agreed to it on ${date(yes.given)} (${yes.place}).` : person.inbound ? 'You receive it because you contacted us.' : `You receive it because of your work. We have your address from: ${person.source}.`}`;
-  const m = compose({ subject: fill(l.subject, person).replace(/[\r\n]+/g, ' '), body: `Advertisement\n\n${fill(l.body, person)}`, why }, to);
+  // People can always tell whether a person or the assistant writes to them.
+  const signed_ = item.actor_kind === 'ai' ? `\n\nThis email was prepared by the AI assistant of ${setting('company_name')}, and a person on our team read it before it was sent. To talk to a person, simply answer this email.` : item.campaign == null && item.actor_id ? `\n\n${one('SELECT name FROM admins WHERE id=?', item.actor_id)?.name || ''}\n${setting('company_name')}` : '';
+  const m = compose({ subject: fill(l.subject, person).replace(/[\r\n]+/g, ' '), body: `Advertisement\n\n${fill(l.body, person)}${signed_}`, why }, to);
   if (!m.text.includes(why)) m.text = m.text.replace(/\nUnsubscribe: /, `\n${why}\nUnsubscribe: `);
   return { to, ...m, headers: { ...m.headers, 'Message-ID': `<wdc-${item.id}@${domainOf(sender()) || root}>` } };
 }

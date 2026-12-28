@@ -9,6 +9,9 @@
 | Licences, Go live, banned countries, approvals, wording and the stop button | `/admin/go-live`, `/admin/licences`, `/admin/bans`, `/admin/approvals`, `/admin/wording`, `/admin/outreach` | |
 | Lead sources, lists with consent, partners and supplier terms (see [lead-sourcing.md](lead-sourcing.md)) | `/admin/leads`, `/admin/supplier-terms` | |
 | Meetings: who handles what, calendars and notes (see [meetings.md](meetings.md)) | `/admin/meetings` | `/meeting/…`, a private link |
+| One email to one person (see [inbox-and-email.md](inbox-and-email.md)) | `/admin/crm/letters` | |
+| AI and the team: who is away, daily searches (see [automation-and-reports.md](automation-and-reports.md)) | `/admin/ai-team` | |
+| What to say about each product, and monthly goals | `/admin/handbook`, `/admin/goals` | |
 | Webinars | `/admin/webinars` | `/webinars` |
 | Reviews | `/admin/reviews` | `/reviews`, written at `/account/review` |
 | Channel report, tagged links, advertising spend | `/admin/channels` | |
@@ -31,7 +34,7 @@ A super admin gives each person a role under Team. Sales staff, sales managers, 
 - `salesSchema` runs at every start and can be repeated safely, so it takes no number in `STEPS`.
 - Visits are matched in memory for up to a day, using a keyed code of the IP address and browser. The key is lost at restart. Only daily totals reach the database. Nothing is stored on the visitor's device.
 - Every email in a series goes through `queueMarketing`, which adds the unsubscribe link. `flushOutbox` checks again before sending.
-- Finding leads is described in [lead-sourcing.md](lead-sourcing.md). A person starts every search, and nothing there contacts anyone.
+- Finding leads is described in [lead-sourcing.md](lead-sourcing.md). A person starts every search or saves it as a daily one, and nothing there contacts anyone.
 
 ## Country pages
 

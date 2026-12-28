@@ -41,9 +41,15 @@ An answer, a booking, an opt-out, a complaint or a bounce ends the follow-up at 
 
 A campaign pauses itself above its limits for bounces, spam reports and opt-outs. Bounces and opt-outs count from 20 emails, or from the third one.
 
+## One email to one person
+
+`/admin/crm/letters`, in `src/letters.js`. An approved text leaves within minutes. Someone's own words are saved under Approved words, wait for a second person, and then leave by themselves. The same checks as for campaigns run when the email is prepared and again just before it leaves. An answer, an opt-out, a change of hands or a refusal stops it, and the writer gets a follow-up that says why. When nobody knows whether it arrived, a person decides on the page of the person.
+
 ## Cold email
 
 Cold means that the person did not contact us and did not agree. It has its own switch and needs all of these: a super admin asked for it, the email service allows it, the campaign names the agreement with the address supplier, a legal approval covers the product, audience and country, and a person approved the message. It is never for private people.
+
+Our own email sends none, unless a super admin allows a small number a day under **Email campaigns, Sending** (`first_day_max`, 0 at the start, 20 at most). When the number is used up, the rest waits for another day. Too many first emails can harm the good name of the domain, and with it the emails about accounts.
 
 ## The email service
 
@@ -56,6 +62,8 @@ A separate service, Resend, is optional. With it, email follow-up turns on with 
 Resend asks that every receiver agreed first, so each person needs a recorded consent. [Its rules](https://resend.com/legal/acceptable-use) also forbid some loans and investment offers. Ask Resend whether it accepts Whitmore before going live.
 
 ## Tables
+
+`sales_letters` holds one row for each email to one person: `state` is `review`, `ready` or `stopped`, and `item_id` leads to its row in `outreach_items`.
 
 | Table | One row is |
 |---|---|

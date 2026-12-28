@@ -4,6 +4,8 @@ Phase 5 of the sales plan: finding companies and people, and keeping the source 
 
 Six lead services can be connected with a key: Apollo, Seamless.AI, Hunter.io, Lusha, RocketReach and People Data Labs. **None of them has been tried with a real key yet.** The connections follow their documentation as read on 28 December 2026, and the tests play back answers in that shape. Nothing here sends a message or gives permission to contact anyone.
 
+Four free sources need no key: OpenStreetMap (companies of one kind in one city), the GLEIF register, a web search through the connected AI, and company websites (the general address of an office, such as info@). They find companies, never private people. **None of them has been asked for real yet**, only with played back answers. The website reader keeps to `robots.txt`, and leaves out addresses that say they want no advertising. Google Maps does not allow keeping its results, and Google closes its search service for other websites, so neither is used.
+
 ## For the team
 
 | Page | What it is for | Who |
@@ -78,7 +80,7 @@ Add one file to `src/connectors/` with the shape described in `src/connectors/in
 
 ## Not built yet
 
-- A connection to a real company register. A file from one can be imported.
+- Company registers of single countries. A file from one can be imported.
 - A first search with a real key at each service.
 - Phone numbers. The services sell them, but the team contacts people by email only.
 - The email service's own rule about cold outreach. That belongs to the email phase. The plan notes that Resend bans it.

@@ -65,7 +65,8 @@ An address from a supplier also has to be allowed by the terms of that supplier.
 | `crm_companies` | a company | `name, match, country, type, website, notes, source` |
 | `crm_people` | a person | `name, country, region, audience, company_id, zone, source, campaign, inbound, customer_id, opted_out, paused` |
 | `crm_points` | an email address, phone number or profile | `kind, value` (encrypted), `code` (keyed code for finding it), `source` |
-| `crm_deals` | one product line for one person | `line, stage, interest, owner_kind, owner_id, owner_rev, next_step, stage_at` |
+| `crm_deals` | one product line for one person | `line, stage, interest, owner_kind, owner_id, owner_rev, next_step, worth, decides, stage_at`. `worth` and `decides` are guesses of the salesperson |
+| `crm_tags` | one label on one person | `tag` |
 | `crm_moves` | one change of stage | `was, stage, admin_id, why` |
 | `crm_events` | one line of history | `kind`: `event`, `note`, `consent`, `meeting` or `handover` |
 | `crm_tasks` | a follow-up | `title, due, owner, done` |

@@ -29,5 +29,13 @@ CREATE TABLE IF NOT EXISTS sales_jobs(id INTEGER PRIMARY KEY AUTOINCREMENT, key 
   tries INTEGER NOT NULL DEFAULT 0, most INTEGER NOT NULL DEFAULT 3, run_at TEXT NOT NULL, lease TEXT, why TEXT, created TEXT NOT NULL, updated TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS i_job_wait ON sales_jobs(place,run_at) WHERE state IN ('waiting','running');
 CREATE TABLE IF NOT EXISTS day_plans(day TEXT NOT NULL, admin_id INTEGER NOT NULL, pos INTEGER NOT NULL, kind TEXT NOT NULL, ref_id INTEGER NOT NULL, person_id INTEGER, deal_id INTEGER, why TEXT NOT NULL, PRIMARY KEY(day,admin_id,kind,ref_id));
+-- Someone in sales is away: the first day away, and the first day back. away_deals are the deals that AI looks after for them. rev is the number of the deal when AI got it.
+CREATE TABLE IF NOT EXISTS staff_away(admin_id INTEGER PRIMARY KEY, starts TEXT NOT NULL, back TEXT NOT NULL, created TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS away_deals(admin_id INTEGER NOT NULL, deal_id INTEGER NOT NULL REFERENCES crm_deals(id) ON DELETE CASCADE, rev INTEGER NOT NULL, PRIMARY KEY(admin_id,deal_id));
+-- Searches for companies that repeat every working day, and what each one brought.
+CREATE TABLE IF NOT EXISTS lead_watches(id INTEGER PRIMARY KEY AUTOINCREMENT, source INTEGER NOT NULL, asked TEXT NOT NULL, line TEXT NOT NULL, most INTEGER NOT NULL, page INTEGER NOT NULL DEFAULT 1, admin_id INTEGER NOT NULL, said TEXT, last TEXT, created TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS watch_found(watch_id INTEGER NOT NULL, company_id INTEGER NOT NULL, person_id INTEGER, at TEXT NOT NULL, PRIMARY KEY(watch_id,company_id));
+-- What someone should reach in a month. 0 is no goal.
+CREATE TABLE IF NOT EXISTS sales_goals(admin_id INTEGER PRIMARY KEY, qualified INTEGER NOT NULL, meetings INTEGER NOT NULL, customers INTEGER NOT NULL, updated TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS sales_days(day TEXT PRIMARY KEY, data TEXT NOT NULL, made TEXT NOT NULL);`);
 }
