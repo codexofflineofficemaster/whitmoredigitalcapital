@@ -2,22 +2,28 @@
 
 | Area | Staff page | Public page |
 | --- | --- | --- |
-| Enquiries and follow-ups | `/admin/sales` | Contact page, "Investment plans or loans" and "adviser or partner" |
+| Start page: what waits, what to do, and what is missing before the first sales email | `/admin/start` | |
+| Enquiries and follow-ups (now under People and deals and Today) | `/admin/crm/deals` | Contact page, "Investment plans or loans" and "adviser or partner" |
 | Customer records, after the move from the enquiries (see [sales-records.md](sales-records.md)) | `/admin/crm` | |
+| Shared inbox, email campaigns and meeting briefs (see [inbox-and-email.md](inbox-and-email.md)) | `/admin/inbox` | |
 | Licences, Go live, banned countries, approvals, wording and the stop button | `/admin/go-live`, `/admin/licences`, `/admin/bans`, `/admin/approvals`, `/admin/wording`, `/admin/outreach` | |
-| Calls | `/admin/calls` | `/book-a-call` |
+| Lead sources, lists with consent, partners and supplier terms (see [lead-sourcing.md](lead-sourcing.md)) | `/admin/leads`, `/admin/supplier-terms` | |
+| Meetings: who handles what, calendars and notes (see [meetings.md](meetings.md)) | `/admin/meetings` | `/meeting/…`, a private link |
 | Webinars | `/admin/webinars` | `/webinars` |
 | Reviews | `/admin/reviews` | `/reviews`, written at `/account/review` |
 | Channel report, tagged links, advertising spend | `/admin/channels` | |
+| Daily plan, suggestions, queue, AI roles and the six reports (see [automation-and-reports.md](automation-and-reports.md)) | `/admin/today`, `/admin/reports` | `/partner/…`, a private link |
 | Welcome and follow-up emails | `/admin/series` | |
 
-The Email series page uses the "Newsletters, email series and contacts" permission. The others use "Enquiries, calls, webinars, reviews and channel reports".
+The Automatic emails page uses the "Newsletters, email series and contacts" permission. The others use "Enquiries, meetings, webinars, reviews and channel reports".
+
+A super admin gives each person a role under Team. Sales staff, sales managers, support, marketing, finance and compliance have a fixed set of permissions, listed in `src/staff-roles.js`. Admin uses the ticks on that page.
 
 ## Before the site opens
 
-1. Set the time zone and hours on the Calls page. They start as Monday to Friday, 9:00 to 17:00, New York time.
+1. Set the time zone of the office under Meeting setup. It starts as New York.
 2. Add the sending server and postal address in Settings. Email series and review requests wait until both are there. Reminders wait for a way to send email.
-3. Set "Email your team about new tickets at" in Settings. Alerts about calls and follow-ups go there when nobody handles the enquiry.
+3. Set "Email your team about new tickets at" in Settings. Alerts about follow-ups go there when nobody handles the enquiry.
 
 ## For developers
 
@@ -25,4 +31,11 @@ The Email series page uses the "Newsletters, email series and contacts" permissi
 - `salesSchema` runs at every start and can be repeated safely, so it takes no number in `STEPS`.
 - Visits are matched in memory for up to a day, using a keyed code of the IP address and browser. The key is lost at restart. Only daily totals reach the database. Nothing is stored on the visitor's device.
 - Every email in a series goes through `queueMarketing`, which adds the unsubscribe link. `flushOutbox` checks again before sending.
-- Finding and contacting leads automatically is not built. The build plan leaves it for later.
+- Finding leads is described in [lead-sourcing.md](lead-sourcing.md). A person starts every search, and nothing there contacts anyone.
+
+## Country pages
+
+- Checked rules are in `src/countries.js`. Drafts that nobody has approved are in `src/country-drafts.js`. The website, the search engine files and the AI assistant do not use drafts.
+- Under **Countries** in the admin area, a country with a draft opens with the text filled in and a list of points that could not be confirmed.
+- Read the sources, correct the text, tick the box and save. That puts the rules on the page. **Remove these rules** takes them off again and brings the draft back.
+- A page describes the law for all crypto companies. It never says that Whitmore has a licence, and publishing it does not open a service in that country.

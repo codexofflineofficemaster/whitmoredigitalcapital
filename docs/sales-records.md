@@ -39,7 +39,7 @@ Add your own switch with `addSwitch({ key, name, service, ready, isOn, set })` f
 
 `mayContact(dealId, channel, campaign, text, { actor, at, item, action })` in `src/outreach-gate.js` answers `{ allowed, outcome, reasons: [{ code, reason }], rule, licences, copy, at, log }`. Call it when you prepare a message and again just before sending. `prepare()` and `attempt(id, send)` in `src/outreach.js` do both. No role can skip it. For a page or an advert, use `mayPublish()`.
 
-It checks the stop button, the outreach switch, the ban, the licence, the legal approval, the approved words, the opt-out, the consent, who handles the deal, the mode, quiet hours and how often the person was contacted.
+It checks the stop button, the outreach switch, the ban, the licence, the legal approval, the approved words, the opt-out, the consent, who handles the deal, the mode and how often the person was contacted.
 
 | Table | One row is | Notes |
 |---|---|---|
@@ -53,6 +53,10 @@ It checks the stop button, the outreach switch, the ban, the licence, the legal 
 | `outreach_log` | one decision | Cannot be changed or deleted. It holds record numbers, never names |
 
 `suppressed(kind, value)` and `suppress(...)` are in `src/suppression.js`. Leaving the newsletter closes every channel.
+
+Sales outreach is by email. A person can also write on LinkedIn, and records the consent for it. There are no calls, texts or WhatsApp messages. `purpose` is `sales`, or `service` for an email about the person's own meeting.
+
+An address from a supplier also has to be allowed by the terms of that supplier. See [lead-sourcing.md](lead-sourcing.md).
 
 ## Customer records
 
@@ -85,7 +89,8 @@ Rules that later phases can rely on:
 
 ## Not built yet
 
-- Nothing sends sales messages. Later phases pass a `send` function for each channel.
-- The check for forbidden claims reads English. Texts in other languages depend on the second person.
-- There are no separate roles for marketing or partners.
+- Email follow-up, the inbox and taking over are described in [inbox-and-email.md](inbox-and-email.md). Other channels pass their own `send` function.
+- The check for forbidden claims knows wordings in English, Spanish, Portuguese, French and German. The second person still reads every text.
+- Marketing works through the permissions for content and adverts, and a partner has a private page without a login. See [automation-and-reports.md](automation-and-reports.md).
 - Companies cannot be merged yet, only people.
+- The content calendar and adverts are described in `docs/content-and-ads.md`.

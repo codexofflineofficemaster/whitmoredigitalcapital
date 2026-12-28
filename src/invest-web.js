@@ -26,7 +26,7 @@ export const investState = (x) => (x.status === 'signing' ? 'Waiting for your si
 const signed = (asset, n) => `${BigInt(n) > 0n ? '+' : ''}${m.units(asset, n).replace(/(\.\d{8})\d+/, '$1')}`;
 const pct = (t) => `${Number(t) > 0 ? '+' : ''}${Number(t).toFixed(2)}%`;
 /** What an investment is worth now. A fixed term shows what it has earned so far beside it. */
-const nowWorth = (x) => (x.status === 'ended' || x.status === 'cancelled' ? x.paid : x.value);
+export const nowWorth = (x) => (x.status === 'ended' || x.status === 'cancelled' ? x.paid : x.value);
 
 /** Cards on the investments page and the overview. */
 export const investList = (rows) => h`<ul class="list">${rows.map((x) => h`<li><div><a href="/account/invest/${x.id}"><b>${x.plan_name}</b></a><br><small>${investState(x)}${x.status === 'active' && h`, ends ${date(x.end_day)}`}</small></div><span><b>${m.units(x.asset, nowWorth(x))}</b><br><small>${x.kind === 'fixed' ? (x.status === 'active' ? h`${signed(x.asset, v.earned(x))} earned so far` : `${x.rate}% a year`) : x.status === 'cancelled' ? 'Returned' : h`${signed(x.asset, BigInt(nowWorth(x)) - BigInt(x.principal))} since the start`}</small></span></li>`)}</ul>`;
@@ -75,15 +75,14 @@ ${l.from && card('Leaving early', l.can ? h`<p>If you leave today you receive <b
 export function investAdmin(admin, show) {
   const url = '/admin/investments', perm = need('money');
   const screen = (req, msg = '') => {
-    const q = v.investQueue(), totals = new Map(), who = (r) => h`<b>${r.name}</b><br><small>${r.email}</small>`;
+    const q = v.investQueue(), totals = new Map(), who = (r) => h`<a href="/admin/customers/${r.customer_id}"><b>${r.name}</b></a><br><small>${r.email}</small>`;
     for (const x of q.open) totals.set(x.asset, (totals.get(x.asset) || 0n) + BigInt(x.value));
     return show(req, 'Investments', h`<p class="note">${v.investOpen() ? 'Investing is on: customers can join every plan shown on the site, and each fixed term that has a rate.' : 'Investing is off. Nobody can join. Investments that already run carry on.'}</p>
 ${q.missing.length > 0 && card('Results to publish', h`<p>These months are over, but have no published result. Customers wait for them, and a plan cannot pay out without its last month.</p><ul class="list">${q.missing.map(([k, n]) => h`<li><b>${k}</b><span>${n} investment${n === 1 ? '' : 's'}</span></li>`)}</ul>`)}
 ${card('Invested now', totals.size ? h`<ul class="list">${[...totals].map(([a, n]) => h`<li><b>${m.units(a, n)}</b><span>${m.network(a)}</span></li>`)}</ul>` : h`<p class="empty">Nothing is invested yet.</p>`)}
 ${card('Open investments', q.open.length ? table(['Customer', 'Plan', 'Value', 'State', 'Ends'], q.open.map((x) => [who(x), h`${x.plan_name}${x.rate && h`<br><small>${x.rate}% a year</small>`}`, m.units(x.asset, x.value), x.status === 'signing' ? 'Waiting for signature' : investState(x), x.end_day ? date(x.end_day) : ''])) : h`<p class="empty">None yet.</p>`)}
 ${card('Finished', q.ended.length ? table(['Customer', 'Plan', 'Put in', 'Paid back', 'Result'], q.ended.map((x) => [who(x), x.plan_name, m.units(x.asset, x.principal), m.units(x.asset, x.paid), x.status === 'ended' ? 'Ended' : 'Cancelled'])) : h`<p class="empty">None yet.</p>`)}
-${req.admin.role === 'super' && card('Open or close', h`<form method="post" class="form">${select('Investing', 'on', [[0, 'Off'], [1, 'On, in the countries that are live']], setting('invest_on'))}<button class="btn">Save</button></form><p class="fine">Plans, minimums and fixed rates are on <a href="/admin/plans">Plans and loans</a>. A fixed term is offered only when it has a rate.</p>`)}`, msg);
+${req.admin.role === 'super' && card('Open or close', h`<p>Investing starts and stops under <a href="/admin/go-live">Go live</a>.</p><p class="fine">Plans, minimums and fixed rates are on <a href="/admin/plans">Plans and loans</a>. A fixed term is offered only when it has a rate.</p>`)}`, msg);
   };
   admin.get('/investments', perm, (req, res) => res.send(screen(req)));
-  admin.post('/investments', need('super'), (req, res) => { try { v.switchInvesting(req.admin.id, req.body.on); res.redirect(303, `${url}?ok=1`); } catch (e) { if (!e.status) throw e; res.status(e.status).send(screen(req, note('bad', e.message))); } });
 }

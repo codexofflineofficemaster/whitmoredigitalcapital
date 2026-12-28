@@ -1,16 +1,14 @@
-/** Admin pages for being found: questions, countries, authors and reviewers, and the monthly report on Google and AI tools. */
-import { excluded } from './markets.js';
+/** Admin pages for being found: questions, authors and reviewers, and the monthly report on Google and AI tools. */
 import { h, date, when } from './html.js';
 import { field, area, select, note } from './views.js';
 import { all, one, run, now, setting, setSetting, audit } from './db.js';
 import { need, limit } from './auth.js';
 import { checkClaims, checkOthers } from './claims.js';
-import { REGIONS, PROVIDERS } from './defaults.js';
+import { PROVIDERS } from './defaults.js';
 import { TOPICS } from './guides.js';
 import { csv, download } from './admin-more.js';
-import { rulesFor } from './knowledge.js';
-import { STANCES, RULES, plainName, slugOf } from './countries.js';
 import * as T from './tracking.js';
+import { gaps } from './identity.js';
 
 const today = () => now().slice(0, 10), clean = (s, n) => String(s || '').replace(/\r/g, '').trim().slice(0, n);
 const slugFrom = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80);
@@ -77,28 +75,6 @@ export function searchAdmin(admin, { show, table, stopped }) {
     audit(req.admin, st === 'published' ? 'Published question' : 'Saved question draft', a.question); res.redirect(`/admin/answers/${id}?ok=1`);
   });
 
-  // ---- Countries
-  const listed = (c) => Object.values(REGIONS).flat().includes(c), off = () => setting('countries_off').split(',');
-  const state = (c, r) => (off().includes(c) ? 'No page, because registration is closed' : !r ? 'Page only, not in search engines' : r.stance === 'barred' ? 'Page with a warning, not in search engines' : 'In search engines');
-  admin.get('/countries', may, (req, res) => {
-    const rows = Object.values(REGIONS).flat().map((c) => [plainName(c), c, rulesFor(c)]).sort((a, b) => a[0].localeCompare(b[0])), odd = rows.filter(([, c, r]) => r && (r.stance === 'barred') !== excluded(c));
-    res.send(show(req, 'Countries', h`${odd.length > 0 && h`<div class="note warn"><p><b>The page and the list of banned countries say different things for:</b> ${odd.map(([n]) => n).join(', ')}. Change the text here, or the ban under <a href="/admin/bans">Banned countries</a>.</p></div>`}<p>There is a page for every country where people can register. A page is offered to search engines once its local rules are written down with a source, because pages that say the same thing about every country count against a website.</p>${table(['Country', 'Rules', 'Checked', 'State'], rows.map(([n, c, r]) => [h`<a href="/admin/countries/${c}">${n}</a>`, r ? STANCES[r.stance] : 'Not written yet', r ? date(r.checked) : '', state(c, r)]), '')}`));
-  });
-  const country = (req, c, v, msg) => show(req, plainName(c), h`<p>${state(c, rulesFor(c))}. ${!off().includes(c) && h`<a href="/countries/${slugOf(c)}">View on the site</a>`}</p><form method="post" action="/admin/countries/${c}" class="form">${select('Position on crypto services', 'stance', Object.entries(STANCES), v.stance)}${field('Regulator', 'regulator', { value: v.regulator, attrs: 'maxlength="160"' })}${area('The rules', 'rules', v.rules || '', { rows: 10, hint: 'What the law says about crypto companies there. Do not say that Whitmore has a licence.' })}${area('Sources, one per line', 'sources', Array.isArray(v.sources) ? v.sources.map((s) => s.join(' | ')).join('\n') : v.sources || '', { rows: 4, hint: 'Name, a bar, then the address. Central bank notice | https://...' })}<label class="check"><input type="checkbox" name="read" value="1" required> <span>I have read these sources today, and they say this</span></label><div class="row"><button class="btn" name="do" value="save">Save</button></div></form>${v.own && h`<form method="post" action="/admin/countries/${c}" class="form"><button class="btn plain" name="do" value="reset">${RULES[c] ? 'Go back to the text the site came with' : 'Remove these rules'}</button></form>`}`, msg);
-  admin.get('/countries/:code', may, (req, res) => (listed(req.params.code) ? res.send(country(req, req.params.code, rulesFor(req.params.code) || {})) : res.redirect('/admin/countries')));
-  admin.post('/countries/:code', may, (req, res) => {
-    const c = req.params.code, b = req.body; if (!listed(c)) return res.redirect('/admin/countries');
-    if (b.do === 'reset') { run('DELETE FROM country_notes WHERE code=?', c); audit(req.admin, 'Reset the rules of a country', plainName(c)); return res.redirect(`/admin/countries/${c}?ok=1`); }
-    const v = { stance: b.stance, regulator: clean(b.regulator, 160), rules: clean(b.rules, 6000), sources: clean(b.sources, 2000), own: !!one('SELECT 1 FROM country_notes WHERE code=?', c) }, fail = (m) => res.status(400).send(country(req, c, v, m));
-    if (!Object.hasOwn(STANCES, v.stance) || !v.regulator || !v.rules) return fail(note('bad', 'Add the position, the regulator and the rules.'));
-    const lines = v.sources.split('\n').filter((l) => l.trim());
-    if (!lines.length || !lines.every((l) => /^[^|]+\|\s*https:\/\/\S+$/.test(l.trim()))) return fail(note('bad', 'Add at least one source, written as: name | https://address'));
-    if (b.read !== '1') return fail(note('bad', 'Confirm that you have read the sources.'));
-    const bad = checkOthers(v.regulator, v.rules); if (bad.length) return fail(stopped(bad));
-    run('INSERT INTO country_notes VALUES(?,?,?,?,?,?) ON CONFLICT(code) DO UPDATE SET stance=excluded.stance,regulator=excluded.regulator,rules=excluded.rules,sources=excluded.sources,checked=excluded.checked', c, v.stance, v.regulator, v.rules, lines.join('\n'), today());
-    audit(req.admin, 'Changed the rules of a country', plainName(c)); res.redirect(`/admin/countries/${c}?ok=1`);
-  });
-
   // ---- The monthly report
   const monthName = (m) => new Date(`${m}-15T00:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }), num = (n) => Math.round(n).toLocaleString('en-US'), place = (n) => (n == null ? '' : n.toFixed(1));
   const change = (a, b, lower = false) => { if (a == null || b == null || a === b) return ''; const d = a - b; return h`<small class="move ${(lower ? d < 0 : d > 0) ? 'up' : 'down'}">${d > 0 ? '+' : '−'}${lower ? Math.abs(d).toFixed(1) : num(Math.abs(d))}</small>`; };
@@ -109,7 +85,7 @@ export function searchAdmin(admin, { show, table, stopped }) {
   const aiPart = (list) => h`${table(['AI tool', 'Asked', 'Named Whitmore', 'Linked to the website', 'Failed'], Object.entries(Object.groupBy(list, (x) => x.provider)).map(([p, l]) => [PROVIDERS[p] || p, l.length, l.filter((x) => x.named).length, l.filter((x) => x.linked).length, l.filter((x) => x.error).length]), '')}${list.map((x) => h`<details class="edit"><summary><b>${x.question}</b> ${PROVIDERS[x.provider] || x.provider}: ${x.error ? 'failed' : `${x.named ? 'named' : 'not named'}, ${x.linked ? 'linked' : 'not linked'}`}</summary>${x.error ? h`<p>${x.error}</p>` : h`${x.sites.length > 0 && h`<p><b>Websites it quoted:</b> ${x.sites.join(', ')}</p>`}<p class="said">${x.answer}</p>`}</details>`)}`;
   const reportPage = (req, msg) => {
     const have = T.months(), m = have.includes(req.query.month) ? req.query.month : have[0], g = m && T.google(m), prev = m && T.google(T.before(m)), ai = m ? T.mentions(m) : [], six = have.filter((x) => T.google(x)).slice(0, 6).reverse(), tools = T.aiTools(), keys = req.admin.can('settings'), err = one("SELECT error FROM health WHERE key='google_search'")?.error;
-    return show(req, 'Search and AI', h`${m ? h`<div class="bar"><form method="get" class="bar">${select('Month', 'month', have.map((x) => [x, monthName(x)]), m)}<button class="btn small plain">Show</button></form><a class="btn small plain" href="/admin/search/export?month=${m}">Download as a spreadsheet</a></div>` : h`<p>No report yet. Connect Google or turn on the AI check below, and the first report appears here.</p>`}
+    return show(req, 'Search and AI', h`<h2>Can Google and AI tell who we are?</h2><p>They name a company with confidence when its own website and other websites agree. Enter only facts that a stranger could check. A new website often takes weeks to be listed.</p>${table(['', 'What', 'Why'], gaps().map(([ok, what, why, u]) => [h`<span class="state ${ok ? 'on' : 'off'}">${ok ? 'Done' : 'To do'}</span>`, h`<a href="${u}">${what}</a>`, why]))}${m ? h`<div class="bar"><form method="get" class="bar">${select('Month', 'month', have.map((x) => [x, monthName(x)]), m)}<button class="btn small plain">Show</button></form><a class="btn small plain" href="/admin/search/export?month=${m}">Download as a spreadsheet</a></div>` : h`<p>No report yet. Connect Google or turn on the AI check below, and the first report appears here.</p>`}
 ${m && h`<h2>Google, ${monthName(m)}</h2>${g ? googlePart(g, prev) : h`<p>No Google figures for this month.</p>`}`}
 ${six.length > 0 && h`<h2>The searches you follow</h2>${table(['Search', ...six.map((x) => monthName(x).replace(/ \d+$/, ''))], T.phrases().map((p) => [p, ...six.map((x) => { const f = find(T.google(x), p); return f ? place(f.place) : 'Not seen'; })]), 'Add searches to follow below.')}<p class="fine">“Not seen” means that nobody was shown the website for exactly these words.</p>`}
 ${m && h`<h2>AI tools, ${monthName(m)}</h2>${ai.length ? aiPart(ai) : h`<p>No AI answers for this month.</p>`}`}

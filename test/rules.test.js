@@ -56,7 +56,7 @@ test('a customer without an open service in their country cannot start, and can 
 
 const TEXT = 'Hello {{name}}, may we show you how our company accounts work? Your capital is at risk.';
 let person, deal, copy;
-const rule = (o = {}) => ({ effect: 'allow', product: 'company', audiences: ['company'], countries: ['DE'], channels: ['email', 'sms'], consent: '1', lawyer: 'Sample Lawyer', document: 'Memo 1', from: '2026-01-01', to: '2099-12-31', reason: 'Memo says yes', ...o });
+const rule = (o = {}) => ({ effect: 'allow', product: 'company', audiences: ['company'], countries: ['DE'], channels: ['email'], consent: '1', lawyer: 'Sample Lawyer', document: 'Memo 1', from: '2026-01-01', to: '2099-12-31', reason: 'Memo says yes', ...o });
 const check = (channel = 'email', o = {}) => O.mayContact(deal, channel, null, TEXT, { actor: { kind: 'person', id: sam.id }, ...o });
 test('approvals and wording need a second person, and one changed word needs a new review', async () => {
   ({ id: person, deal } = C.addPerson({ name: 'Paul Prospect', email: 'paul@firm.example', phone: '+49 151 2345678', company: 'Firm GmbH', country: 'DE', audience: 'company', zone: 'Europe/Berlin', source: 'Trade fair', line: 'company', owner: sam.id }));
@@ -69,10 +69,9 @@ test('approvals and wording need a second person, and one changed word needs a n
   assert.deepEqual(codes(O.mayContact(deal, 'email', null, TEXT.replace('show', 'tell'), { actor: { kind: 'person', id: sam.id } })), ['text']);
   for (const u of ['/admin/approvals', '/admin/approvals?from=1', '/admin/wording', '/admin/wording?from=1', '/admin/outreach/log']) assert.equal((await ruth.go(u)).status, 200, u);
 });
-test('every other rule says no with its own reason, for every role', () => {
-  assert.ok(codes(check('sms')).includes('consent')); assert.ok(codes(check('linkedin')).includes('no_address'));
+test('every other rule says no with its own reason, for every role', async () => {
+  for (const c of ['call', 'sms', 'whatsapp']) assert.throws(() => check(c), /Unknown deal or channel/, 'outreach is by email'); assert.ok(codes(check('linkedin')).includes('no_address'));
   assert.deepEqual(codes(O.mayContact(deal, 'email', null, TEXT, { actor: { kind: 'person', id: boss.id } })), ['owner'], 'a super admin cannot skip it'); assert.ok(codes(O.mayContact(deal, 'email', null, TEXT, { actor: { kind: 'ai' } })).includes('mode'));
-  C.addConsent(person, { channel: 'sms', purpose: 'company', words: 'Text me', place: 'Fair', proof: 'Form 12' }, sam); assert.deepEqual(codes(check('sms', { at: '2027-01-12T22:00:00Z' })), ['quiet']); assert.ok(check('sms', { at: '2027-01-12T12:00:00Z' }).allowed);
   C.pause(person, true, sam); assert.deepEqual(codes(check()), ['paused']); C.pause(person, false, sam);
   A.saveRule(rule({ effect: 'block', lawyer: '', document: '', to: '', reason: 'New court ruling' }), ruth); assert.ok(!check().allowed, 'a block counts at once'); const b = A.rules().find((x) => x.effect === 'block'); assert.throws(() => A.withdrawRule(b.id, ruth, 'Settled'), /Someone else/); A.withdrawRule(b.id, rolf, 'Settled'); assert.ok(check().allowed);
   run("UPDATE crm_people SET country='IT' WHERE id=?", person); assert.ok(codes(check()).includes('licence_missing')); run("UPDATE crm_people SET country='NP' WHERE id=?", person); assert.ok(codes(check()).includes('country_banned')); run("UPDATE crm_people SET country='DE' WHERE id=?", person);
@@ -88,11 +87,11 @@ test('the stop button works at once for anyone in sales, and only a manager star
   const x = I.prepare({ deal, channel: 'email', copyId: copy.id, key: 'k3', actor: { kind: 'person', id: sam.id } }).item; assert.equal((await sam.go('/admin/outreach', { do: 'stop', scope: 'all', reason: 'Wrong list' })).status, 303);
   await I.attempt(x.id, async () => assert.fail('must not send')); assert.equal(I.getItem(x.id).state, 'blocked'); assert.match(I.getItem(x.id).why, /stopped: Wrong list/);
   const s = O.stops()[0]; assert.equal((await sam.go('/admin/outreach', { do: 'restart', id: s.id, why: 'fine' })).status, 403); assert.ok(!check().allowed); assert.equal((await mia.go('/admin/outreach', { do: 'restart', id: s.id, why: 'List fixed' })).status, 303); assert.ok(check().allowed);
-  assert.equal((await mia.go('/admin/outreach', { do: 'mode', level: 'company', mode: 'ai' })).status, 303); assert.equal(O.modeFor({}), 'ai'); O.setMode('channel', 'email', 'assisted'); assert.equal(O.modeFor({ channel: 'email' }), 'assisted', 'the strictest wins'); assert.equal((await mia.go('/admin/outreach', { do: 'limits', quiet: 'never', most: '2' })).status, 400); assert.equal((await mia.go('/admin/outreach')).status, 200);
+  assert.equal((await mia.go('/admin/outreach', { do: 'mode', level: 'company', mode: 'ai' })).status, 303); assert.equal(O.modeFor({}), 'ai'); O.setMode('channel', 'email', 'assisted'); assert.equal(O.modeFor({ channel: 'email' }), 'assisted', 'the strictest wins'); assert.equal((await mia.go('/admin/outreach', { do: 'limits', most: '21' })).status, 400); assert.equal((await mia.go('/admin/outreach')).status, 200);
 });
 test('an opt-out between planning and sending keeps the message back, stays after deletion, and the log cannot change', async () => {
   const x = I.prepare({ deal, channel: 'email', copyId: copy.id, key: 'k4', actor: { kind: 'person', id: sam.id } }).item; assert.equal((await sam.go(`/admin/crm/people/${person}`, { do: 'optout', sure: '1' })).status, 303); await I.attempt(x.id, async () => assert.fail('must not send'));
-  assert.equal(I.getItem(x.id).state, 'cancelled'); assert.ok(codes(check()).includes('opted_out') && codes(check('sms')).includes('opted_out')); assert.ok(S.suppressed('phone', '+491512345678'));
+  assert.equal(I.getItem(x.id).state, 'cancelled'); assert.ok(codes(check()).includes('opted_out') && codes(check('linkedin')).includes('opted_out')); assert.ok(S.suppressed('phone', '+491512345678'));
   assert.throws(() => C.addConsent(person, { channel: 'email', purpose: 'company', words: 'a', place: 'b', proof: 'c' }, sam), /opted out/); assert.throws(() => C.addConsent(person, { channel: 'email', purpose: 'company', words: 'a', place: 'b', proof: 'c', reopen: true }, sam), /rules permission/);
   assert.throws(() => run('DELETE FROM outreach_log')); assert.throws(() => run("UPDATE outreach_log SET outcome='allowed'")); assert.ok(!JSON.stringify(all('SELECT * FROM outreach_log')).includes('paul@')); assert.equal((await sam.go(`/admin/crm/people/${person}`)).status, 200);
   C.whole(() => C.forgetPeople({ email: 'paul@firm.example' })); assert.equal(C.getPerson(person), undefined); const again = C.addPerson({ name: 'Paul Prospect', email: 'PAUL@firm.example', source: 'New list', country: 'DE' }); assert.ok(C.getPerson(again.id).opted_out); assert.notEqual(again.id, person, 'numbers are never used twice');

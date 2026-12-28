@@ -24,7 +24,7 @@ const FOOT = [
   ['Invest and borrow', [['/investment-options', 'Ways to invest'], ['/invest', 'Investment plans'], ['/fixed-term', 'Fixed-term plan'], ['/compare', 'Compare plans'], ['/loans', 'Loans'], ['/how-borrowing-works', 'How borrowing works'], ['/companies', 'For companies'], ['/fees', 'Fees']]],
   ['Learn', [['/learn', 'Guides'], ['/answers', 'Questions answered'], ['/glossary', 'Glossary'], ['/tools', 'Calculators'], ['/markets', 'Crypto prices'], ['/news', 'Crypto news'], ['/webinars', 'Webinars'], ['/tax', 'Tax and records']]],
   ['Trust', [['/about', 'About Whitmore'], ['/opening', 'What opens, and when'], ['/transparency', 'Transparency'], ['/custody', 'Custody'], ['/security', 'Security'], ['/avoid-scams', 'Avoid scams'], ['/reviews', 'Reviews'], ['/how-we-use-ai', 'How we use AI']]],
-  ['Support', [['/help', 'Help'], ['/contact', 'Contact us'], ['/book-a-call', 'Book a call'], ['/complaints', 'Complaints'], ['/status', 'Service status'], ['/app', 'Get the app'], ['/who-can-join', 'Who can join'], ['/countries', 'Countries'], ['/press', 'Press'], ['/site-map', 'Site map']]],
+  ['Support', [['/help', 'Help'], ['/contact', 'Contact us'], ['/complaints', 'Complaints'], ['/status', 'Service status'], ['/app', 'Get the app'], ['/who-can-join', 'Who can join'], ['/countries', 'Countries'], ['/press', 'Press'], ['/site-map', 'Site map']]],
   ['Legal', [['/terms', 'Terms'], ['/privacy', 'Privacy'], ['/cookies', 'Cookies'], ['/risk', 'Risk'], ['/disclosures', 'Disclosures'], ['/aml-policy', 'Financial crime'], ['/accessibility', 'Accessibility'], ['/legal', 'All legal pages']]],
 ];
 const here = (req, u) => raw(req.path === u || (u === '/learn' && req.path.startsWith('/learn/')) ? 'aria-current="page"' : '');
@@ -49,7 +49,7 @@ export const chatWindow = (req) => h`<link rel="stylesheet" href="${asset('chat.
 <div id="chat-log" role="log" aria-live="polite" tabindex="0" aria-label="Messages"></div><form id="chat-form"><p class="oops" role="alert" hidden></p><button type="button" id="chat-new" hidden>Start a new chat</button>${humanOn() && !req.customer && h`<span class="human" id="chat-human" data-key="${setting('turnstile_site')}" hidden></span>`}<div><textarea name="message" rows="1" maxlength="4000" aria-label="Message" placeholder="Write a message"></textarea><button class="go" aria-label="Send">${icon('send')}</button></div><p>Never share passwords or recovery phrases. ${humanOn() && 'Cloudflare checks that new visitors are people. '}By chatting you accept our <a href="/terms">terms</a> and <a href="/privacy">privacy notice</a>.</p></form></section><script src="${asset('chat.js')}" type="module"></script>`;
 
 export function page(req, { title, desc = '', body, schema = [], index = true, cls = '', chat = true, type = 'website' }) {
-  const url = SITE_URL + address(req.lang, req.path);
+  const at = req.path.replace(/(.)\/+$/, '$1'), url = SITE_URL + address(req.lang, at);
   // A page that is still mostly in English is not offered to search engines in another language.
   if (index && req.lang && !readyIn(req.path, body).includes(req.lang)) index = false;
   const mixed = cls !== 'admin' && notice(req, body);
@@ -57,8 +57,8 @@ export function page(req, { title, desc = '', body, schema = [], index = true, c
   const full = title === name ? `${name} | Crypto investment plans and crypto-backed loans` : `${title} | ${name}`;
   return h`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${full}</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="description" content="${desc}">
-${index ? h`<link rel="canonical" href="${url}">${raw(alternates(req.path, body))}<meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1">${setting('google_tag') && h`<meta name="google-site-verification" content="${setting('google_tag')}">`}${setting('bing_tag') && h`<meta name="msvalidate.01" content="${setting('bing_tag')}">`}` : raw('<meta name="robots" content="noindex">')}
-<meta property="og:title" content="${title}"><meta property="og:description" content="${desc}"><meta property="og:url" content="${url}"><meta property="og:type" content="${type}"><meta property="og:site_name" content="${name}"><meta property="og:locale" content="en_US">
+${index ? h`<link rel="canonical" href="${url}">${raw(alternates(at, body))}<meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1">${setting('google_tag') && h`<meta name="google-site-verification" content="${setting('google_tag')}">`}${setting('bing_tag') && h`<meta name="msvalidate.01" content="${setting('bing_tag')}">`}` : raw('<meta name="robots" content="noindex">')}
+<meta property="og:title" content="${title}"><meta property="og:description" content="${desc}"><meta property="og:url" content="${url}"><meta property="og:type" content="${type}"><meta property="og:site_name" content="${name}">${!req.lang && raw('<meta property="og:locale" content="en_US">')}
 <meta property="og:image" content="${SITE_URL}/icons/share.png"><meta property="og:image:alt" content="${name}"><meta name="twitter:card" content="summary_large_image"><meta name="theme-color" content="#05292c">
 <link rel="icon" href="/icons/icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/icons/icon-180.png"><link rel="manifest" href="/manifest.webmanifest">${appHead}
 <link rel="preload" href="/fonts/newsreader-500.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="${asset('site.css')}">${cls !== 'admin' && h`<link rel="stylesheet" href="${asset('app.css')}">`}

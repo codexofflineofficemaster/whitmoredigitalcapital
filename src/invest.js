@@ -4,9 +4,9 @@
  * A plan's return is only ever its published monthly result after costs, up or down. A month without a result stays open: it is never treated as zero.
  * A fixed term pays the rate that was published on the day the customer joined.
  */
-import { all, one, run, now, plans, setting, setSetting, audit } from './db.js';
+import { all, one, run, now, plans, setting } from './db.js';
 import { isCash, fail, atomic, move, balance, toAtomic } from './ledger.js';
-import { ready, superAdmin, log, tell, symbol, units, network, UUID, dollars } from './money.js';
+import { ready, log, tell, symbol, units, network, UUID, dollars } from './money.js';
 import { identified } from './compliance.js';
 import { ensure } from './markets.js';
 import { links } from './links.js';
@@ -190,7 +190,3 @@ export const investQueue = () => {
   for (const x of open) for (const m of missing(x)) { const k = `${x.plan_name}, ${m}`; need.set(k, (need.get(k) || 0) + 1); }
   return { open, missing: [...need], ended: all("SELECT i.*,c.name,c.email FROM money_investments i JOIN customers c ON c.id=i.customer_id WHERE i.status IN ('ended','cancelled') ORDER BY i.updated DESC LIMIT 50") };
 };
-export function switchInvesting(admin, on) {
-  const who = superAdmin(admin);
-  setSetting('invest_on', on === '1' ? '1' : '0'); audit(who, 'Changed investing', on === '1' ? 'On' : 'Off');
-}

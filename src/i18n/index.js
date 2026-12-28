@@ -76,6 +76,8 @@ function data(lang, text) {
     if (Array.isArray(v)) return v.map((x) => visit(x, k));
     if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([a, b]) => [a, a === 'inLanguage' ? locale(lang) : visit(b, a)]));
     if (typeof v !== 'string') return v;
+    // The company is the same one in every language.
+    if (k === '@id' && v.includes('#')) return v;
     if (v.startsWith(`${SITE_URL}/`) && !OUTSIDE.test(v.slice(SITE_URL.length))) return SITE_URL + prefixed(lang, v.slice(SITE_URL.length));
     if (!SAY.has(k)) return v;
     const t = book(lang).say(v); if (t === undefined && !same(v) && v !== setting('company_name')) whole = false;
@@ -154,7 +156,7 @@ i18n.get('/words/:lang.json', (req, res, next) => {
   res.set('Cache-Control', req.query.v ? 'public, max-age=31536000, immutable' : 'no-cache').type('application/json').send(client(req.params.lang).json);
 });
 /** Notes an English sentence on a public page, for the languages page in admin. Pages that can show something about a person are left out. */
-const PERSONAL = /^\/(?:account|search|newsletter|unsubscribe|call|webinars\/place|verify|reset|login|register|forgot|chat|contact|book-a-call)(?:\/|$)/;
+const PERSONAL = /^\/(?:account|search|newsletter|unsubscribe|call|meeting|webinars\/place|verify|reset|login|register|forgot|chat|contact)(?:\/|$)/;
 const remember = (lang, path, s) => {
   const b = book(lang); if (PERSONAL.test(path) || b.missed.has(s) || b.missed.size > 5000) return; b.missed.add(s);
   run('INSERT OR IGNORE INTO untranslated VALUES(?,?,?)', lang, s, path);

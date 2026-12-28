@@ -1,7 +1,7 @@
-/** Public pages for booking a call, webinars and reviews, and the page where a customer writes one. */
+/** Public pages for webinars and reviews, and the page where a customer writes one. */
 import { Router } from 'express';
 import { h, raw, md, date } from './html.js';
-import { page, hero, field, area, select, note, consent, asset } from './views.js';
+import { page, hero, field, area, note, asset } from './views.js';
 import { all, setting } from './db.js';
 import { limit } from './auth.js';
 import { list, crumbs } from './pages.js';
@@ -11,9 +11,8 @@ import { sign } from './security.js';
 import { card } from './panel.js';
 import { isEmail } from './public.js';
 import { cleanName } from './sales.js';
-import { sourceOf, heardOf, HEARD_OPTIONS } from './sources.js';
-import { office, clock, dayName, speak } from './worktime.js';
-import { callMinutes, freeTimes, bookCall, moveCall, cancelCall, getCall, callFile, callLink, how as callHow } from './calls.js';
+import { sourceOf } from './sources.js';
+import { office, speak } from './worktime.js';
 import * as W from './webinars.js';
 import { HOLD, reviewsOn, myReview, saveReview, published, score } from './reviews.js';
 
@@ -25,55 +24,6 @@ const script = () => h`<script src="${asset('times.js')}" type="module"></script
 const moment = (iso) => h`<time datetime="${iso}" data-local>${speak(iso, office())}</time>`;
 const says = (req, res, title, text, body = '', code = 200) => res.status(code).set('Cache-Control', 'no-store').send(page(req, { title, index: false, body: h`${hero(title, text)}${body}` }));
 const file = (res, name, text) => res.set({ 'Content-Type': 'text/calendar; charset=utf-8', 'Content-Disposition': `attachment; filename="${name}.ics"`, 'Cache-Control': 'no-store' }).send(text);
-
-// ---- Booking a call
-const TALK = ['Investment plans', 'Fixed terms', 'Loans', 'An account for a company', 'Working with us as an adviser', 'Something else'];
-const PHONE = /^\+?[\d ().-]{7,24}$/;
-const digits = (s) => s.replace(/\D/g, '').length;
-/** Days with their free times. The script turns this into a day picker in the visitor's own time zone. */
-function picker(times, chosen) {
-  const zone = office(), days = new Map();
-  for (const t of times) { const d = dayName(t, zone); days.set(d, [...(days.get(d) || []), t]); }
-  return h`<fieldset id="times" class="times"><legend>Day and time</legend><p class="zone-note">Times are shown in the ${zone.replace(/_/g, ' ')} time zone.</p>${[...days].map(([d, l], i) => h`<details ${raw(i ? '' : 'open')}><summary>${d}</summary><div class="slots">${l.map((t) => h`<label><input type="radio" name="starts" value="${t}" ${raw(t === chosen ? 'checked' : '')}><span>${clock(t, zone)}</span></label>`)}</div></details>`)}</fieldset>`;
-}
-const promises = () => h`<ul><li>It is free, and you do not need an account.</li><li>It takes about ${callMinutes()} minutes.</li><li>Nobody will ask for a password, a two-step code, a recovery phrase or a payment.</li><li>We explain how things work. We do not give personal financial advice.</li></ul>`;
-function bookPage(req, v = {}, msg) {
-  const times = freeTimes(), c = req.customer, needPhone = !setting('calls_link');
-  return page(req, { title: 'Book a call', desc: 'Choose a time to talk to a person at Whitmore Digital Capital.', schema: [crumbs(['Home', '/'], ['Book a call', '/book-a-call'])], body: h`${hero('Book a call', 'Talk to a person about plans, loans or an account. Choose a time that suits you.')}<section class="wrap band sides"><div>${msg}${!times.length ? h`<h2>No times are open right now</h2><p><a class="btn" href="/contact?topic=sales">Send us a message instead</a></p>` : h`<form method="post" class="form">${picker(times, v.starts)}
-<div class="form cols">${field('Your name', 'name', { value: v.name ?? c?.name, attrs: 'autocomplete="name" maxlength="80"' })}${field('Email', 'email', { type: 'email', value: v.email ?? c?.email, attrs: 'autocomplete="email" maxlength="200"' })}${field(needPhone ? 'Phone number we should call' : 'Phone number, in case the link fails', 'phone', { type: 'tel', value: v.phone, optional: !needPhone, hint: 'With the country code, for example +44', attrs: 'autocomplete="tel" maxlength="24"' })}${field('Company', 'company', { value: v.company ?? c?.company, optional: true, hint: 'If the call is about one', attrs: 'autocomplete="organization" maxlength="120"' })}</div>
-${select('What is it about?', 'topic', TALK.map((t) => [t, t]), v.topic)}${select('How did you hear about us?', 'heard', HEARD_OPTIONS, v.heard || '')}${consent(h`I accept the <a href="/terms" target="_blank">terms of use</a> and the <a href="/privacy" target="_blank">privacy notice</a>.`)}${zoneBox}${trap}${humanBox({ req })}<button class="btn">Book the call</button></form>${script()}`}</div>
-<aside><h3>Good to know</h3>${promises()}<p><a href="/avoid-scams">How to tell that it is really us</a></p></aside></section>` });
-}
-list('/book-a-call', 'Book a call', 'Choose a time to talk to a person at Whitmore Digital Capital.', () => h`<p>Choose a day and time on this page. ${setting('calls_link') ? 'The call is by video, and the link comes by email.' : 'We phone you at that time.'} You can move or cancel it with the link in the email.</p>${promises()}`);
-salesPages.get('/book-a-call', (req, res) => res.send(bookPage(req)));
-salesPages.post('/book-a-call', limit('book', 10, 60), async (req, res) => {
-  const b = req.body, bad = (t) => res.status(400).send(bookPage(req, b, note('bad', t)));
-  if (b.website) return res.redirect('/book-a-call');
-  const name = cleanName(b.name), phone = String(b.phone || '').trim();
-  if (!b.starts) return bad('Please choose a time.');
-  if (!name || !isEmail(b.email)) return bad('Please give your name and a valid email address.');
-  if ((phone || !setting('calls_link')) && (!PHONE.test(phone) || digits(phone) < 7)) return bad('Please give a phone number we can call, with the country code.');
-  if (!b.agree) return bad('Please tick the box to accept the terms and the privacy notice.');
-  if (!(await isHuman(req))) return bad(NOT_HUMAN);
-  const mail = b.email.toLowerCase(), r = bookCall({ email: mail, name, company: String(b.company || '').trim().slice(0, 120) || null, phone, topic: TALK.includes(b.topic) ? b.topic : null, starts: String(b.starts), zone: b.zone, src: sourceOf(req), heard: heardOf(b.heard), customerId: req.customer?.email === mail ? req.customer.id : null });
-  if (r.error) return bad(r.error);
-  return says(req, res, 'Your call is booked', '', h`<section class="wrap band"><p class="big-time">${speak(r.call.starts, r.call.zone)}</p><p>${callHow(r.call)}</p><p>The details are on their way to ${r.call.email}. That email also has a link to move or cancel the call.</p><p class="row"><a class="btn" href="${callLink(r.call.id).replace('?', '/calendar?')}">Add it to my calendar</a><a href="/learn">Read a guide while you wait</a></p></section>`);
-});
-// The signed link in the email is the only way to a booking.
-const mine = (req, res, next) => { const c = sign(`call:${req.params.id}`) === req.query.s && getCall(req.params.id); if (!c) return says(req, res, 'This link does not work', 'It may be incomplete, or the booking has been deleted. Contact us and we will help.', '', 404); req.call = c; return next(); };
-const callPage = (req, res, msg, code = 200) => {
-  const c = req.call, open = c.status === 'booked' && Date.parse(c.starts) > Date.now(), here = callLink(c.id), times = open ? freeTimes(c.id).filter((t) => t !== c.starts) : [];
-  return says(req, res, open ? 'Your call' : c.status === 'cancelled' ? 'This call is cancelled' : 'This call is over', '', h`<section class="wrap band narrow">${msg}<p class="big-time">${speak(c.starts, c.zone)}</p>${open ? h`<p>${callHow(c)}</p><p class="row"><a class="btn" href="${here.replace('?', '/calendar?')}">Add it to my calendar</a></p><form method="post" action="${here}" class="form"><button class="btn plain" name="do" value="cancel">Cancel the call</button></form>${times.length > 0 && h`<h2>Move it</h2><form method="post" action="${here}" class="form">${picker(times)}${zoneBox}<button class="btn" name="do" value="move">Move the call</button></form>${script()}`}` : h`<p><a class="btn" href="/book-a-call">Book another call</a></p>`}</section>`, code);
-};
-salesPages.get('/call/:id', limit('call', 60, 10), mine, (req, res) => callPage(req, res));
-salesPages.get('/call/:id/calendar', limit('call', 60, 10), mine, (req, res) => file(res, 'whitmore-call', callFile(req.call)));
-salesPages.post('/call/:id', limit('call-do', 20, 60), mine, (req, res) => {
-  const c = req.call, again = (msg, code) => { req.call = getCall(c.id); return callPage(req, res, msg, code); };
-  if (c.status !== 'booked' || Date.parse(c.starts) <= Date.now()) return again(note('bad', 'This call can no longer be changed.'), 400);
-  if (req.body.do === 'cancel') { cancelCall(c); return again(note('good', 'The call is cancelled. We have told our team.')); }
-  if (!req.body.starts) return again(note('bad', 'Please choose a new time.'), 400);
-  return moveCall(c, String(req.body.starts), req.body.zone) ? again(note('good', 'The call has been moved. A new email is on its way.')) : again(note('bad', 'That time has just been taken. Please choose another.'), 400);
-});
 
 // ---- Webinars
 const row = (w) => h`<article class="session"><div><p class="big-time">${moment(w.starts)}</p><h2><a href="/webinars/${w.slug}">${w.title}</a></h2><p>With ${w.speaker}. About ${w.minutes} minutes.</p></div></article>`;

@@ -9,6 +9,7 @@ import { unmark } from '../public/format.js';
 import { sha, token as random } from './security.js';
 import { SITE_URL } from './env.js';
 import { report } from './health.js';
+import { tell } from './signals.js';
 import { plug, failed, marks, pieces, writer } from './channels.js';
 import { incoming, CHOICE } from './conversation.js';
 
@@ -72,6 +73,7 @@ function message(m, contacts) {
   const pressed = m.type === 'interactive' && m.interactive?.button_reply?.id, media = KINDS[m.type];
   const text = String((m.type === 'text' ? m.text?.body : media && m[m.type]?.caption) || '').trim();
   const command = pressed || (m.type === 'text' && WORD[text.toLowerCase().replace(/^\/|["'.!]/g, '')]) || '';
+  if (phone && m.type === 'text' && /^\W*stop\W*$/i.test(text)) tell('stop', { phone });
   if (command) incoming(app, who, { command, reply: m.id }); else if (text || media) incoming(app, who, { text, kind: media || '', reply: m.id });
 }
 function status(s) {

@@ -7,6 +7,8 @@ import { PAGES, crumbs, related } from './pages.js';
 import { need, limit } from './auth.js';
 import { plans } from './db.js';
 import { showFile } from './verification-web.js';
+import { licences, currentLicence } from './markets.js';
+import { plainName } from './countries.js';
 import * as p from './proof.js';
 
 const go = (url, text) => h`<a href="${url}" rel="noopener nofollow" target="_blank">${text}</a>`;
@@ -20,7 +22,7 @@ const band = (title, body, tint) => h`<section class="${tint ? 'tint' : ''}"><di
 
 const VIEW = {
   '/compliance': (d) => {
-    const c = p.items('company', d)[0]?.data, lic = p.items('licence', d), firms = p.items('partner', d);
+    const c = p.items('company', d)[0]?.data, lic = d ? p.items('licence', true) : p.shown('licence'), firms = p.items('partner', d);
     return h`${hero('Check who we are', 'Our company and its permissions, with links to the public registers. Follow the links and compare the details yourself.')}
 ${c && h`<section class="wrap band"><h2>The company</h2>${facts([['Registered name', c.registered_name], ['Registration number', c.number], ['Country', c.country], ['Registered on', c.registered && date(c.registered)], ['Registered address', c.address], ['Compliance officer', c.officer], ['Public register', c.register_url && go(c.register_url, 'Open the entry')]])}${c.about && h`<div class="prose">${md(c.about)}</div>`}</section>`}
 ${lic.length > 0 && band('Licences and registrations', h`<p>A registration is not an approval of our plans, and it does not protect you from a loss.</p>${lic.map(({ data: l }) => h`<article class="proof"><h3>${l.regulator}</h3>${facts([['Kind', l.type], ['Number', l.number], ['Where', l.country], ['Last checked', l.checked && date(l.checked)], ['Public register', l.register_url && go(l.register_url, 'Open the entry')]])}${md(l.scope || '')}</article>`)}`, true)}
@@ -73,6 +75,7 @@ export function proofAdmin(admin, show) {
     const opt = { ...o, value: d[k], optional: true };
     if (type === 'choice') return select(label, k, [['', 'Choose'], ...o.of.map((x) => [x, x])], d[k], o.hint);
     if (type === 'plan') return select(label, k, [['', 'Choose'], ...plans('invest', true).map((x) => [x.slug, x.name])], d[k], o.hint);
+    if (type === 'licence') return h`${select(label, k, [['', 'Choose'], ...licences().filter((l) => l.state === 'active').map((l) => [l.id, `${plainName(l.country)}${l.region && `, ${l.region}`}: ${l.regulator}, ${l.number}`])], currentLicence(d[k])?.id ?? '', o.hint)}<p class="fine">Not in the list? A licence is added once, under <a href="/admin/licences">Licences</a>.</p>`;
     if (type === 'long' || type === 'lines') return area(label, k, d[k] ?? '', { rows: type === 'lines' ? 5 : 4, ...opt });
     return field(label, k, { ...opt, type: type === 'date' ? 'date' : type === 'url' ? 'url' : 'text', attrs: `maxlength="300"${type === 'money' ? ' inputmode="decimal"' : ''}` });
   };
@@ -89,7 +92,7 @@ ${x?.status === 'draft' && h`<form method="post" action="${url}/item/${x.id}/pub
     const on = p.proofOn(), at = Number(sent?.id || req.query.open) || 0;
     return show(req, 'Compliance and proof pages', h`${card('', h`<div class="row"><div><b>${on ? 'These pages are on.' : 'These pages are off.'}</b><p>${on ? 'Each page appears on the website by itself once you publish something on it.' : 'Visitors cannot see any of them. Nothing is lost.'} This button does not change the identity and sanctions checks, which always stay on.</p></div><form method="post" action="${url}/switch"><button class="btn ${on ? 'danger' : ''}" name="on" value="${on ? 0 : 1}">${on ? 'Turn all of them off' : 'Turn them on'}</button></form></div>
 <ul class="list">${Object.entries(p.PAGE).map(([path, x]) => h`<li><div><b>${x.title}</b><br><small>${p.pageLive(path) ? h`On the website: <a href="${path}">${path}</a>` : on ? 'Not on the website: nothing is published on it yet' : 'Off'}</small></div><a href="${url}/preview${path}" target="_blank">Preview with drafts</a></li>`)}</ul>`)}
-${Object.entries(p.PROOF).map(([kind, k]) => { const list = p.items(kind, true).reverse(), fresh = sent?.kind === kind && !sent.id; return h`<h2>${k.name}</h2>${list.map((x) => h`<details class="edit" ${raw(x.id === at || (k.single && sent?.kind === kind) ? 'open' : '')}><summary><b>${k.title(x.data) || 'No name yet'}</b> <span class="tag">${x.status === 'published' ? 'On the website' : x.corrects ? 'Correction, draft' : 'Draft'}</span></summary>${edit(kind, x, x.id === at || (k.single && sent?.kind === kind) ? sent?.body : null)}</details>`)}${!(k.single && list.length) && h`<details class="edit" data-new ${raw(fresh ? 'open' : '')}><summary>Add ${k.one}</summary>${edit(kind, null, fresh ? sent.body : null)}</details>`}`; })}<script type="module" src="${asset('verification.js')}"></script>`, msg);
+${Object.entries(p.PROOF).map(([kind, k]) => { const list = p.items(kind, true).reverse(), fresh = sent?.kind === kind && !sent.id; return h`<h2>${k.name}</h2>${list.map((x) => h`<details class="edit" ${raw(x.id === at || (k.single && sent?.kind === kind) ? 'open' : '')}><summary><b>${k.title(x.data) || 'No name yet'}</b> <span class="tag">${x.status === 'published' ? (x.data.inForce === false ? 'Hidden, the licence is not in force' : 'On the website') : x.corrects ? 'Correction, draft' : 'Draft'}</span></summary>${edit(kind, x, x.id === at || (k.single && sent?.kind === kind) ? sent?.body : null)}</details>`)}${!(k.single && list.length) && h`<details class="edit" data-new ${raw(fresh ? 'open' : '')}><summary>Add ${k.one}</summary>${edit(kind, null, fresh ? sent.body : null)}</details>`}`; })}<script type="module" src="${asset('verification.js')}"></script>`, msg);
   };
   const act = (work) => (req, res) => { try { const id = work(req); syncProof(); res.redirect(303, `${url}?ok=1${id ? `&open=${id}` : ''}`); } catch (e) { if (!e.status) throw e; res.status(e.status).send(screen(req, note('bad', e.message), { id: Number(req.body.id || req.params.id) || 0, kind: req.params.kind, body: req.params.kind ? req.body : null })); } };
   admin.get('/proof', may, (req, res) => res.send(screen(req)));

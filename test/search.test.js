@@ -11,6 +11,7 @@ const { checkClaims, checkOthers } = await import('../src/claims.js');
 const { REGIONS } = await import('../src/defaults.js');
 const { publicPages, search } = await import('../src/pages.js');
 const { RULES, CURRENCY, STANCES, slugOf } = await import('../src/countries.js');
+const { DRAFTS } = await import('../src/country-drafts.js');
 const T = await import('../src/tracking.js');
 const { invite } = await import('../src/admin.js');
 const { SITE_URL } = await import('../src/env.js');
@@ -34,7 +35,7 @@ after(() => server.close());
 const data = (html) => [...html.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/g)].map((m) => JSON.parse(m[1]));
 
 test('questions: the starting text passes the wording check, and each page leads with its short answer', async () => {
-  const c = client(), list = all('SELECT * FROM answers'); assert.equal(list.length, 22);
+  const c = client(), list = all('SELECT * FROM answers'); assert.equal(list.length, 23);
   for (const a of list) {
     assert.deepEqual(checkClaims(a.question, a.short, a.body), [], a.slug);
     const n = a.short.split(/\s+/).length; assert.ok(n >= 20 && n <= 60, `${a.slug} ${n}`);
@@ -64,6 +65,20 @@ test('countries: the team can write the rules with a source, and go back', async
   const { excluded, setBan } = await import('../src/markets.js'), why = { reason: 'The law changed, says the regulator.', source: 'https://regulator.example.test/notice' };
   setBan('QA', false, why, { id: 1, name: 'Admin', role: 'super' }); assert.equal(excluded('QA'), false); assert.match((await boss('/admin/countries')).text, /say different things for:<\/b> Qatar/);
   setBan('QA', true, why, { id: 1, name: 'Admin', role: 'super' }); assert.ok(!(await boss('/admin/countries')).text.includes('say different things'));
+});
+test('country drafts: every country without rules has one, only admin sees it, and saving it publishes it', async () => {
+  const c = client(), codes = Object.values(REGIONS).flat(), strip = (s) => s.replace(/&#?\w+;|['’]/g, '');
+  assert.deepEqual(Object.keys(DRAFTS).sort(), codes.filter((x) => !RULES[x]).sort());
+  for (const [x, d] of Object.entries(DRAFTS)) {
+    assert.ok(Object.hasOwn(STANCES, d.stance) && d.regulator && d.regulator.length <= 160 && d.rules.length <= 6000 && d.unsure.length, x); assert.deepEqual(checkOthers(d.regulator, d.rules), [], x);
+    assert.ok(d.sources.every(([n, u]) => n && !n.includes('|') && /^https:\/\/\S+$/.test(u)), x); assert.ok(d.sources.length || /no source/.test(d.unsure[0]), x);
+    const r = (await c(`/countries/${slugOf(x)}`)).text; assert.match(r, /have not checked the local rules/, x); assert.match(r, /noindex/, x); assert.ok(!strip(r).includes(strip(d.rules.slice(0, 60))), x);
+  }
+  assert.match((await boss('/admin/countries')).text, /57 drafts wait for review/); assert.match((await boss('/admin/countries/GE')).text, /This is a draft from/);
+  const d = DRAFTS.GE, v = { stance: d.stance, regulator: d.regulator, rules: d.rules, sources: d.sources.map((s) => s.join(' | ')).join('\n') };
+  assert.equal((await boss('/admin/countries/GE', v)).status, 400, 'not without reading the sources'); assert.equal((await boss('/admin/countries/GE', { ...v, read: '1' })).status, 302);
+  const r = (await c('/countries/georgia')).text; assert.ok(!r.includes('noindex') && !r.includes(d.unsure[0]) && r.includes('nbg.gov.ge')); assert.ok(!(await boss('/admin/countries/GE')).text.includes('This is a draft from'));
+  await boss('/admin/countries/GE', { do: 'reset' }); assert.match((await c('/countries/georgia')).text, /noindex/);
 });
 test('authors and reviewers: only confirmed people, never the same person, and a check ends when the text changes', async () => {
   const c = client(), p = { name: 'Test Writer', title: 'Accountant', qualifications: 'Example diploma, 2015', about: 'Writes about lending.', links: 'https://example.com/w', real: '1' };
@@ -126,4 +141,22 @@ test('the AI assistant is not sent every country and question with each chat', a
   try { await AI.draftReply({ channel: 'chat', category: 'support' }, [{ author: 'customer', body: 'crypto rules in Singapore' }]); } finally { globalThis.fetch = real; setSetting('deepseek_on', '0'); }
   assert.ok(system.includes('Monetary Authority of Singapore') && !system.includes('Monetary Authority (CIMA)') && !system.includes('Bangko Sentral'));
   assert.equal(AI.placeLinks({ channel: 'chat' }, 'See [this](/answers/liquidation-price).'), 'See [this](/answers/liquidation-price).');
+});
+test('who we are: search engines get only the facts that were entered, and never the private postal address', async () => {
+  const c = client(), org = async (u = '/') => data((await c(u)).text).find((x) => x['@type'] === 'Organization'); setSetting('legal_name', ''); setSetting('socials', '');
+  run("UPDATE listings SET status='todo'"); let o = await org(); for (const k of ['legalName', 'identifier', 'address', 'sameAs', 'foundingDate', 'telephone']) assert.ok(!(k in o), k); assert.match(o.description, /^Whitmore Digital Capital is/);
+  setSetting('legal_name', 'Example Name LLC'); setSetting('postal_address', 'PO Box 12345, Secretville'); setSetting('socials', 'LinkedIn | https://www.linkedin.com/company/example');
+  for (const u of ['/', '/about', '/press', '/es']) { o = await org(u); assert.equal(o.legalName, 'Example Name LLC', u); assert.deepEqual(o.sameAs, ['https://www.linkedin.com/company/example'], u); assert.equal(o['@id'], `${SITE_URL}/#organization`, u); }
+  for (const u of ['/', '/about', '/press', '/llms.txt', '/llms-full.txt']) assert.ok(!(await c(u)).text.includes('Secretville'), u);
+  const P = await import('../src/proof.js'), v = { registered_name: 'Example Register LLC', number: 'X-1', country: 'Exampleland', register_url: 'https://register.example.com/x-1', address: '1 Example Street' }, who = one('SELECT * FROM admins ORDER BY id LIMIT 1'), id = P.save(who, 'company', 0, v);
+  assert.equal((await org()).legalName, 'Example Name LLC', 'a draft is not used'); P.publish(who, id, true); o = await org('/about');
+  assert.deepEqual([o.legalName, o.identifier.value, o.address.streetAddress, o.sameAs[0]], ['Example Register LLC', 'X-1', '1 Example Street', 'https://register.example.com/x-1']);
+  assert.match((await c('/about')).text, /Example Register LLC.*X-1.*register\.example\.com/s); assert.match((await c('/llms.txt')).text, /Registered name: Example Register LLC/);
+  const p = (await boss('/admin/search')).text; assert.match(p, /Can Google and AI tell who we are/); assert.match(p, /To do<\/span>[^]*?Google Search Console/);
+});
+test('search engines: every address in the site map opens without a redirect and names itself', async () => {
+  const c = client(), list = [...(await c('/sitemap.xml')).text.matchAll(/<loc>(.*?)<\/loc>/g)].map((m) => m[1]); assert.ok(list.includes(`${SITE_URL}/es`));
+  for (const u of list) { const r = await c(u.slice(SITE_URL.length) || '/'); assert.equal(r.status, 200, u); assert.equal(r.text.match(/rel="canonical" href="(.*?)"/)?.[1], u); assert.ok(!r.text.includes('content="noindex"'), u); }
+  assert.match((await c('/about/')).text, new RegExp(`rel="canonical" href="${SITE_URL}/about"`));
+  const en = (await c('/fees')).text, es = (await c('/es/fees')).text, d = (t, k) => t.match(new RegExp(`${k}" content="(.*?)"`))[1]; for (const k of ['name="description', 'og:title', 'og:description']) assert.notEqual(d(es, k), d(en, k), k);
 });

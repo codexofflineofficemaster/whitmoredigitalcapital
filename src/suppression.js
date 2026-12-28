@@ -18,6 +18,8 @@ export const suppressCode = (code, kind, { scope = 'all', reason, source }) => r
 export const suppress = (kind, value, o) => suppressCode(codeOf(kind, value), kind, o);
 export const suppressedCode = (code, channel) => one("SELECT * FROM suppressions WHERE code=? AND lifted IS NULL AND (scope='all' OR scope=?) LIMIT 1", code, channel || 'all');
 export const suppressed = (kind, value, channel) => suppressedCode(codeOf(kind, value), channel) || (kind === 'email' && one('SELECT 1 FROM contacts WHERE email=? AND unsubscribed=1', normal('email', value)) ? { reason: 'Unsubscribed from marketing emails', scope: 'all' } : undefined);
+/** For the newsletter: also asks whether they came back. Someone who confirms the newsletter again after leaving gets it, but nothing else opens for them. */
+export const leftNews = (email) => { const x = suppressed('email', email, 'email'); return !!x && !(x.created && one('SELECT confirmed FROM contacts WHERE email=? AND unsubscribed=0', normal('email', email))?.confirmed > x.created); };
 export const liftCode = (code) => run('UPDATE suppressions SET lifted=? WHERE code=? AND lifted IS NULL', now(), code);
 /** Everyone who left the newsletter before this list existed. Safe to repeat. */
 export function copyUnsubscribed() { let n = 0; for (const { email } of all('SELECT email FROM contacts WHERE unsubscribed=1')) n += suppress('email', email, { reason: 'Unsubscribed from marketing emails', source: 'Newsletter list' }); return n; }

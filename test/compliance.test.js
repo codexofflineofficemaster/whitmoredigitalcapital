@@ -167,9 +167,14 @@ test('reserves, licences and leaders need what lets people check them', async ()
   assert.equal((await go(`/admin/proof/item/${r}/publish`, me, { checked: '1' })).status, 303);
   const page = await (await go('/proof')).text(); assert.match(page, /99\.99/); assert.match(page, /Less than owed/); assert.match(page, /Nothing owed/);
   const f = await go(`/proof/file/${r}`); assert.equal(f.status, 200); assert.equal(f.headers.get('content-type'), 'application/pdf'); assert.equal((await up(r, PDF)).status, 400, 'a published report cannot be swapped');
-  const l = proof.save(who, 'licence', 0, { regulator: 'Invented Authority', type: 'Registration', number: '1', country: 'Nowhere', scope: 'We guarantee profits.', checked: '2026-12-01' });
-  assert.throws(() => proof.publish(who, l, true), /public register/); assert.throws(() => proof.save(who, 'licence', l, { register_url: 'javascript:alert(1)' }), /https/);
-  proof.save(who, 'licence', l, { ...proof.item(l).data, register_url: 'https://register.example/1' }); assert.throws(() => proof.publish(who, l, true)); assert.equal((await go('/compliance')).status, 404);
+  // A licence is typed in once, among the licence records. The public page points at that record and follows it.
+  const M = await import('../src/markets.js'), top = { id: boss, name: 'boss' }, sheet = { country: 'PT', regulator: 'Invented Authority', licence_number: 'INV-1', services: 'deposits', valid_from: '2026-01-01', expires: 'no expiry', evidence: 'https://register.example/1' };
+  M.recordLicence(M.readLicence(sheet).value, top); const rec = M.licences()[0], words = { licence: String(rec.id), type: 'Registration', scope: 'We guarantee profits.', checked: '2026-12-01' };
+  assert.match(await (await go('/admin/proof', me)).text(), /Portugal: Invented Authority, INV-1/); assert.throws(() => proof.save(who, 'licence', 0, { ...words, licence: '999' }), /Please check/);
+  const l = proof.save(who, 'licence', 0, words); assert.throws(() => proof.publish(who, l, true)); assert.equal((await go('/compliance')).status, 404);
+  proof.save(who, 'licence', l, { ...words, scope: 'It covers deposits only.' }); proof.publish(who, l, true); let open = await (await go('/compliance')).text(); assert.match(open, /INV-1/); assert.match(open, /register\.example\/1/);
+  M.recordLicence(M.readLicence({ ...sheet, evidence: 'https://register.example/2' }).value, top); open = await (await go('/compliance')).text(); assert.match(open, /register\.example\/2/, 'a new version of the record shows by itself');
+  M.revokeLicence(M.licences()[0].id, top, 'It ended'); assert.equal((await go('/compliance')).status, 404, 'an ended licence is never shown');
   const p = proof.save(who, 'leader', 0, { name: '<b>Invented Leader', role: 'Director', bio: 'Worked in farming.' }); assert.throws(() => proof.publish(who, p, true), /photo/);
   const place = Buffer.concat([Buffer.from([0xff, 0xe1, 0, 22]), Buffer.from('Exif\0\0GPS-SECRET-1234')]), photo = Buffer.concat([PICTURE.subarray(0, 2), place, Buffer.from([0xff, 0xda, 0, 2]), Buffer.alloc(40, 1), Buffer.from([0xff, 0xd9])]);
   proof.attach(who, p, photo); proof.publish(who, p, true); const { syncProof } = await import('../src/proof-web.js'); syncProof();

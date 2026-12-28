@@ -9,6 +9,7 @@ import { sign } from './security.js';
 import { report } from './health.js';
 import { translate, languageOf, say } from './i18n/index.js';
 import { msOn, msAddress, msTransport, msPoll } from './microsoft.js';
+import { suppressed } from './suppression.js';
 
 const fill = (s, v) => s.replace(/\{\{(\w+)\}\}/g, (_, k) => String(v[k] ?? ''));
 export function design(bodyMd, foot = '') {
@@ -25,7 +26,7 @@ export function compose(x, email) {
 }
 export const queue = (to, subject, body, kind = 'note', lang = '') => {
   const html = design(body), one = subject.replace(/[\r\n]+/g, ' ');
-  run('INSERT INTO outbox(recipient,subject,html,text,kind,status,created) VALUES(?,?,?,?,?,?,?)', to, say(lang, one), lang ? translate(lang, html) : html, lang ? asText(translate(lang, md(body).toString())) : plain(body), kind, 'queued', now());
+  return Number(run('INSERT INTO outbox(recipient,subject,html,text,kind,status,created) VALUES(?,?,?,?,?,?,?)', to, say(lang, one), lang ? translate(lang, html) : html, lang ? asText(translate(lang, md(body).toString())) : plain(body), kind, 'queued', now()).lastInsertRowid);
 };
 /** The plain version of a translated email, made from its HTML. */
 const asText = (html) => decode(html.replace(/<a [^>]*href="([^"]*)"[^>]*>(.*?)<\/a>/g, '$2: $1').replace(/<li>/g, '- ').replace(/<br>|<\/(?:li|tr)>/g, '\n').replace(/<\/(?:p|h\d|ul|ol|table)>/g, '\n\n').replace(/<[^>]+>/g, '')).replace(/\n{3,}/g, '\n\n').trim();
@@ -36,7 +37,7 @@ const CONVO = new Set(['reply', 'received']);
 export function sendTemplate(key, to, vars, lang = languageOf(to)) {
   const t = one('SELECT * FROM templates WHERE key=?', key);
   const body = fill(t.body, vars);
-  queue(to, fill(t.subject, vars), body, CONVO.has(key) ? 'reply' : 'note', lang);
+  return queue(to, fill(t.subject, vars), body, CONVO.has(key) ? 'reply' : 'note', lang);
 }
 /** Marketing to one person, with the link to leave. `why` says in the email what they did to receive it. */
 export function queueMarketing(email, subject, body, why) {
@@ -59,6 +60,31 @@ export async function sendSmtpTest(to) {
   await transport().sendMail({ from: setting('smtp_from'), to, subject: 'Test from your website', html: design(body), text: body });
 }
 
+/** The address inside "Name <address>". */
+export const bareAddress = (s) => (String(s || '').match(/[^\s<>"]+@[^\s<>"]+/)?.[0] || '').toLowerCase();
+/** The ways that email can leave with what is set up under Settings, best first for marketing: the email server (SMTP), then the Microsoft 365 mailbox. */
+export const ownRoutes = () => [...(smtpReady() ? [{ key: 'smtp', name: 'your email server (SMTP)', from: bareAddress(setting('smtp_from')) }] : []), ...(msOn() ? [{ key: 'ms', name: 'your Microsoft 365 mailbox', from: msAddress() }] : [])];
+/** The server gave no connection or did not accept the sign-in, so nothing can have left. */
+const neverLeft = (e) => !!e.unsent || e.command === 'CONN' || ['EAUTH', 'ENOAUTH', 'EDNS', 'ETLS', 'EOAUTH2'].includes(e.code);
+/**
+ * Sends one marketing email at once, by the same routes as a newsletter, and returns its number. For src/sales-mail.js, which keeps its own record of every email.
+ * The error says what is known: `later` (it did not leave, try again), `refused` (it will not leave), or neither (nobody knows).
+ */
+export async function sendOwn(mail, use = { smtp: transport, ms: () => msTransport }) {
+  let last = Object.assign(new Error('No email is set up. Connect Microsoft 365 or SMTP under Settings.'), { refused: true });
+  for (const r of ownRoutes()) {
+    const from = r.key === 'smtp' ? setting('smtp_from') : { name: setting('company_name'), address: r.from };
+    try { const x = await use[r.key]().sendMail({ from, ...(r.key === 'smtp' && msOn() ? { replyTo: msAddress() } : {}), ...mail }); report('mail'); return x?.messageId || mail.messageId || ''; } catch (e) {
+      report('mail', e); last = new Error(`${r.name[0].toUpperCase()}${r.name.slice(1)}: ${String(e.message).replace(/\S+@\S+/g, '(address)').slice(0, 200)}`);
+      if (neverLeft(e)) { last.later = 36e5; continue; } // The other way may still work.
+      const code = Number(e.responseCode || e.status) || 0;
+      if ([401, 403, 429, 503].includes(e.status) || (!e.status && code >= 400 && code < 500)) last.later = 36e5; else if ((e.status >= 400 && e.status < 500) || (!e.status && code >= 500) || e.code === 'EENVELOPE') last.refused = true;
+      throw last;
+    }
+  }
+  throw last;
+}
+
 const WAIT = [1, 5, 30, 120, 360]; // Minutes before each new try.
 let sending = false;
 export async function flushOutbox(t = null) {
@@ -70,11 +96,12 @@ export async function flushOutbox(t = null) {
   try {
     // Notifications and replies go before marketing.
     for (const m of all("SELECT * FROM outbox WHERE status='queued' AND coalesce(next_at,0)<=? ORDER BY newsletter_id IS NOT NULL OR kind='series', id LIMIT 20", Date.now())) {
+      if (m.ai_ticket && one('SELECT handler FROM tickets WHERE id=?', m.ai_ticket)?.handler !== 'ai') { run("UPDATE outbox SET status='skipped',error='A person took over before it left.' WHERE id=?", m.id); continue; }
       const news = m.newsletter_id && one('SELECT * FROM newsletters WHERE id=?', m.newsletter_id);
       // Someone may have left after the newsletter was queued.
       if (m.newsletter_id && (!news || one('SELECT unsubscribed FROM contacts WHERE email=?', m.recipient)?.unsubscribed !== 0)) { run("UPDATE outbox SET status='skipped' WHERE id=?", m.id); continue; }
-      // The same holds for email series and review requests, which are already written out.
-      if (m.kind === 'series' && one('SELECT unsubscribed FROM contacts WHERE email=?', m.recipient)?.unsubscribed) { run("UPDATE outbox SET status='skipped' WHERE id=?", m.id); continue; }
+      // The same holds for email series and review requests, which are already written out, and for someone who opted out in another way, such as in a conversation.
+      if ((m.newsletter_id || m.kind === 'series') && suppressed('email', m.recipient, 'email')) { run("UPDATE outbox SET status='skipped' WHERE id=?", m.id); continue; }
       // A conversation prefers the mailbox; a notification or newsletter prefers the email server. Each falls back to the other.
       const convo = m.kind === 'reply' && !m.newsletter_id;
       const route = convo ? (ms ? 'ms' : (smtp ? 'smtp' : null)) : (smtp ? 'smtp' : (ms ? 'ms' : null));
@@ -96,18 +123,23 @@ export async function flushOutbox(t = null) {
 }
 
 /** Turn one incoming email into a new ticket, or a reply on an existing one. Returns what was stored, or null. */
-export async function receive(source, { openTicket, addMessage }) {
+export async function receive(source, { openTicket, addMessage, replied, bounced }) {
   const m = await simpleParser(source);
+  // Our sales emails carry their own number, so an answer or a bounce finds the right one, also from another address.
+  const mine = (s) => String(s || '').match(/\bwdc-([0-9a-f-]{36})@/)?.[1], answers = mine([m.inReplyTo, m.references].flat().join(' '));
   const from = m.from?.value?.[0];
   const auto = String(m.headers.get('auto-submitted') || 'no').toLowerCase();
   const own = [msAddress(), (setting('smtp_from').match(/[^\s<>]+@[^\s<>]+/) || [''])[0].toLowerCase()];
+  // Exchange sends its reports from an address like MicrosoftExchange329e71ec@. It may leave out our number, so the address that failed is given as well.
+  if (/^(mailer-daemon|postmaster|microsoftexchange[0-9a-f]+)@/i.test(from?.address || '')) { const raw = [String(source), ...(m.attachments || []).map((x) => String(x.content || '').slice(0, 20000))].join('\n'), to = bareAddress(raw.match(/^(?:Final|Original)-Recipient:\s*rfc822;\s*(\S+)/im)?.[1]); bounced?.(mine(raw) || '', raw, to); return null; }
   // Auto-replies and our own address are skipped, otherwise two robots could answer each other forever.
   if (!from?.address || auto !== 'no' || /mailer-daemon|no-?reply/i.test(from.address) || own.includes(from.address.toLowerCase()) || m.headers.get('precedence')) return null;
   const text = (m.text || '').split(/\n(?:On .+wrote:|-{2,} ?Original Message|From: )/)[0].split('\n').filter((l) => !l.startsWith('>')).join('\n').trim().slice(0, 20000) || '(no text)';
   const ref = (m.subject || '').match(/\[WDC-(\d+)\]/);
   const t = ref && one('SELECT * FROM tickets WHERE id=? AND lower(email)=?', Number(ref[1]), from.address.toLowerCase());
   if (t) { addMessage(t.id, 'customer', text); return { ticket: t.id, fresh: false }; }
-  const id = openTicket({ subject: (m.subject || 'Email').slice(0, 200), category: 'support', channel: 'email', email: from.address.toLowerCase(), name: (from.name || from.address).slice(0, 80), body: text });
+  const id = openTicket({ subject: (m.subject || 'Email').slice(0, 200), category: 'support', channel: 'email', email: from.address.toLowerCase(), name: (from.name || from.address).slice(0, 80), body: text, quiet: !!answers });
+  if (answers) replied?.(id, answers);
   return { ticket: id, fresh: true };
 }
 let polling = false;
