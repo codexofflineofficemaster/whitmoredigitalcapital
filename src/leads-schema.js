@@ -24,4 +24,6 @@ CREATE TABLE IF NOT EXISTS lead_facts(id INTEGER PRIMARY KEY, person_id INTEGER 
   used INTEGER NOT NULL, ours TEXT, source INTEGER, terms_id INTEGER REFERENCES data_sources(id), call_id INTEGER, batch_id INTEGER REFERENCES lead_batches(id), ref TEXT NOT NULL DEFAULT '', got TEXT NOT NULL, keep_until TEXT, CHECK((person_id IS NULL)<>(company_id IS NULL)));
 CREATE INDEX IF NOT EXISTS i_fact_person ON lead_facts(person_id); CREATE INDEX IF NOT EXISTS i_fact_company ON lead_facts(company_id); CREATE INDEX IF NOT EXISTS i_fact_source ON lead_facts(source,ref);
 CREATE TABLE IF NOT EXISTS point_checks(code TEXT PRIMARY KEY, state TEXT NOT NULL CHECK(state IN ('works','bad','unsure')), source INTEGER NOT NULL, at TEXT NOT NULL);`);
+  // What a search asked for, encrypted, so that the next page can be asked for.
+  if (!db.prepare('PRAGMA table_info(lead_calls)').all().some((c) => c.name === 'asked')) db.exec('ALTER TABLE lead_calls ADD COLUMN asked TEXT');
 }

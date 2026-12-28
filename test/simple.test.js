@@ -13,7 +13,7 @@ test('the start page shows each person only what they may open, and every link w
     for (const u of links(r.text)) { const x = await p.go(u); assert.equal(x.status, 200, `${p.role} ${u}`); }
   }
   for (const p of [roles.finance, roles.support]) assert.equal((await p.go('/admin/start')).status, 403);
-  const text = (await roles.sales.go('/admin/start')).text; assert.doesNotMatch(main(text), /Run an advert|Find new customers|Before the first sales email/); assert.match(main(text), /Send follow-up emails/);
+  const text = (await roles.sales.go('/admin/start')).text; assert.doesNotMatch(main(text), /Run an advert|Connect Apollo|Before the first sales email/); assert.match(main(text), /Send follow-up emails/); assert.match(main(text), /Find new customers/);
 });
 test('the list of what is missing follows the records', async () => {
   const before = (await boss.go('/admin/start')).text; assert.match(before, /Enter the postal address<\/a>/); assert.match(before, /Practice only, until a network is connected/);

@@ -65,7 +65,7 @@ export const run = (sql, ...a) => prep(sql).run(...a);
 export const NEXT_TICKET = '(SELECT max((SELECT coalesce(max(id),0) FROM tickets),(SELECT ticket FROM gone))+1)';
 export const now = () => new Date().toISOString();
 
-const SECRET = new Set(['smtp_pass', 'imap_pass', 'push_private', 'anthropic_key', 'openai_key', 'deepseek_key', 'telegram_token', 'whatsapp_token', 'whatsapp_secret', 'turnstile_secret', 'ms_secret', 'ms_refresh', 'nowpayments_key', 'nowpayments_ipn', 'offsite_secret', 'offsite_code', 'google_key', 'sales_mail_key', 'sales_mail_hook', 'calendar_google_secret', 'calendar_ms_secret']);
+const SECRET = new Set(['smtp_pass', 'imap_pass', 'push_private', 'anthropic_key', 'openai_key', 'deepseek_key', 'telegram_token', 'whatsapp_token', 'whatsapp_secret', 'turnstile_secret', 'ms_secret', 'ms_refresh', 'nowpayments_key', 'nowpayments_ipn', 'offsite_secret', 'offsite_code', 'google_key', 'sales_mail_key', 'sales_mail_hook', 'calendar_google_secret', 'calendar_ms_secret', 'lead_key_apollo', 'lead_key_seamless', 'lead_key_hunter', 'lead_key_lusha', 'lead_key_rocketreach', 'lead_key_pdl']);
 export function setting(key) {
   const row = one('SELECT value FROM settings WHERE key=?', key);
   if (!row) return SETTINGS[key] ?? '';

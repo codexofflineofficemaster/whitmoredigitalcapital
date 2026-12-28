@@ -2,6 +2,11 @@
  * By address: what the page is for, in one plain sentence, and up to four steps. A key that ends in "/" is for the pages below that address. Write for someone who never did sales or marketing. */
 export const HELP = {
   '/admin/today': ['Your list for today. Start at the top and work down.', ['Open the first line.', 'Do what it says: answer someone, follow up, or approve an email.', 'It leaves the list when it is done.']],
+  '/admin/leads': ['Search Apollo, Hunter.io and the other lead services from here. You never have to visit their websites.', ['Choose the service and the country, and write a job title or a company.', 'Tick the people you want.', 'Press Save. Their email address comes with them.', 'Find them again under People and deals.']],
+  '/admin/leads/search/': ['What the search found. Nobody is saved until you choose them.', ['Tick the people you want.', 'Press Save the chosen ones.']],
+  '/admin/leads/services': ['Connect each lead service once, and the whole sales team can use it.', ['Paste the key of the service. It is tested at once.', 'Send the service the ready question, and record its yes.', 'A second person confirms it.', 'A super admin presses Go live.']],
+  '/admin/leads/costs': ['What each service has cost this month. Change a limit here, or stop a service.', []],
+  '/admin/supplier-terms': ['What each supplier allows, with every detail. For the services with a key, the page Lead services is shorter.', []],
   '/admin/crm/deals': ['Everyone you are talking to. A "deal" is one person and one product they asked about.', ['New people start on the left.', 'As the talks go on, drag their card to the right, or press Move.', 'Open a name to see everything about that person, write to them or plan a meeting.']],
   '/admin/crm/people': ['Your address book. Everyone who wrote to you, or whom you added.', ['Search by name, company, or a full email address.', 'Open a name to see the whole story.']],
   '/admin/crm/people/': ['Everything about one person. The most useful parts are at the top.', ['See how far the talks are, and what to do next.', 'Add a follow-up, so that you do not forget them.', 'Write a note after each contact. Only your team sees it.']],

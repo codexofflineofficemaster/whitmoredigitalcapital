@@ -19,7 +19,8 @@ const SALES = ['sales', 'sales_manage'], ANY = [...SALES, 'content', 'ads', 'con
 const SELL = [
   ['/admin/inbox', 'Answer people who wrote to us', 'Every question from customers, in one inbox', 'chat', ['tickets', 'sales']],
   ['/admin/crm/deals', 'See who we are talking to', 'Everyone who is interested, and how far we are', 'people', 'sales'],
-  ['/admin/leads', 'Find new customers', 'Search for companies and advisers who may need us', 'spark', 'sales_manage'],
+  ['/admin/leads', 'Find new customers', 'Search for companies and advisers who may need us', 'spark', 'sales'],
+  ['/admin/leads/services', 'Connect Apollo and other lead services', 'Enter each key once, and the whole team can search', 'gear', ['sales_manage', 'rules']],
   ['/admin/crm/new', 'Add someone I met', 'Write down a name, and never lose it', 'contacts', 'sales'],
   ['/admin/inbox/campaigns', 'Send follow-up emails', 'A few emails with days between them. Ready-made ones are included', 'send', 'sales'],
   ['/admin/crm/calendar', 'See my meetings', 'What is planned, and with whom', 'calendar', 'sales'],
