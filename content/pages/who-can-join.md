@@ -19,29 +19,29 @@ Limited companies, partnerships and similar bodies can register if they are form
 
 ## Being able to register is not the same as being able to invest
 
-You can create an account in every country listed here. [[Each service will open country by country, after local rules have been checked.||Each service opens country by country, after local rules have been checked.]] Some may never be available where you live. Your account will show which ones are.
+You can create an account in every country listed here. Which services you can use depends on the rules where you live, and your account shows them.
 
 ## Who cannot join
 
 - Anyone under 18
-- Residents of countries that are not listed, including all countries in Africa at this time
+- Residents of countries that are not listed, including all countries in Africa
 - People, companies and places under sanctions
 - Anyone acting for a hidden third party
 - Anyone using a tool to hide where they are
 
 ## If you move
 
-Tell us when your country of residence changes. If your new country is not served, you will be able to withdraw but not add money, and we will explain the timetable.
+Tell us when your country of residence changes. If your new country is not served, you can withdraw but not add money, and we will explain the timetable.
 
 ## Citizens of the United States living abroad
 
-United States citizens have tax reporting duties wherever they live. You will be asked about citizenship as well as residence.
+United States citizens have tax reporting duties wherever they live. We ask about citizenship as well as residence.
 
 ## Common questions
 
 ### Can I open a joint account?
 
-Not at the start. Each person needs their own account.
+No. Each person needs their own account.
 
 ### Can I open an account for my child?
 

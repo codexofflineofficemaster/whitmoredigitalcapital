@@ -111,7 +111,7 @@ test('bank withdrawals can be switched off, cancelled and rejected', () => {
   const a = randomUUID(); m.requestWithdrawal(c.id, USD, '100', '', a, { bank: form }); m.cancelWithdrawal(c.id, a); assert.equal(balance(c.id, USD), 100000n);
   const b = randomUUID(); m.requestWithdrawal(c.id, USD, '100', '', b, { bank: form }); m.reviewWithdrawal(ann, b, 'reject', 'Wrong name'); assert.equal(balance(c.id, USD), 100000n);
   assert.throws(() => m.requestWithdrawal(c.id, USD, '20', '', randomUUID(), { bank: form }), /fee for this withdrawal/);
-  setSetting('bank_on', '0'); assert.throws(() => m.requestWithdrawal(c.id, USD, '100', '', randomUUID(), { bank: form }), /switched off/); setSetting('bank_on', '1');
+  setSetting('bank_on', '0'); assert.throws(() => m.requestWithdrawal(c.id, USD, '100', '', randomUUID(), { bank: form }), /closed today/); setSetting('bank_on', '1');
   assert.ok(validIban('GB82WEST12345698765432')); assert.ok(!validIban('GB82WEST12345698765433')); assert.throws(() => readBank({ ...form, swift: '', code: '' }), /SWIFT/); assert.ok(readBank({ ...form, account: '000123456789', swift: '', code: '021000021' }));
   // A company's request waits for approvers with its bank details encrypted.
   const id = randomUUID(); STEPS.withdraw(c.id, { asset: USD, amount: '100', bank: seal(JSON.stringify(form)), shown: '2140' }, id); assert.equal(m.payout(id).fee, '2140');

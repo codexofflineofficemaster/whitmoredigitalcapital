@@ -125,7 +125,7 @@ export const alternates = (path, body) => {
 export function notice(req, body) {
   if (!req.lang) return '';
   const legal = LEGAL.includes(req.path), part = coverage(req.lang, body);
-  if (part < READY) return legal ? 'This page is in English for now. The English text is the one that counts.' : 'Part of this page is still in English.';
+  if (part < READY) return legal ? 'This page is in English. The English text is the one that counts.' : 'Part of this page is in English.';
   return setting('languages_checked').split(',').includes(req.lang) ? '' : 'This page was translated with AI and has not been checked by a person. If something differs, the English version counts.';
 }
 

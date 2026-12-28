@@ -1,7 +1,7 @@
 /** Public pages for webinars and reviews, and the page where a customer writes one. */
 import { Router } from 'express';
 import { h, raw, md, date } from './html.js';
-import { page, hero, field, area, note, asset } from './views.js';
+import { page, hero, field, area, note, asset, showWhen } from './views.js';
 import { all, setting } from './db.js';
 import { limit } from './auth.js';
 import { list, crumbs } from './pages.js';
@@ -27,7 +27,8 @@ const file = (res, name, text) => res.set({ 'Content-Type': 'text/calendar; char
 
 // ---- Webinars
 const row = (w) => h`<article class="session"><div><p class="big-time">${moment(w.starts)}</p><h2><a href="/webinars/${w.slug}">${w.title}</a></h2><p>With ${w.speaker}. About ${w.minutes} minutes.</p></div></article>`;
-const listing = () => { const next = W.upcoming(), old = W.past(); return h`<section class="wrap band"><h2>Coming up</h2>${next.length ? next.map(row) : h`<p>Nothing is planned right now. New sessions are announced in the newsletter, which you can join at the foot of this page.</p>`}${old.length > 0 && h`<h2>Earlier sessions</h2><ul class="list">${old.map((w) => h`<li><a href="/webinars/${w.slug}">${w.title}</a><span>${date(w.starts)}${w.video_url && ', recording available'}</span></li>`)}</ul>`}</section>`; };
+const listing = () => { const next = W.upcoming(), old = W.past(); return h`<section class="wrap band">${next.length ? h`<h2>Next sessions</h2>${next.map(row)}` : h`<p>We announce each session in the newsletter, which you can join at the foot of this page. You can also <a href="/contact">ask us a question</a> at any time.</p>`}${old.length > 0 && h`<h2>Earlier sessions</h2><ul class="list">${old.map((w) => h`<li><a href="/webinars/${w.slug}">${w.title}</a><span>${date(w.starts)}${w.video_url && ', recording available'}</span></li>`)}</ul>`}</section>`; };
+showWhen('/webinars', () => W.upcoming().length + W.past().length > 0);
 list('/webinars', 'Webinars', 'Live online sessions about crypto, investing and borrowing. Free, and for education only.', listing);
 salesPages.get('/webinars', (req, res) => res.send(page(req, { title: 'Webinars', desc: 'Live online sessions about crypto, investing and borrowing. Free, and for education only.', schema: [crumbs(['Home', '/'], ['Webinars', '/webinars'])], body: h`${hero('Webinars', 'Live sessions where you can ask questions. Free, and for education only.')}${listing()}${script()}` })));
 const session = (req, w, v = {}, msg) => {
@@ -60,8 +61,9 @@ salesPages.post('/webinars/:slug', limit('webinar', 10, 60), limit('webinar-mail
 // ---- Reviews
 const stars = (n) => h`<span class="stars" role="img" aria-label="${n} out of 5">${'★'.repeat(n)}<i>${'★'.repeat(5 - n)}</i></span>`;
 const rules = () => h`<h2>How reviews work here</h2><ul><li>Only people with an account and a confirmed email address can write one.</li><li>We never pay for a review, write one ourselves or change the words of one.</li><li>We ask every account holder once, in the same way, whatever they think of us.</li><li>We read each review before it shows. We may hold one back only for a reason on the list below, never because it is bad.</li></ul><h3>Reasons for holding one back</h3><ul>${Object.values(HOLD).map((t) => h`<li>${t}</li>`)}</ul>`;
-const reviewList = () => { const s = score(), l = published(); return h`<section class="wrap band"><div class="reviews">${s.n ? h`<div class="score"><b>${s.mean.toFixed(1)}</b><span>out of 5, from ${s.n} ${s.n === 1 ? 'review' : 'reviews'}</span><dl>${s.by.map(([r, n]) => h`<div><dt>${r} ${r === 1 ? 'star' : 'stars'}</dt><dd><progress max="${s.n}" value="${n}">${n}</progress> ${n}</dd></div>`)}</dl></div>` : h`<div><h2>No reviews yet</h2><p>We would rather show an empty page than invent one.</p></div>`}<p class="fine">${s.held} held back${s.waiting ? `, ${s.waiting} waiting to be read` : ''}.</p></div>
+const reviewList = () => { const s = score(), l = published(); return h`<section class="wrap band"><div class="reviews">${s.n ? h`<div class="score"><b>${s.mean.toFixed(1)}</b><span>out of 5, from ${s.n} ${s.n === 1 ? 'review' : 'reviews'}</span><dl>${s.by.map(([r, n]) => h`<div><dt>${r} ${r === 1 ? 'star' : 'stars'}</dt><dd><progress max="${s.n}" value="${n}">${n}</progress> ${n}</dd></div>`)}</dl></div>` : h`<div><h2>Write the first review</h2><p>Every review here comes from an account holder. We never invent one.</p></div>`}<p class="fine" ${raw(s.n || s.held || s.waiting ? '' : 'hidden')}>${s.held} held back${s.waiting ? `, ${s.waiting} waiting to be read` : ''}.</p></div>
 ${l.map((r) => h`<article class="review">${stars(r.rating)}<p>${r.body.split('\n').map((x, i) => h`${i > 0 && raw('<br>')}${x}`)}</p><small>${r.name}, account holder since ${new Date(r.joined).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })}. Written ${date(r.updated)}.</small>${r.reply && h`<div class="answer-back"><b>Reply from Whitmore</b><p>${r.reply}</p></div>`}</article>`)}${reviewsOn() && h`<p><a class="btn" href="/account/review">Write a review</a></p>`}</section><section class="tint"><div class="wrap band prose">${rules()}</div></section>`; };
+showWhen('/reviews', () => reviewsOn() || score().n > 0);
 list('/reviews', 'Reviews', 'What account holders say about Whitmore Digital Capital, good and bad, and how we handle reviews.', () => h`<section>${rules()}</section>`);
 salesPages.get('/reviews', (req, res) => res.send(page(req, { title: 'Reviews', desc: 'What account holders say about Whitmore Digital Capital, good and bad, and how we handle reviews.', schema: [crumbs(['Home', '/'], ['Reviews', '/reviews'])], body: h`${hero('Reviews', 'From account holders only. Good and bad.')}${reviewList()}` })));
 

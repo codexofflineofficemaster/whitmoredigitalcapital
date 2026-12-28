@@ -81,7 +81,7 @@ If we change this agreement we will send you the new version to sign. The versio
 
 ## 15. Complaints, law and courts
 
-Please use the [complaints process](/complaints) first. The law and courts that apply will be stated in the version of this agreement in force when money services open to you. You keep the protection of the consumer laws where you live.` },
+Please use the [complaints process](/complaints) first. This version does not name the law or the courts that apply. You keep the protection of the consumer laws where you live.` },
 
   { slug: 'risk-disclosure', title: 'Risk disclosure', event: 'signup', audience: 'all', body: `${PARTIES}
 

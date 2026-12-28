@@ -45,11 +45,12 @@ test('questions: the starting text passes the wording check, and each page leads
   }
   assert.equal((await c('/answers/none')).status, 404); assert.ok(search('liquidation price').some((r) => r.path === '/answers/liquidation-price'));
 });
-test('countries: a page for each open country, none claims a licence, and only checked ones go to search engines', async () => {
+test('countries: a page for each country whose rules were checked, and none claims a licence', async () => {
   const c = client(), codes = Object.values(REGIONS).flat(), offered = new Set(publicPages().map((p) => p.path)), map = (await c('/sitemap.xml')).text;
   for (const x of codes) {
     assert.ok(CURRENCY[x], x); const u = `/countries/${slugOf(x)}`, r = await c(u), good = !!RULES[x] && RULES[x].stance !== 'barred';
-    assert.equal(r.status, 200, u); assert.match(r.text, /does not claim a licence/); assert.equal(/content="noindex"/.test(r.text), !good, u); assert.equal(offered.has(u), good, u); assert.equal(map.includes(`${u}<`), good, u);
+    if (!RULES[x]) { assert.equal(r.status, 404, u); assert.ok(!offered.has(u) && !map.includes(`${u}<`), u); continue; }
+    assert.equal(r.status, 200, u); assert.match(r.text, /has not published a licence/); assert.equal(/content="noindex"/.test(r.text), !good, u); assert.equal(offered.has(u), good, u); assert.equal(map.includes(`${u}<`), good, u);
   }
   for (const [x, r] of Object.entries(RULES)) { assert.ok(codes.includes(x) && Object.hasOwn(STANCES, r.stance) && r.sources.length, x); assert.deepEqual(checkOthers(r.regulator, r.rules), [], x); }
   assert.ok(checkOthers('Whitmore is licensed by the regulator.').length); assert.deepEqual(checkOthers('Exchanges are licensed by the regulator.'), []);
@@ -57,10 +58,10 @@ test('countries: a page for each open country, none claims a licence, and only c
 });
 test('countries: the team can write the rules with a source, and go back', async () => {
   const c = client(), v = { stance: 'open', regulator: 'Central Bank', rules: 'Firms are licensed by the central bank.', sources: 'Notice | https://example.com/x', read: '1' };
-  assert.match((await c('/countries/peru')).text, /noindex/);
+  assert.equal((await c('/countries/peru')).status, 404);
   assert.equal((await boss('/admin/countries/PE', { ...v, sources: 'no address' })).status, 400); assert.equal((await boss('/admin/countries/PE', { ...v, read: '' })).status, 400); assert.equal((await boss('/admin/countries/PE', { ...v, rules: 'Whitmore is licensed by the central bank.' })).status, 400);
   assert.equal((await boss('/admin/countries/PE', v)).status, 302); const r = (await c('/countries/peru')).text; assert.ok(!r.includes('noindex') && r.includes('https://example.com/x'));
-  assert.equal((await boss('/admin/countries/NG', v)).to, '/admin/countries'); await boss('/admin/countries/PE', { do: 'reset' }); assert.match((await c('/countries/peru')).text, /noindex/);
+  assert.equal((await boss('/admin/countries/NG', v)).to, '/admin/countries'); await boss('/admin/countries/PE', { do: 'reset' }); assert.equal((await c('/countries/peru')).status, 404);
   assert.ok(!(await boss('/admin/countries')).text.includes('say different things'), 'the pages and the bans agree from the start');
   const { excluded, setBan } = await import('../src/markets.js'), why = { reason: 'The law changed, says the regulator.', source: 'https://regulator.example.test/notice' };
   setBan('QA', false, why, { id: 1, name: 'Admin', role: 'super' }); assert.equal(excluded('QA'), false); assert.match((await boss('/admin/countries')).text, /say different things for:<\/b> Qatar/);
@@ -72,13 +73,13 @@ test('country drafts: every country without rules has one, only admin sees it, a
   for (const [x, d] of Object.entries(DRAFTS)) {
     assert.ok(Object.hasOwn(STANCES, d.stance) && d.regulator && d.regulator.length <= 160 && d.rules.length <= 6000 && d.unsure.length, x); assert.deepEqual(checkOthers(d.regulator, d.rules), [], x);
     assert.ok(d.sources.every(([n, u]) => n && !n.includes('|') && /^https:\/\/\S+$/.test(u)), x); assert.ok(d.sources.length || /no source/.test(d.unsure[0]), x);
-    const r = (await c(`/countries/${slugOf(x)}`)).text; assert.match(r, /have not checked the local rules/, x); assert.match(r, /noindex/, x); assert.ok(!strip(r).includes(strip(d.rules.slice(0, 60))), x);
+    const r = await c(`/countries/${slugOf(x)}`); assert.equal(r.status, 404, x); assert.ok(!strip(r.text).includes(strip(d.rules.slice(0, 60))), x);
   }
   assert.match((await boss('/admin/countries')).text, /57 drafts wait for review/); assert.match((await boss('/admin/countries/GE')).text, /This is a draft from/);
   const d = DRAFTS.GE, v = { stance: d.stance, regulator: d.regulator, rules: d.rules, sources: d.sources.map((s) => s.join(' | ')).join('\n') };
   assert.equal((await boss('/admin/countries/GE', v)).status, 400, 'not without reading the sources'); assert.equal((await boss('/admin/countries/GE', { ...v, read: '1' })).status, 302);
   const r = (await c('/countries/georgia')).text; assert.ok(!r.includes('noindex') && !r.includes(d.unsure[0]) && r.includes('nbg.gov.ge')); assert.ok(!(await boss('/admin/countries/GE')).text.includes('This is a draft from'));
-  await boss('/admin/countries/GE', { do: 'reset' }); assert.match((await c('/countries/georgia')).text, /noindex/);
+  await boss('/admin/countries/GE', { do: 'reset' }); assert.equal((await c('/countries/georgia')).status, 404);
 });
 test('authors and reviewers: only confirmed people, never the same person, and a check ends when the text changes', async () => {
   const c = client(), p = { name: 'Test Writer', title: 'Accountant', qualifications: 'Example diploma, 2015', about: 'Writes about lending.', links: 'https://example.com/w', real: '1' };

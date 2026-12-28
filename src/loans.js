@@ -100,7 +100,7 @@ export function saveApplication(customer, b, id) {
 export function submitApplication(customer, id) {
   ready(customer, true); const l = owned(customer, id), gaps = missingPapers(l);
   if (!editable(l)) fail('This application has already been sent.', 409);
-  if (!loansOpen()) fail('Loan applications are closed at the moment.', 503);
+  if (!loansOpen()) fail('Loan applications are closed today.', 503);
   if (l.status === 'draft') ensure('loans', customer);
   links.cleared(customer);
   identified(customer);

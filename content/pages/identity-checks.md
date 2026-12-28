@@ -1,9 +1,9 @@
 ---
 route: /identity-checks
 title: Identity checks
-desc: Why Whitmore will check who every customer is, which documents people and companies need, how long documents are valid, and how your information is protected.
+desc: Why Whitmore checks who every customer is, which documents people and companies need, how long documents are valid, and how your information is protected.
 heading: Proving who you are
-intro: Every customer will be checked before money moves, whatever the amount. Here is what to have ready.
+intro: Every customer is checked before money moves, whatever the amount. Here is what to have ready.
 related: /who-can-join, /privacy, /aml-policy, /companies, /security
 ---
 ## Where to do it
@@ -14,7 +14,7 @@ Log in, open **Identity check** and follow the steps. It takes about 10 minutes 
 
 Financial companies must know who their customers are. It helps stop stolen money, protects you from someone opening an account in your name, and keeps sanctioned people out. A company that lets you invest without any checks is a warning sign, not a convenience.
 
-## What a person will need
+## What a person needs
 
 | What | Examples | Notes |
 | --- | --- | --- |
@@ -24,7 +24,7 @@ Financial companies must know who their customers are. It helps stop stolen mone
 | Tax details | Country of tax residence and tax number | Needed for reporting rules |
 | Source of funds | Payslip, sale contract, exchange history | More detail for larger amounts |
 
-## What a company will need
+## What a company needs
 
 - Certificate of incorporation and constitution or articles
 - Proof of the registered address
@@ -40,11 +40,11 @@ Financial companies must know who their customers are. It helps stop stolen mone
 - **Public roles.** Senior officials and their close family need extra review. It is not an accusation.
 - **Wallet addresses.** We compare them with the official lists. Crypto that came from theft, fraud or sanctioned services may be refused.
 
-These checks repeat over time, and we will ask for a new document when the old one expires.
+These checks repeat over time, and we ask for a new document when the old one expires.
 
 ## If a check does not pass
 
-Most failures are a blurred photo or an old bill. You will be told what to fix and can try again. If we cannot accept you, we will say so. In some cases the law does not allow us to give the reason.
+Most failures are a blurred photo or an old bill. We tell you what to fix, and you can try again. If we cannot accept you, we say so. In some cases the law does not allow us to give the reason.
 
 ## How your documents are looked after
 

@@ -32,4 +32,4 @@ export function saveReceipt(admin, id, buf) {
   run('INSERT INTO money_receipts VALUES(?,?,?,?,?) ON CONFLICT(payout_id) DO UPDATE SET mime=excluded.mime,box=excluded.box,by_admin=excluded.by_admin,created=excluded.created', id, mime, sealFile(buf, about(id, mime)), admin, now());
 }
 export const hasReceipt = (id) => !!one('SELECT 1 FROM money_receipts WHERE payout_id=?', id);
-export function receiptOf(id) { const r = one('SELECT * FROM money_receipts WHERE payout_id=?', id); if (!r) fail('There is no receipt yet.', 404); return { mime: r.mime, body: openFile(r.box, about(id, r.mime)) }; }
+export function receiptOf(id) { const r = one('SELECT * FROM money_receipts WHERE payout_id=?', id); if (!r) fail('There is no receipt for this withdrawal.', 404); return { mime: r.mime, body: openFile(r.box, about(id, r.mime)) }; }

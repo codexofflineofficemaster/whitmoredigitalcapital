@@ -66,7 +66,7 @@ const fund = async (c, paid = '0.0025') => { const d = await m.createDeposit(c.i
 
 test('the key is saved only when NOWPayments accepts it, and is never shown', async () => {
   const c = customer('zoe'), top = session('admin', boss), at = '/admin/money';
-  assert.match(await (await go('/account/wallet', c.cookie)).text(), /Whitmore has no deposit address yet/);
+  assert.match(await (await go('/account/wallet', c.cookie)).text(), /Whitmore takes no deposits today/);
   assert.equal((await go('/admin/go-live', top, { do: 'start', key: 'money_on' })).status, 409, 'cannot be on without a key');
   assert.equal((await go(`${at}/connection`, session('admin', ann), { key: KEY })).status, 403);
   assert.equal((await go(`${at}/connection`, top, { key: 'a-wrong-key-123' })).status, 502); assert.equal(setting('nowpayments_key'), '');
@@ -233,10 +233,10 @@ test('deposits are open to every customer with two-step login, and close again w
   const holder = customer('ivan'); await fund(holder);
   const pending = await m.createDeposit(holder.id, 'BTC:bitcoin', '100', randomUUID());
   setSetting('money_on', '0');
-  assert.match(await (await go('/account/wallet', c.cookie)).text(), /Whitmore has no deposit address yet/);
+  assert.match(await (await go('/account/wallet', c.cookie)).text(), /Whitmore takes no deposits today/);
   assert.equal((await go('/account/wallet/deposit', c.cookie)).status, 404);
   assert.match(await (await go('/account/wallet', holder.cookie)).text(), /0\.0025/);
-  await assert.rejects(m.createDeposit(holder.id, 'BTC:bitcoin', '100', randomUUID()), /not switched on/);
+  await assert.rejects(m.createDeposit(holder.id, 'BTC:bitcoin', '100', randomUUID()), /closed today/);
   // Crypto already on its way still arrives.
   change(pending, 'finished', '0.001'); run('UPDATE money_deposits SET checked=0 WHERE id=?', pending.id); await m.refreshDue();
   assert.deepEqual(have(holder.id), ['350000', '0']);

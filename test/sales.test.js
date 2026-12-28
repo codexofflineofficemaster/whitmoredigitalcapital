@@ -109,7 +109,7 @@ test('email series: in order, in time, and never after someone leaves', async ()
   await c('/newsletter', { email: e, agree: 'on' }); const u = new URL(mails(e)[0].text.match(/http\S+/)[0]); await c(u.pathname + u.search); assert.equal(one('SELECT 1 FROM sales_runs WHERE email=?', e), undefined); await c(u.pathname + u.search, {}); await c(u.pathname + u.search, {});
   assert.equal(one("SELECT count(*) n FROM sales_touches WHERE kind='newsletter'").n, 1); assert.equal((await c(`${u.pathname}${u.search.replace(/c=\w+/, 'c=partner')}`)).status, 400);
   setSetting('postal_address', ''); sendSeries(); assert.equal(got().length, 0, 'waits for the postal address'); setSetting('postal_address', 'PO Box 1');
-  sendSeries(); sendSeries(); assert.equal(got().length, 1); assert.match(got()[0].text, /^Hello,\n[\s\S]*not open for investments[\s\S]*PO Box 1[\s\S]*Unsubscribe: http/); assert.match(got()[0].headers, /One-Click/);
+  sendSeries(); sendSeries(); assert.equal(got().length, 1); assert.match(got()[0].text, /^Hello,\n[\s\S]*takes no deposits, investments or loan applications today[\s\S]*PO Box 1[\s\S]*Unsubscribe: http/); assert.match(got()[0].headers, /One-Click/);
   due('newsletter'); sendSeries(); assert.equal(got().length, 2);
   // Welcomed as a reader already, so opening an account does not start a second welcome.
   const d = await register(c, e); await verify(c, e); assert.equal(one("SELECT count(*) n FROM sales_runs WHERE email=?", e).n, 1); assert.ok(d);

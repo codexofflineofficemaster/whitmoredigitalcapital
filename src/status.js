@@ -29,8 +29,6 @@ export const PARTS = {
   prices: ['Market prices', () => setting('market_on') === '1', () => fresh('prices', 0.5)],
   news: ['News headlines', () => setting('news_on') === '1', () => fresh('news', 3)],
 };
-/** Not open yet, so not measured. */
-export const closed = () => ['deposits', 'invest', 'fixed', 'loans'].filter((k) => !PARTS[k][1]()).map((k) => PARTS[k][0]);
 
 const dayOf = (slot) => new Date(slot * SLOT).toISOString().slice(0, 10);
 /** Records one measurement in each five-minute slot, however often it is called. */
@@ -61,7 +59,7 @@ export function record(key, at = Date.now()) {
 
 // ---- Problems and planned work, written by the team
 export const STATES = { investigating: 'We are looking into it', identified: 'We know the cause', monitoring: 'Fixed, and we are watching it', resolved: 'Over' };
-export const PLANNED = { scheduled: 'Planned', progress: 'Under way', resolved: 'Finished' };
+export const PLANNED = { scheduled: 'Scheduled', progress: 'Under way', resolved: 'Finished' };
 export const IMPACT = { minor: 'Partly working', major: 'Not working' };
 export const stateName = (i, s = i.state) => (i.planned ? PLANNED : STATES)[s];
 const full = (i) => ({ ...i, parts: i.parts.split(','), updates: all('SELECT u.*,a.name who FROM incident_updates u LEFT JOIN admins a ON a.id=u.admin_id WHERE incident_id=? ORDER BY u.id DESC', i.id) });
@@ -74,9 +72,9 @@ export function parts() {
   const now_ = current();
   return Object.entries(PARTS).filter(([, [, shown]]) => shown()).map(([key, [name, , works]]) => {
     const on = now_.filter((i) => i.parts.includes(key) && i.state !== 'monitoring');
-    if (on.length) return [key, name, false, on.some((i) => i.planned) ? 'Planned work' : IMPACT[on.some((i) => i.impact === 'major') ? 'major' : 'minor']];
+    if (on.length) return [key, name, false, on.some((i) => i.planned) ? 'Maintenance' : IMPACT[on.some((i) => i.impact === 'major') ? 'major' : 'minor']];
     let ok = false; try { ok = works(); } catch { /* not working */ }
-    return [key, name, ok, ok ? 'Working' : 'Not available right now'];
+    return [key, name, ok, ok ? 'Working' : 'Not working'];
   });
 }
 /** Returns what is wrong, or the number of the new incident. */

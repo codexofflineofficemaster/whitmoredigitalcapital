@@ -43,8 +43,8 @@ after(async () => { assert.deepEqual(checkBooks(), []); await new Promise((r) =>
 
 test('nobody can join until a super admin opens investing, and a fixed term needs a rate', async () => {
   const c = customer('early'); fund(c, USDT, '500');
-  assert.throws(() => join(c, 'flex', 'invest', USDT, '200'), /not switched on/);
-  assert.match(await (await go('/account/invest', c.cookie)).text(), /Investing is not open yet/);
+  assert.throws(() => join(c, 'flex', 'invest', USDT, '200'), /closed today/);
+  assert.match(await (await go('/account/invest', c.cookie)).text(), /No plan is open to join today/);
   assert.equal((await go('/admin/go-live', session('admin', ann), { do: 'start', key: 'invest_on' })).status, 403);
   assert.equal((await go('/admin/go-live', session('admin', boss), { do: 'start', key: 'invest_on' })).status, 303);
   assert.throws(() => join(c, 'fixed-6', 'fixed', USDT, '500'), /not open/);
@@ -69,7 +69,7 @@ test('a plan starts next month, follows only published results, and pays out aft
   goTo('2027-05-02'); published.flex = [published.flex[1], { month: '2027-04', net: '1', id: 4 }]; v.investDue();
   assert.equal(has(c, USDT, 'invested'), '1020', 'a missing month is never treated as zero'); assert.deepEqual(v.missing(v.investment(id)), ['2027-03', '2027-04']);
   assert.match(await (await go('/admin/investments', session('admin', ann))).text(), /Whitmore Flex, 2027-03/);
-  assert.match(await (await go(`/account/invest/${id}`, c.cookie)).text(), /2027-03, 2027-04 is not published yet/);
+  assert.match(await (await go(`/account/invest/${id}`, c.cookie)).text(), /2027-03, 2027-04 is not in this value/);
   published.flex.splice(1, 0, { month: '2027-03', net: '-10.000000', id: 5 }); v.investDue();
   assert.equal(v.investment(id).status, 'ended'); assert.equal(has(c, USDT, 'available'), '927.18'); assert.equal(has(c, USDT, 'invested'), '0');
   assert.equal((await go(`/account/invest/${id}`, customer('nosy').cookie)).status, 404);
