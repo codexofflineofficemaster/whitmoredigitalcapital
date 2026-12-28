@@ -11,6 +11,7 @@ Each thing is kept in one place. Other pages show it and link to it, and never h
 | Meetings | `crm_meetings` (`src/meetings.js`), arranged by email | The calendar in People and deals, Today, the customer page |
 | Sending email | The company mailbox or SMTP server under Settings (`src/mail.js`) | Every email, for support and sales |
 | The admin menu | `src/admin-menu.js` | Every admin page |
+| Keeping robots out of forms | Settings (`src/human.js`). The Cloudflare keys are entered once, and every public form and the chat use them | Every public form, System health |
 | What a role may do | `src/staff-roles.js` | Team |
 | One customer | `/admin/customers/:id` (`src/customer-web.js`) | Linked from money, investments, loans, identity checks, documents and the sales record |
 | Spending on adverts | `src/spend.js` | Channels and Sales reports |

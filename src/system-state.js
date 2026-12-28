@@ -35,7 +35,7 @@ export function parts(admin) {
   seen('WhatsApp', 'whatsapp', '/admin/apps', !!setting('whatsapp_token'), 'Not connected. It is optional.', true);
   seen('Alerts on phones', 'push', '/admin/chat');
   seen('Team calendars', 'calendar', '/admin/health', !!one('SELECT 1 FROM meeting_calendars'), 'Nobody connected one. It is optional.', true);
-  seen('Robot check', 'turnstile', '/admin/settings', humanOn(), 'Off. It is optional, under Settings.', true);
+  seen('Robot check', 'turnstile', '/admin/settings', humanOn(), 'Off, so robots can fill in the public forms. Add your Cloudflare keys once, under Settings.', true);
   seen('Google search report', 'google_search', '/admin/search', setting('google_on') === '1' && googleReady(), 'Not connected. It is optional, under Search and AI.', true);
   seen('Sanctions lists', 'sanctions', '/admin/health');
   seen('Investments', 'investments', '/admin/investments'); seen('Loans', 'loans', '/admin/loans');

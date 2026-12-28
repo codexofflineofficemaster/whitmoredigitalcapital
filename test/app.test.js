@@ -227,10 +227,15 @@ test('robot check: off without keys, on only after it passed once, and never clo
     assert.ok(!(await (await real(base + '/turnstile.js')).text()).includes('.ready('));
     const boss = agent, set = (b) => boss('/admin/settings', { part: 'turnstile', ...b }), csp = async (u) => (await real(base + u)).headers.get('content-security-policy');
     assert.ok(!(await c('/contact')).text.includes('class="human"')); assert.ok(!(await csp('/')).includes('cloudflare'));
-    await set({ do: 'keys', turnstile_site: '0x4AAAAAAAsitekey', turnstile_secret: '0x4AAAAAAAsecretkey' }); assert.equal(setting('turnstile_on'), '0'); assert.ok(!(await boss('/admin/settings')).text.includes('0x4AAAAAAAsecretkey'));
+    assert.equal((await set({ do: 'keys', turnstile_site: '0x4AAAAAAAsitekey', turnstile_secret: '0x4AAAAAAAsecretkey' })).to, '/admin/settings?ok=1&check=1#robots');
+    assert.match((await boss('/admin/settings?ok=1&check=1')).text, /data-auto=/, 'turns itself on after saving'); assert.ok(!(await boss('/admin/settings')).text.includes('data-auto='), 'but not on a later visit'); assert.equal(setting('turnstile_on'), '0'); assert.ok(!(await boss('/admin/settings')).text.includes('0x4AAAAAAAsecretkey'));
     answer = { success: false, 'error-codes': ['invalid-input-secret'] }; assert.equal((await set({ do: 'on', 'cf-turnstile-response': 'x' })).status, 400); assert.equal(setting('turnstile_on'), '0');
     answer = { success: true }; await set({ do: 'on', 'cf-turnstile-response': 'x' }); assert.equal(setting('turnstile_on'), '1'); assert.equal(asked.at(-1).secret, '0x4AAAAAAAsecretkey');
     for (const u of ['/contact', '/register', '/login', '/forgot']) assert.match((await c(u)).text, /<div class="human" data-key="0x4AAAAAAAsitekey" ><\/div>/, u);
+    // One entry covers every public form. A new form without the check fails here.
+    run("INSERT INTO sales_webinars(slug,title,speaker,about,starts,minutes,status,created) VALUES('robot-check','Robots','Ann','About',?,30,'open',?)", new Date(Date.now() + 864e5).toISOString(), now());
+    for (const u of [...PATHS, '/contact', '/register', '/login', '/forgot', '/webinars', '/webinars/robot-check']) for (const f of (await c(u)).text.match(/<form[^>]*method="post"[\s\S]*?<\/form>/g) || []) assert.match(f, /class="human"/, `${u} ${f.slice(0, 80)}`);
+    assert.match((await c('/webinars/robot-check')).text, /Save a place/); assert.equal((await c('/webinars/robot-check', { name: 'Rob', email: 'rob@example.com' })).status, 400); run("DELETE FROM sales_webinars WHERE slug='robot-check'");
     assert.match(await csp('/'), /script-src 'self' https:\/\/challenges.cloudflare.com; frame-src https:\/\/challenges.cloudflare.com/); assert.match((await c('/privacy')).text, /Cloudflare Turnstile/);
     assert.equal((await post()).status, 400, 'no answer'); answer = { success: false, 'error-codes': ['timeout-or-duplicate'] }; assert.equal((await post({ 'cf-turnstile-response': 'old' })).status, 400);
     for (const [u, b] of [['/newsletter', { email: 'n@example.com', agree: 'on' }], ['/register', person], ['/login', { email: 'a@example.com', password: 'x' }], ['/forgot', { email: 'a@example.com' }]]) { const r = await c(u, b); assert.equal(r.status, 400, u); assert.match(r.text, /confirm that you are a person/, u); }
