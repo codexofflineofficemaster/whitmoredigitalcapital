@@ -20,7 +20,7 @@ That last point matters. A loan you can repay only if the market goes up is a be
 
 ## What you can use it for
 
-Common reasons are a property deposit, a tax bill, business stock, or a short gap between payments. We do not plan to lend for gambling, for buying more crypto, or for anything illegal.
+Common reasons are a property deposit, a tax bill, business stock, or a short gap between payments. We do not lend for gambling, for buying more crypto, or for anything illegal.
 
 ## Documents
 
@@ -32,7 +32,7 @@ Common reasons are a property deposit, a tax bill, business stock, or a short ga
 | Proof that the crypto is yours | Proof that the company owns the crypto |
 | Other debts | Other debts, and a board resolution to borrow |
 
-[[Please do not send these yet. Applications are not open.||Upload them only inside your account, in your application. Never send them by email or chat.]]
+Upload them only inside your account, in your application. Never send them by email or chat.
 
 ## How much you could borrow
 
@@ -49,15 +49,15 @@ The table uses a warning at 130% and a sale at 115%. The current levels are on t
 
 ## What it costs
 
-- **Interest,** [[published for each country before loans open||shown on each loan before you apply]]
+- **Interest,** shown on each loan before you apply
 - **An arrangement fee** of {{loan_fee}}% of the loan, taken from the payout
 - **Network fees** for moving crypto
 
-Your agreement will show the yearly cost including fees, and the total you will repay in money, not only as a percentage.
+Your agreement shows the yearly cost including fees, and the total you repay in money, not only as a percentage.
 
 ## You never pay before approval
 
-We will not ask for an application fee, insurance payment, tax or deposit to "unlock" a loan. You pledge crypto only after a person has approved the loan and both sides have signed.
+We never ask for an application fee, insurance payment, tax or deposit to "unlock" a loan. You pledge crypto only after a person has approved the loan and both sides have signed.
 
 ## How the decision is made
 
@@ -80,7 +80,7 @@ Tell us early. Options may include a part repayment, an extension at a published
 
 ## If the crypto does not cover the debt
 
-In a sudden crash a sale may raise less than the loan. Whether you still owe the rest will be stated in one clear sentence in your agreement. Do not sign until you have found it.
+In a sudden crash a sale may raise less than the loan. You then still owe the rest, and the agreement says so. Do not sign until you have found that sentence.
 
 ## When not to borrow
 

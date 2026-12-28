@@ -24,7 +24,7 @@ To pay everyone at the end of three months, the plan has to hold more in assets 
 
 ## At the end of the term
 
-We would write to you before the end date. You could withdraw, start another three months or move to a longer plan. If you did nothing, the money would leave the plan and stop earning. It would not renew by itself.
+We write to you before the end date. You can withdraw, start another three months or move to a longer plan. If you do nothing, the money leaves the plan and stops earning. It does not renew by itself.
 `);
 put('Plan pages', 'Whitmore Core', 'plan_core', `
 ## Who it may suit
@@ -43,7 +43,7 @@ With a set term, part of the plan can go into lending and staking arrangements t
 
 ## At the end of the term
 
-We would write to you before the end date. You could withdraw, start again or move to another plan. If you did nothing, the money would leave the plan at the end of the term and stop earning. It would not renew by itself.
+We write to you before the end date. You can withdraw, start again or move to another plan. If you do nothing, the money leaves the plan at the end of the term and stops earning. It does not renew by itself.
 `);
 put('Plan pages', 'Whitmore Growth', 'plan_growth', `
 ## Who it may suit
@@ -160,7 +160,7 @@ Working capital for a company that holds crypto: stock, payroll timing, equipmen
 
 Covering losses with no plan to end them.
 
-## What we would look at
+## What we look at
 
 - Two years of accounts, or everything since the company started
 - How the company earns enough to repay
@@ -223,7 +223,7 @@ What is the shortest time I can invest?
 {{min_months}} months. No plan or fixed term is shorter than that.
 
 Can I hold more than one plan?
-[[Yes, once plans open. Many people||Yes. Many people]] match each one to a different date.
+Yes. Many people match each one to a different date.
 
 Can I join in the middle of a month?
 Money joins at the start of the next month, so that nobody shares in a result they were not part of.
@@ -236,7 +236,7 @@ What is the fixed-term plan?
 You commit crypto for 3 to 24 months at a rate published before you join. It is not a bank deposit and is not insured. The coin can fall in price, and payment depends on Whitmore being able to pay.
 
 What is the rate?
-It will be published before the plan opens. We do not show a rate that nobody can join at.
+The [fixed-term](/fixed-term) page shows the rate of every term you can join. You see it again before you sign.
 
 Can I leave a fixed term early?
 Not in the first {{min_months}} months. After that you can leave a longer term by giving up some of the return. The amount for each term is on the [fixed-term](/fixed-term) page.
@@ -255,19 +255,19 @@ How much could I borrow?
 It depends on the value of the crypto you pledge. A loan of $10,000 at 150% security needs $15,000 of crypto. Try the [loan calculator](/loans).
 
 What interest rate would I pay?
-[[Rates will be published for each country before loans open. The rate on the calculator is only an example.||Each loan shows its rate before you apply. The rate on the calculator is only an example.]]
+Each loan shows its rate before you apply. The rate on the calculator is only an example.
 
 How long does a decision take?
-[[We will publish target times before loans open. A person makes every decision.||It depends on the documents. A person makes every decision, and your account shows each step.]]
+It depends on the documents. A person makes every decision, and your account shows each step.
 
 Will you check my credit record?
-Where the law expects it, yes. The agreement and the application will tell you which records are checked.
+Where the law expects it, yes. The application tells you which records are checked.
 
 Can I repay early?
 Yes. You pay interest only for the days you have used.
 
 Do I still own my crypto?
-Your agreement will say who legally owns it during the loan, and whether it can be used. Do not sign any loan, here or elsewhere, that is unclear about this.
+You pledge it as security, and it is returned when you have repaid. Do not sign any loan, here or elsewhere, that is unclear about who owns the crypto during the loan and whether it can be used.
 
 Can my crypto be sold while I am asleep?
 Yes, if the security falls to {{loan_sale}}% or less. Leave a wide margin and set your own price alerts.
@@ -279,17 +279,17 @@ Can I borrow with a poor credit history?
 Possibly. The decision looks mainly at how you will repay and at the security. No one is approved automatically.
 `);
 ask('Deposits and withdrawals', 'faq_money', `
-Can I deposit now?
-No. There is no deposit address. If someone gives you one in our name, it is a scam.
+Where do I find a deposit address?
+Only in your wallet, after you log in. If someone gives you one in our name by email, chat, phone or social media, it is a scam.
 
-Which coins will you accept?
-[[We plan to accept Bitcoin, Ether, dollar coins such as USDT and USDC, and other large coins. The full list, with the network for each, is on the [planned coins](/assets) page.||Your wallet shows the coins you can use today, such as Bitcoin, Ether, USDT and USDC. The [coins page](/assets) also lists the ones we plan to add.]] No company can take every coin, so [tell us](/contact) if yours is missing.
+Which coins do you accept?
+Bitcoin, Ether, dollar coins such as USDT and USDC, and other large coins. The [coins page](/assets) lists each one with its networks and risks. No company can take every coin, so [tell us](/contact) if yours is not on the list.
 
 Can I use my bank account?
-[[That will depend on your country. Each method will be listed before opening.||You deposit in crypto, and you can withdraw to your bank account.]]
+You deposit in crypto, and you can withdraw to your bank account.
 
-How long will a withdrawal take?
-A person approves each one, then the network has to confirm it. [[Target times will be published before opening.||Your wallet shows each step.]]
+How long does a withdrawal take?
+A person approves each one, then the network has to confirm it. Your wallet shows each step.
 
 I used the wrong network. Can you get it back?
 Sometimes, often not. Contact the company you sent it to straight away, and read [choosing the right network](/learn/choosing-the-right-network).
@@ -302,10 +302,10 @@ How do I know a message is from Whitmore?
 Log in and look for it in your account. See [how to check a message](/avoid-scams).
 
 Is Whitmore licensed?
-Details of the company's permissions will be published only when they can be checked in the public registers. Until then the service stays closed to money.
+{{licences}} Compare every detail with the register before you rely on it.
 
 Who holds the crypto?
-The custodian has not been announced. [[It will be named on the [custody](/custody) page before opening.||It will be named on the [custody](/custody) page.]]
+{{custodian}}
 
 What happens if Whitmore fails?
 You could face delays and losses. The [custody](/custody) page explains what decides the outcome.
@@ -327,28 +327,28 @@ Which documents will we need?
 Incorporation documents, directors, owners of 25% or more, proof of address and a decision by the board. See [identity checks](/identity-checks).
 
 Can several people use one company account?
-At the start each company account has one login. More than one login for a company is planned.
+Each company account has one login, for the person who is authorised to act for the company.
 
 Will we get records for our accountant?
-Yes. [[Monthly statements and a file that opens in a spreadsheet are planned for opening.||Your account has monthly statements and a file that opens in a spreadsheet.]]
+Yes. Your account has monthly statements and a file that opens in a spreadsheet.
 `);
 
 // ---- Press page, and the introductions of the question and country pages
 put('Press', 'Main text', 'press_body', `
 ## In one sentence
 
-[[Whitmore Digital Capital is building a service for||Whitmore Digital Capital is a service for]] digital asset investment plans, fixed terms and loans secured by crypto, for people and companies.
+Whitmore Digital Capital is a service for digital asset investment plans, fixed terms and loans secured by crypto, for people and companies.
 
 ## In one paragraph
 
-[[Whitmore Digital Capital is preparing investment plans||Whitmore Digital Capital offers investment plans]] that share their actual results, fixed terms with a rate published in advance, and loans secured by crypto. [[The website, customer accounts, guides and calculators are open. Investments, deposits and loans are not open yet. The company has said that it will publish its permissions, custodian and outside reviewer before it takes any money.||{{status}} The [transparency page](/transparency) lists what the company has published and what is still missing.]]
+Whitmore Digital Capital brings together investment plans that share their actual results, fixed terms with a rate published in advance, and loans secured by crypto. The website also has customer accounts, guides and calculators. {{status}} The [transparency page](/transparency) lists what the company has published.
 
 ## Please get these right
 
-[[- The service is not open for investments, deposits or loans yet.||- {{status}}]]
+- {{status}}
 - Returns vary, are not guaranteed, and customers can lose money.
 - Plans are not bank deposits and are not insured by the FDIC or any government scheme.
-- Whitmore Digital Capital does not claim a licence in any country at this time.
+- {{licences}}
 
 ## Using our material
 

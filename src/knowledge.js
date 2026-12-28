@@ -5,8 +5,10 @@ import { page, hero } from './views.js';
 import { all, one, block, plans, setting } from './db.js';
 import { SITE_URL } from './env.js';
 import { CURRENCIES } from './defaults.js';
-import { openStatus, siteOpen } from './opening.js';
-import { add, addSource, crumbs, doc, related, openCountries } from './pages.js';
+import { openStatus, servicesIn } from './opening.js';
+import { pageLive, shown } from './proof.js';
+import { currentLicence } from './markets.js';
+import { add, addSource, crumbs, doc, related, openCountries, useCountryPages } from './pages.js';
 import { organization, publisher } from './identity.js';
 import { fx } from './market.js';
 import { CHECKED, STANCES, RULES, CURRENCY, currencyName, name, plainName, slugOf, bySlug, regionOf } from './countries.js';
@@ -59,16 +61,21 @@ export function rulesFor(c) {
   if (own) return { ...own, own: true, sources: own.sources.split('\n').map((l) => l.split('|').map((x) => x.trim())).filter(([n, u]) => n && /^https:\/\/\S+$/.test(u || '')) };
   return RULES[c] ? { ...RULES[c], checked: CHECKED } : null;
 }
-const isOpen = (c) => Object.values(openCountries()).flat().includes(c);
+/** A country has a page once somebody has checked the rules there. Until then it is not mentioned as a page anywhere. */
+const isOpen = (c) => !!rulesFor(c) && Object.values(openCountries()).flat().includes(c);
+useCountryPages(isOpen);
 /** Search engines get only pages with checked local facts, and never a page for a country where crypto services are not allowed. */
 const offered = (r) => !!r && r.stance !== 'barred';
 
 const titleOf = (c) => `Crypto rules in ${name(c)}`;
-const descOf = (c, r) => (!r ? `What Whitmore offers in ${name(c)} today, and how to check a crypto company there.` : r.stance === 'barred' ? `Crypto services are banned or not permitted in ${name(c)}. What the rules say.` : `Who regulates crypto in ${name(c)}, how to check a company there, and what Whitmore offers today.`);
+const descOf = (c, r) => (r.stance === 'barred' ? `Crypto services are banned or not permitted in ${name(c)}. What the rules say.` : `Who regulates crypto in ${name(c)}, how to check a company there, and what Whitmore offers today.`);
 const amount = (n, code) => new Intl.NumberFormat('en-US', { style: 'currency', currency: code, maximumFractionDigits: 0 }).format(n);
+/** What someone in this country can use now, and whether a published licence covers it. Both follow Go live and the proof page. */
+const here = (c) => { const now_ = servicesIn(c); return now_ ? `Whitmore offers ${now_} in ${name(c)} today.` : `Whitmore offers no deposits, investments or loans in ${name(c)} today.`; };
+const licensed = (c) => pageLive('/compliance') && shown('licence').some((x) => currentLicence(x.data.licence)?.country === c);
 const ask = (c, r) => [
-  [`Can I invest or borrow with Whitmore in ${name(c)}?`, `${siteOpen() ? (r?.stance === 'barred' ? 'No.' : openStatus()) : 'Not today. Whitmore is not open for investments, deposits or loans in any country.'} ${r?.stance === 'barred' ? `The rules in ${name(c)} do not allow crypto services to the public, so do not expect a service there while that is the case.` : `Services ${siteOpen() ? '' : 'will '}open country by country, after local rules have been checked. Some may never be available in ${name(c)}.${siteOpen() ? ' Your account shows what you can use.' : ''}`}`],
-  [`Does Whitmore have a licence in ${name(c)}?`, `Whitmore does not claim a licence, registration or approval in ${name(c)}. If that changes, the details will be on the [transparency page](/transparency), and you should compare them with the public register before you rely on them.`],
+  [`Can I invest or borrow with Whitmore in ${name(c)}?`, r?.stance === 'barred' ? `No. The rules in ${name(c)} do not allow crypto services to the public.` : `${here(c)} Your account shows what you can use.`],
+  [`Does Whitmore have a licence in ${name(c)}?`, `${licensed(c) ? `Yes. The licence for ${name(c)} is on the [company and permissions](/compliance) page, with a link to the public register.` : `Whitmore has not published a licence, registration or approval for ${name(c)}.`} Compare what any company says with the public register before you rely on it.`],
   [`Is crypto protected by a government scheme in ${name(c)}?`, 'Do not count on it. Deposit protection is made for ordinary money in banks. Nothing at Whitmore is covered by a government scheme, and you could lose some or all of what you invest.'],
 ];
 const checks = (c, r) => `## How to check a crypto company in ${name(c)}
@@ -80,19 +87,19 @@ const checks = (c, r) => `## How to check a crypto company in ${name(c)}
 5. Do not pay to have money released, and never share a recovery phrase.
 
 [The full checklist, with registers in several countries](/learn/check-a-company)`;
-const text = (c, r) => [`## The rules in ${name(c)}`, r ? r.rules : `We have not checked the local rules in ${name(c)} yet, so this page does not describe them. Ask the financial regulator or the central bank before you use any crypto service there, including ours${siteOpen() ? '' : ' when it opens'}.`, r?.stance === 'barred' ? '' : checks(c, r)].filter(Boolean).join('\n\n');
+const text = (c, r) => [`## The rules in ${name(c)}`, r.rules, r.stance === 'barred' ? '' : checks(c, r)].filter(Boolean).join('\n\n');
 
-add('/countries', 'Country by country', 'Who regulates crypto in each country, how to check a company there, and what Whitmore offers today.', () => h`${hero('Crypto rules, country by country', block('countries_intro'))}<section class="wrap band"><p class="note">${openStatus()} A page about a country does not mean that a service is available or permitted there.</p><div class="lands">${Object.entries(openCountries()).map(([r, l]) => h`<div><h2>${r}</h2><ul class="countries">${l.map((c) => [plainName(c), c, rulesFor(c)]).sort((a, b) => a[0].localeCompare(b[0])).map(([n, c, x]) => h`<li><a href="/countries/${slugOf(c)}">${n}</a><small>${x ? STANCES[x.stance] : 'Not checked yet'}</small></li>`)}</ul></div>`)}</div></section>${related(['/who-can-join', '/learn/check-a-company', '/tax', '/avoid-scams'])}`);
+add('/countries', 'Country by country', 'Who regulates crypto in each country, how to check a company there, and what Whitmore offers there.', () => h`${hero('Crypto rules, country by country', block('countries_intro'))}<section class="wrap band"><p class="note">${openStatus()} A page about a country does not mean that a service is available or permitted there. If a country is not in this list, ask its financial regulator before you use any crypto service there, including ours.</p><div class="lands">${Object.entries(openCountries()).map(([r, l]) => h`<div><h2>${r}</h2><ul class="countries">${l.filter(isOpen).map((c) => [plainName(c), c, rulesFor(c)]).sort((a, b) => a[0].localeCompare(b[0])).map(([n, c, x]) => h`<li><a href="/countries/${slugOf(c)}">${n}</a><small>${STANCES[x.stance]}</small></li>`)}</ul></div>`)}</div></section>${related(['/who-can-join', '/learn/check-a-company', '/tax', '/avoid-scams'])}`);
 knowledge.get('/countries/:slug', (req, res, next) => {
   const c = bySlug.get(req.params.slug);
   if (!c || !isOpen(c)) return next();
   const r = rulesFor(c), rate = fx()?.perUsd[CURRENCY[c]], qa = ask(c, r), cur = CURRENCY[c], least = Math.min(...plans('invest').map((p) => p.minimum));
-  const facts = [['Crypto rules', r ? STANCES[r.stance] : 'Not checked yet'], ['Regulator', r?.regulator], ['Money', currencyName(c)], ['Account balances', CURRENCIES.includes(cur) ? `Can be shown in ${cur}` : 'Shown in another currency, such as USD']].filter(([, v]) => v);
+  const facts = [['Crypto rules', STANCES[r.stance]], ['Regulator', r.regulator], ['Money', currencyName(c)], ['Account balances', CURRENCIES.includes(cur) ? `Can be shown in ${cur}` : 'Shown in another currency, such as USD']].filter(([, v]) => v);
   const near = openCountries()[regionOf(c)].filter((x) => x !== c && offered(rulesFor(x))).sort((a, b) => (plainName(a) < plainName(c)) - (plainName(b) < plainName(c)) || plainName(a).localeCompare(plainName(b))).slice(0, 6);
   res.send(page(req, { title: titleOf(c), desc: descOf(c, r), index: offered(r), schema: [{ '@context': 'https://schema.org', '@type': 'WebPage', name: titleOf(c), url: SITE_URL + req.path, inLanguage: 'en', about: { '@type': 'Country', name: plainName(c) }, publisher: publisher(), lastReviewed: r?.checked, citation: r?.sources.map(([, u]) => u) }, { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: qa.map(([q, a]) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: words(a) } })) }, crumbs(['Home', '/'], ['Countries', '/countries'], [plainName(c), req.path])],
-    body: h`${hero(titleOf(c), descOf(c, r))}<section class="wrap band"><dl class="factbar">${facts.map(([t, d]) => h`<div><dt>${t}</dt><dd>${d}</dd></div>`)}</dl><p class="note ${r?.stance === 'barred' ? 'warn' : ''}">${siteOpen() ? (r?.stance === 'barred' ? h`<b>Do not expect a service from Whitmore in ${name(c)}.</b> The rules there do not allow it.` : openStatus()) : h`<b>Whitmore is not open in ${name(c)}.</b> It accepts no investments, deposits or loans in any country today, and does not claim a licence in ${name(c)}.`}${siteOpen() && ` Whitmore does not claim a licence in ${name(c)}.`}</p></section>
+    body: h`${hero(titleOf(c), descOf(c, r))}<section class="wrap band"><dl class="factbar">${facts.map(([t, d]) => h`<div><dt>${t}</dt><dd>${d}</dd></div>`)}</dl><p class="note ${r?.stance === 'barred' ? 'warn' : ''}">${r.stance === 'barred' ? h`<b>Do not expect a service from Whitmore in ${name(c)}.</b> The rules there do not allow it.` : `${here(c)}${licensed(c) ? '' : ` Whitmore has not published a licence for ${name(c)}.`}`}</p></section>
 ${doc(text(c, r), r && h`<h3>Where this comes from</h3><ul>${r.sources.map(([n, u]) => h`<li><a href="${u}" rel="noopener" target="_blank">${n}</a></li>`)}</ul><p class="fine">Checked ${date(r.checked)}. Rules change, so confirm them with the regulator. General information, not legal advice.</p>`)}
-${rate > 0 && cur !== 'USD' && r?.stance !== 'barred' && h`<section class="tint"><div class="wrap band duo"><div><h2>Our ${siteOpen() ? 'smallest amount' : 'planned minimum'} in ${cur}</h2><p>Plans are priced in US dollars. A change in the exchange rate alone can raise or lower your result at home.</p></div><div class="tool"><p class="answer"><b>${amount(least * rate, cur)}</b><span>is about ${amount(least, 'USD')}, the smallest ${siteOpen() ? '' : 'planned '}amount.</span></p><p class="fine">European Central Bank rate of ${date(fx().day)}.${siteOpen() ? '' : ' Nothing can be invested yet.'}</p></div></div></section>`}
+${rate > 0 && cur !== 'USD' && r?.stance !== 'barred' && h`<section class="tint"><div class="wrap band duo"><div><h2>Our smallest amount in ${cur}</h2><p>Plans are priced in US dollars. A change in the exchange rate alone can raise or lower your result at home.</p></div><div class="tool"><p class="answer"><b>${amount(least * rate, cur)}</b><span>is about ${amount(least, 'USD')}, the smallest amount.</span></p><p class="fine">European Central Bank rate of ${date(fx().day)}.</p></div></div></section>`}
 <section class="wrap band duo top-align"><div><h2>Questions from ${name(c)}</h2><p>See also <a href="/who-can-join">who can join</a> and <a href="/tax">tax and records</a>.</p></div><div class="qa">${qa.map(([q, a]) => h`<details><summary>${q}</summary>${md(a)}</details>`)}</div></section>
 ${near.length > 0 && h`<section class="tint"><div class="wrap band"><h2>Other countries in ${regionOf(c) === 'Americas' ? 'the Americas' : regionOf(c)}</h2><p class="chips">${near.map((x) => h`<a href="/countries/${slugOf(x)}">${plainName(x)}</a>`)}</p><p><a href="/countries">All countries</a></p></div></section>`}` }));
 });
@@ -102,7 +109,7 @@ add('/press', 'Press', 'Facts, descriptions and logos for journalists and direct
 
 addSource(() => [
   ...answers().map((a) => ({ path: `/answers/${a.slug}`, kind: 'Question', group: 'Questions', title: a.question, desc: a.short, text: a.body, day: a.updated.slice(0, 10) })),
-  ...Object.values(openCountries()).flat().map((c) => { const r = rulesFor(c); return { path: `/countries/${slugOf(c)}`, kind: 'Country', group: 'Countries', title: titleOf(c), desc: descOf(c, r), text: `${text(c, r)}\n\n${ask(c, r).map(([q, a]) => `${q}\n${a}`).join('\n\n')}`, day: r?.checked.slice(0, 10), index: offered(r) }; }).sort((a, b) => a.title.localeCompare(b.title)),
+  ...Object.values(openCountries()).flat().filter(isOpen).map((c) => { const r = rulesFor(c); return { path: `/countries/${slugOf(c)}`, kind: 'Country', group: 'Countries', title: titleOf(c), desc: descOf(c, r), text: `${text(c, r)}\n\n${ask(c, r).map(([q, a]) => `${q}\n${a}`).join('\n\n')}`, day: r?.checked.slice(0, 10), index: offered(r) }; }).sort((a, b) => a.title.localeCompare(b.title)),
   ...all('SELECT * FROM writers WHERE visible=1').map((w) => ({ path: `/authors/${w.slug}`, kind: 'Person', group: 'People', title: w.name, desc: `${w.name}, ${w.title}.`, text: w.about })),
 ]);
 

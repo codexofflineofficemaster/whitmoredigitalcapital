@@ -25,4 +25,4 @@ related: /fees, /learn/reading-a-monthly-result, /learn/compounding
 2. Is the fee taken from the value of the plan or from the profit?
 3. What did all the costs together come to last year?
 
-What Whitmore plans to charge is listed on the [fees page](/fees).
+What Whitmore charges is listed on the [fees page](/fees).

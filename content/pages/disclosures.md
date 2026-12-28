@@ -8,7 +8,7 @@ related: /risk, /terms, /legal, /how-returns-are-earned
 ---
 ## Not an offer
 
-Nothing on this website is an offer to sell, or an invitation to buy, any security, investment, deposit or loan in any country. [[The service is not open. An offer will be made only through written terms, in places where it is allowed.||{{status}} An offer is made only through written terms, in places where it is allowed.]]
+Nothing on this website is an offer to sell, or an invitation to buy, any security, investment, deposit or loan in any country. {{status}} An offer is made only through written terms, in places where it is allowed.
 
 ## Not advice
 
@@ -16,7 +16,7 @@ The information is general. It does not take account of your goals, finances or 
 
 ## No promised results
 
-Returns are variable and are not guaranteed. You may lose some or all of your money. Past results, once there are any, will not tell you what comes next.
+Returns are variable and are not guaranteed. You may lose some or all of your money. Past results do not tell you what comes next.
 
 ## Not a bank product
 
@@ -34,14 +34,14 @@ Market prices come from Kraken and reference exchange rates from the European Ce
 
 Headlines belong to their publishers and link to the publishers' own websites. We do not write, check or endorse them, and a headline about an asset is not a view from Whitmore.
 
-## Planned features
+## Changes
 
-[[Pages describe how the service is intended to work. Terms, minimums, fees and countries may change before opening, and some features may never open.||Some pages describe features that are still planned, and some may never open. Terms, minimums, fees and countries may change. The terms you sign are the ones that count.]]
+Terms, minimums, fees and countries may change. The terms you sign are the ones that count.
 
 ## Permissions
 
-Information about the company's permissions will be published only when it can be checked in the public registers. Until then, please do not assume that Whitmore holds a permission in your country.
+{{licences}} Do not assume that Whitmore holds a permission in your country unless you can find it in the public register there.
 
 ## Conflicts of interest
 
-[[Whitmore would earn fees||Whitmore earns fees]] from investors and interest from borrowers, and may hold the same assets as its customers. [[How each conflict is handled will be published before opening.||Ask us how a conflict is handled before you decide.]]
+Whitmore earns fees from investors and interest from borrowers, and may hold the same assets as its customers. Ask us how a conflict is handled before you decide.

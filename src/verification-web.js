@@ -21,7 +21,7 @@ const EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'application/pdf': 'pdf' 
 export const showFile = (res, f, name, cache = 'no-store') => res.set({ 'Content-Type': f.mime, 'Content-Disposition': `inline; filename="${name}.${EXT[f.mime]}"`, 'Cache-Control': cache, 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': f.mime === 'application/pdf' ? "default-src 'none'; style-src 'unsafe-inline'; object-src 'self'; frame-ancestors 'none'" : "default-src 'none'; style-src 'unsafe-inline'; sandbox" }).send(Buffer.from(f.body));
 const sendFile = (res, e) => showFile(res, e, e.kind);
 const jsonError = (res, e) => { if (!(e.status >= 400 && e.status < 500)) throw e; return res.status(e.status).json({ error: e.message }); };
-const STATE = { draft: 'Not sent yet', submitted: 'Being checked by our team', changes: 'We need something from you', approved: 'Complete', rejected: 'Not accepted' };
+const STATE = { draft: 'Not sent', submitted: 'Being checked by our team', changes: 'We need something from you', approved: 'Complete', rejected: 'Not accepted' };
 const NEED = { funds: 'Optional. It helps with larger amounts: a payslip, sale contract or exchange history.', address: 'A bank statement, utility bill or tax letter from the last three months.', id_front: 'All four corners visible, nothing covered.' };
 
 export function verificationCustomer(account, tabs) {
@@ -66,7 +66,7 @@ ${x.status === 'open' ? h`<form method="post" action="/admin/compliance/hits/${x
     const { c: k, details: d, files, reviews } = v.reviewDetails(req.admin.id, id), found = c.hits(k.customer_id), flags = d ? watchFor(d, k.country) : [], checks = { ...v.CHECKS, ...(k.kind === 'company' ? v.COMPANY_CHECKS : {}) };
     const label = (kind) => (kind.startsWith('owner_') ? `Identity document of ${d?.people?.[Number(kind.slice(6)) - 1]?.name || kind}` : v.KINDS[kind]);
     return show(req, `${who(k)}: ${STATUS[k.status].toLowerCase()}`, h`<div class="grid2"><div>
-${card('What they told us', d ? h`<p><a href="/admin/customers/${k.customer_id}">${k.name}</a>, ${k.email}. Lives in ${country(k.country)}.</p>${detailsList(k.kind, d)}` : h`<p>No details yet.</p>`)}
+${card('What they told us', d ? h`<p><a href="/admin/customers/${k.customer_id}">${k.name}</a>, ${k.email}. Lives in ${country(k.country)}.</p>${detailsList(k.kind, d)}` : h`<p>No details.</p>`)}
 ${card('Sanctions lists', h`${found.length ? h`<ul class="list">${found.map((x) => hitCard(x, `/admin/verification/${k.id}`))}</ul>` : h`<p>No name on this account is close to a listed name.</p>`}<p class="note ${c.screeningPassed(k.customer_id) ? 'good' : 'warn'}">${c.screeningPassed(k.customer_id) ? 'Finished: every name was compared with all four lists.' : 'Not finished. Decide every match above and make sure all four lists are up to date.'} <a href="/admin/compliance">Lists</a></p><form method="post" action="/admin/verification/${k.id}/screen"><button class="btn small plain">Compare the names again</button></form>`)}</div>
 <div>${flags.length > 0 && card('Look at these', h`<ul>${flags.map((x) => h`<li>${x}</li>`)}</ul>`)}
 ${card('Documents', h`<p>The photo must show the code <b>${v.caseCode(k.id)}</b>. Each time a document is opened, it is recorded.</p><ul class="list">${files.map((f, i) => h`<li><a href="/admin/verification/evidence/${f.id}" target="_blank">${label(f.kind)}</a><span>${date(f.created)}${files[i - 1]?.kind === f.kind && ', replaced'}</span></li>`)}</ul>`)}

@@ -38,7 +38,7 @@ const agreed = new Set();
 export function asCompany(id, work) { agreed.add(id); try { return work(); } finally { agreed.delete(id); } }
 export function ready(id, moneyIn = false) {
   const c = one('SELECT * FROM customers WHERE id=?', id);
-  if (!moneyOpen(c)) fail('This is not open yet.', 404);
+  if (!moneyOpen(c)) fail('This is not open for your account.', 404);
   if (!accountReady(c)) fail('Confirm your email and turn on two-step login first.');
   if (c.kind === 'company' && !moneyIn && !agreed.has(id)) fail('This needs the agreement of your company\'s approvers.', 403);
   return c;
@@ -97,7 +97,7 @@ function read(d, data) {
 export const mayDeposit = (customer) => customerMay('deposits', customer) || !!one("SELECT 1 FROM money_loans WHERE customer_id=? AND status IN ('approved','pledged','active')", customer);
 export async function createDeposit(customer, asset, usd, id) {
   ready(customer, true); identified(customer);
-  if (!depositsOpen()) fail('Deposits are not switched on yet.', 503);
+  if (!depositsOpen()) fail('Deposits are closed today.', 503);
   // Someone with an approved or running loan can always add money: to pledge, to repay, or to keep the loan healthy.
   if (!mayDeposit(customer)) fail(notHere('deposits'), 403);
   if (!UUID.test(String(id)) || !Object.hasOwn(CODES, asset)) fail('Choose a coin from the list.');
@@ -263,7 +263,7 @@ export function requestWithdrawal(customer, asset, amount, address, id, { bank, 
   ready(customer);
   if (!UUID.test(String(id))) fail('Please start the withdrawal again.');
   const cashOut = Object.hasOwn(ASSETS, String(asset)) && isCash(asset), details = cashOut ? readBank(bank || {}) : null;
-  if (cashOut && setting('bank_on') !== '1') fail('Bank withdrawals are switched off at the moment.', 503);
+  if (cashOut && setting('bank_on') !== '1') fail('Bank withdrawals are closed today.', 503);
   const to = cashOut ? bankLabel(details) : String(address || '').trim(), { n, fee } = previewWithdrawal(asset, amount);
   if (shown !== undefined && fee * 100n > BigInt(shown) * 102n) fail('The fee has changed. Look at it again and confirm.', 409);
   if (!cashOut && !validAddress(asset.split(':')[1], to)) fail(`That is not a valid ${network(asset)} address. Copy it again from your wallet.`);

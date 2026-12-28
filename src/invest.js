@@ -50,7 +50,7 @@ export function leaving(x, day = today()) {
 // ---- Joining
 export function join(customer, { kind, slug, asset, amount, id }) {
   ready(customer);
-  if (!investOpen()) fail('Investing is not switched on yet.', 503);
+  if (!investOpen()) fail('Investing is closed today.', 503);
   ensure('investments', customer);
   links.cleared(customer);
   identified(customer);

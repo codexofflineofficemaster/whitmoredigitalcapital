@@ -25,7 +25,7 @@ const seal = (c, q) => sign(['convert', c, q.from, q.to, q.amount, q.gets, q.at]
 /** An offer that stands for one minute. It is signed, so the form cannot change it. */
 export function quote(customer, { from, to, amount }) {
   ready(customer, true); identified(customer);
-  if (!convertOn()) fail('Converting is switched off at the moment.', 503);
+  if (!convertOn()) fail('Converting is closed today.', 503);
   if (from === to) fail('Choose two different currencies.');
   if (!Object.hasOwn(ASSETS, String(to))) fail('Choose a currency from the list.');
   const n = String(amount).trim().toLowerCase() === 'all' ? balance(customer, from) : toAtomic(from, String(amount || '').trim());
@@ -57,7 +57,7 @@ export function accept(customer, q, id) {
   if (!UUID.test(String(id))) fail('Please start again.');
   const old = known(customer, id); if (old) return old;
   identified(customer);
-  if (!convertOn()) fail('Converting is switched off at the moment.', 503);
+  if (!convertOn()) fail('Converting is closed today.', 503);
   checked(customer, q);
   const n = BigInt(q.amount), gets = BigInt(q.gets), best = result(q.from, q.to, n);
   if (Date.now() - Number(q.at) > QUOTE_SECONDS * 1000 || gets * 1000n > best * 1002n) fail('The rate has changed. Look at the new one and confirm again.', 409);
@@ -68,7 +68,7 @@ export function convertLater(customer, { from, to, amount, least }, id) {
   ready(customer);
   const old = known(customer, id); if (old) return old;
   identified(customer);
-  if (!convertOn()) fail('Converting is switched off at the moment.', 503);
+  if (!convertOn()) fail('Converting is closed today.', 503);
   const gets = result(from, to, BigInt(amount));
   if (gets < BigInt(least)) fail('The rate has fallen by more than 2% since this was asked for. Please ask again.', 409);
   return carry(customer, id, from, to, BigInt(amount), gets);

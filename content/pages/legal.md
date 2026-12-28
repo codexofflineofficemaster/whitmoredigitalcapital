@@ -19,10 +19,10 @@ related: /terms, /privacy, /risk, /complaints
 | [Complaints](/complaints) | How to complain and how long it takes |
 | [Accessibility](/accessibility) | Our aims, and how to report a problem |
 
-## Documents that come later
+## Plan and loan agreements
 
-Each plan and each loan will have its own agreement. You will be able to download and read it before you sign, and it will be kept in your account afterwards. If a plan agreement says something different from this website, the agreement is the one that counts.
+Each plan and each loan has its own agreement. You can read it before you sign, and it is kept in your account afterwards. If a plan agreement says something different from this website, the agreement is the one that counts.
 
 ## When a document changes
 
-The date at the top changes with it. If a change affects your rights, we will email account holders before it takes effect.
+The date at the top changes with it. If a change affects your rights, we email account holders before it takes effect.

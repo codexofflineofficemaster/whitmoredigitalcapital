@@ -31,7 +31,7 @@ export function documentCustomer(account, tabs) {
     const l = D.libraryOf(req.customer.id).filter((d) => d.status !== 'withdrawn'), wait = l.filter(D.canSign).reverse(), rest = l.filter((d) => !D.canSign(d));
     const row = (d, x) => h`<li><a href="/account/documents/${d.id}">${d.title}</a><span>${x}</span></li>`;
     return tabs(req, 'Documents', h`${wait.length > 0 && card('Waiting for you', h`<ul class="list">${wait.map((d) => row(d, d.due_at ? `Sign by ${date(d.due_at)}` : 'Read and sign'))}</ul>`)}
-${card('Your documents', rest.length ? h`<ul class="list">${rest.map((d) => row(d, d.signed_at ? `Signed on ${date(d.signed_at)}` : d.needs_sign ? label(d) : `Received on ${date(d.created)}`))}</ul>` : h`<div class="empty-box">${icon('page')}<b>Nothing here yet</b><p>${req.customer.verified ? 'Agreements and notices appear here, with your signed copies.' : 'Confirm your email address first. Your agreements then appear here.'}</p></div>`)}`);
+${card('Your documents', rest.length ? h`<ul class="list">${rest.map((d) => row(d, d.signed_at ? `Signed on ${date(d.signed_at)}` : d.needs_sign ? label(d) : `Received on ${date(d.created)}`))}</ul>` : h`<div class="empty-box">${icon('page')}<b>No documents</b><p>${req.customer.verified ? 'Agreements and notices appear here, with your signed copies.' : 'Confirm your email address first. Your agreements then appear here.'}</p></div>`)}`);
   };
   const signForm = (req, d) => h`<form method="post" action="/account/documents/${d.id}/sign" class="form"><input type="hidden" name="digest" value="${d.digest}">
 ${d.company && field(`Your role at ${d.company}`, 'capacity', { value: req.body.capacity, attrs: 'maxlength="80" autocomplete="organization-title"' })}

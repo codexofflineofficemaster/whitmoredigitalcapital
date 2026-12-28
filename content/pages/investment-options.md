@@ -1,27 +1,27 @@
 ---
 route: /investment-options
 title: Ways to invest
-desc: Every way to invest in digital assets, in plain words. [[What Whitmore plans to open with, what it is studying||What Whitmore offers, what it is studying]], how each one earns, and how each one can lose money.
+desc: Every way to invest in digital assets, in plain words. Which ones Whitmore offers, how each one earns, and how each one can lose money.
 heading: Every way to invest, and what each one asks of you
-intro: Start here if you are not sure what you are looking for. Each option says how it earns, how it can lose, [[and whether Whitmore plans to offer it||and whether Whitmore offers it]].
+intro: Start here if you are not sure what you are looking for. Each option says how it earns, how it can lose, and whether Whitmore offers it.
 related: /invest, /fixed-term, /compare, /plan-finder, /risk
 ---
 ## The options at a glance
 
 | Option | How a return would arise | Main way to lose | At Whitmore |
 | --- | --- | --- | --- |
-| [Managed plans](/invest) | Results of four activities, shared by everyone in the plan | The activities lose money | [[Planned for opening||Offered, see what is open today]] |
-| [Fixed-term plan](/fixed-term) | A rate published before you join | The coin falls, or Whitmore cannot pay | [[Planned for opening||Offered, see what is open today]] |
-| Bitcoin and ether, held for growth | The price rises | The price falls | Being studied |
-| Regular investing | The same amount on a schedule | The price falls | Being studied |
-| Crypto index basket | Several large assets rise together | The whole market falls | Being studied |
+| [Managed plans](/invest) | Results of four activities, shared by everyone in the plan | The activities lose money | Offered |
+| [Fixed-term plan](/fixed-term) | A rate published before you join | The coin falls, or Whitmore cannot pay | Offered |
+| Bitcoin and ether, held for growth | The price rises | The price falls | Not offered |
+| Regular investing | The same amount on a schedule | The price falls | Not offered |
+| Crypto index basket | Several large assets rise together | The whole market falls | Not offered |
 | Staking | Rewards from the network | Price falls, penalties, exit queues | Used inside plans, not offered alone |
-| Dollar stablecoin plans | Interest from lending | The borrower or the issuer fails | Being studied |
-| Tokenised government bonds | Interest on short-term government debt | The issuer or the token arrangement fails | Being studied |
+| Dollar stablecoin plans | Interest from lending | The borrower or the issuer fails | Not offered |
+| Tokenised government bonds | Interest on short-term government debt | The issuer or the token arrangement fails | Not offered |
 | Private credit | Interest from companies that borrow | Borrowers do not repay | Used inside plans, not offered alone |
-| Retirement accounts | Depends on what the account holds | Same as the holdings | Being studied, United States only |
+| Retirement accounts | Depends on what the account holds | Same as the holdings | Not offered |
 
-"Being studied" means exactly that. There is nothing to join, there is no waiting list to pay for, and it may never open. [[Nothing on this page is open today.||{{status}}]]
+{{status}}
 
 ## Managed plans
 
@@ -41,7 +41,7 @@ You commit crypto for a set number of months at a rate you know on the first day
 
 The simplest crypto investment is to buy a large, established asset and wait. There is no income. The whole result comes from the price, which has halved or worse several times. The practical questions are where the keys are kept and how you would sell.
 
-If Whitmore offers this, it would be a plain holding with custody costs shown, not a trading product. Read [bitcoin, ether and stablecoins](/learn/bitcoin-ether-stablecoins).
+Read [bitcoin, ether and stablecoins](/learn/bitcoin-ether-stablecoins).
 
 ## Regular investing
 
@@ -57,7 +57,7 @@ Some networks reward people who lock tokens to help run them. The reward is paid
 
 ## Dollar stablecoin plans
 
-A stablecoin aims to stay at one dollar. Lending it out can produce interest without the usual price swings, but the risk has moved, not gone. It now sits with the borrower, the company in the middle and the issuer of the coin. Several countries also restrict who may pay interest on stablecoins, which is one reason this is only being studied. Read [stablecoins explained](/learn/stablecoins-explained).
+A stablecoin aims to stay at one dollar. Lending it out can produce interest without the usual price swings, but the risk has moved, not gone. It now sits with the borrower, the company in the middle and the issuer of the coin. Several countries also restrict who may pay interest on stablecoins. Read [stablecoins explained](/learn/stablecoins-explained).
 
 ## Tokenised government bonds
 
@@ -71,7 +71,7 @@ This is lending to companies outside the public markets, often against security.
 
 In the United States some retirement accounts can hold digital assets through a specialist custodian. The tax treatment is attractive, the rules are strict, and the fees can be high. Whitmore does not offer one. Speak to a tax adviser before moving retirement money anywhere.
 
-## What we do not plan to offer
+## What we do not offer
 
 - Borrowing to invest, or any product that multiplies gains and losses
 - New tokens, meme coins or token sales

@@ -22,4 +22,4 @@ A company that answers only "your funds are insured" has not answered.
 
 ## At Whitmore
 
-There is no deposit insurance on any Whitmore plan or loan, and no government scheme covers it. What is planned for safekeeping is on the [custody page](/custody).
+There is no deposit insurance on any Whitmore plan or loan, and no government scheme covers it. Who holds crypto, and what that means for you, is on the [custody page](/custody).
