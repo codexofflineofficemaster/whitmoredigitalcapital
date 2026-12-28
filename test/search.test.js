@@ -153,6 +153,8 @@ test('who we are: search engines get only the facts that were entered, and never
   assert.equal((await org()).legalName, 'Example Name LLC', 'a draft is not used'); P.publish(who, id, true); o = await org('/about');
   assert.deepEqual([o.legalName, o.identifier.value, o.address.streetAddress, o.sameAs[0]], ['Example Register LLC', 'X-1', '1 Example Street', 'https://www.linkedin.com/company/example']);
   assert.match((await c('/about')).text, /Example Register LLC.*X-1/s); assert.doesNotMatch((await boss('/admin/proof')).text, /public company register<|name="register_url"/); assert.match((await c('/llms.txt')).text, /Registered name: Example Register LLC/);
+  P.unpublish(who, id); P.save(who, 'company', id, { ...v, address: '' }); P.publish(who, id, true); o = await org('/about');
+  assert.ok(!('address' in o), 'the address is optional'); assert.equal(o.identifier.value, 'X-1'); assert.doesNotMatch((await c('/about')).text, /Registered address/);
   const p = (await boss('/admin/search')).text; assert.match(p, /Can Google and AI tell who we are/); assert.match(p, /To do<\/span>[^]*?Google Search Console/);
 });
 test('search engines: every address in the site map opens without a redirect and names itself', async () => {
