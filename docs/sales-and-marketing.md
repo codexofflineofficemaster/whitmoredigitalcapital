@@ -17,6 +17,8 @@
 
 The Email series page uses the "Newsletters, email series and contacts" permission. The others use "Enquiries, calls, webinars, reviews and channel reports".
 
+A super admin gives each person a role under Team. Sales staff, sales managers, support, marketing, finance and compliance have a fixed set of permissions, listed in `src/staff-roles.js`. Admin uses the ticks on that page.
+
 ## Before the site opens
 
 1. Set the time zone and hours on the Calls page. They start as Monday to Friday, 9:00 to 17:00, New York time.

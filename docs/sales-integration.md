@@ -22,7 +22,7 @@ Both sides were kept everywhere. Where the order matters:
 | `src/db.js` | All tables, in the order rules, customer records, content, leads, enquiries, phone, inbox, automation. The list of secret settings is the union of all |
 | `src/app.js` | `/hooks` takes `hooks, phoneHooks, moneyHook, mailHook` |
 | `src/server.js` | All timed jobs. At a start: `afterRestart, callsAfterRestart, contentRestart, leadsRestart` |
-| `src/admin.js` | All menu entries. The numbers beside the menu join `CONTENT_COUNT, SALES_COUNT, CRM_COUNT`, and the inbox uses `waitingCount` from `src/desk-web.js` |
+| `src/admin.js` | The menu entries are in `src/admin-menu.js`. Here the numbers beside them join `CONTENT_COUNT, SALES_COUNT, CRM_COUNT`, and the inbox uses `waitingCount` from `src/desk-web.js` |
 | `src/crm-web.js` | The meetings card of phase 6, with the link "Brief" of phase 3 |
 | `src/tickets.js` | A social post is not sent by email (phase 7), and an email by AI is marked, so that taking over can still stop it (phase 4) |
 | `src/outreach-gate.js` | Supplier terms count for every purpose. The consent that a supplier needs counts only for sales |

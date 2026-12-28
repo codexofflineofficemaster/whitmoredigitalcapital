@@ -27,8 +27,6 @@ import * as S from './sales-ai.js';
 const fail = (m, status = 400) => { throw Object.assign(new Error(m), { status }); };
 const cents = (n) => `$${((n || 0) / 100).toFixed(2)}`, usd = (n) => (n === null || n === undefined ? '' : `$${n.toFixed(2)}`), some = (n) => (n || '');
 const time = (m) => (m === null ? 'No answer yet' : m < 60 ? `${Math.round(m)} minutes` : m < 2880 ? `${(m / 60).toFixed(1)} hours` : `${(m / 1440).toFixed(1)} days`);
-/** What the plan calls the roles of the team, and the ticks that give each one. A partner gets no login. */
-export const TEAM_ROLES = [['Salesperson', 'Enquiries', 'Their own deals and the shared queue, calls and meetings'], ['Sales manager', 'Enquiries, and Sales manager', 'Every deal, assigning, budgets, exports with a reason'], ['Marketing', 'Pages and articles, and Adverts', 'Content, adverts, landing pages and reports. No private conversations'], ['Compliance', 'Licences, legal approvals and wording', 'Every rule and the full log, and may stop anything'], ['Partner', 'No login. A private link under Lead sources, Partners', 'Their own referrals and a simple state'], ['Owner', 'Super admin', 'Everything']];
 
 // ---- A partner's own page. The address holds a signature, and works only while the partnership is in order.
 const code = (p) => sign(`partner page ${p.id} ${p.code} ${p.agreement} ${p.agreed_on}`);

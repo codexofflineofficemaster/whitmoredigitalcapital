@@ -91,7 +91,7 @@ export const BLOCKS = {
 export const TEMPLATES = {
   verify: { subject: 'Confirm your email address', body: 'Hello {{name}},\n\nPlease confirm this email address for your Whitmore Digital Capital account.\n\n[Confirm my email]({{link}})\n\nThe link works for 24 hours. If you did not create an account, ignore this message.' },
   reset: { subject: 'Reset your password', body: 'Hello {{name}},\n\nUse this link to choose a new password.\n\n[Choose a new password]({{link}})\n\nThe link works for one hour. If you did not ask for this, ignore this message and your password stays the same.' },
-  invite: { subject: 'Your admin access', body: 'Hello {{name}},\n\nYou have been added to the Whitmore Digital Capital admin area. Set your password and two-step login to begin.\n\n[Set up my access]({{link}})\n\nThe link works for 48 hours.' },
+  invite: { subject: 'Your Whitmore team access', body: 'Hello {{name}},\n\nYou have been added to the Whitmore Digital Capital team. Set your password and two-step login to begin.\n\n[Set up my access]({{link}})\n\nThe link works for 48 hours.' },
   newsletter: { subject: 'Confirm your subscription', body: 'Hello,\n\nPlease confirm that you want the Whitmore Digital Capital newsletter.\n\n[Yes, subscribe me]({{link}})\n\nThe link works for 30 days. If you did not ask for this, ignore this message and you will not hear from us again.' },
   received: { subject: '[{{ref}}] We have your message', body: 'Hello {{name}},\n\nThank you for writing. Your message is with our team, and your reference is **{{ref}}**.\n\nReply to this email to add anything else.' },
   alert: { subject: 'New {{kind}} ticket {{ref}}', body: 'A new {{kind}} message has arrived by {{channel}}.\n\n[Open {{ref}}]({{link}})' },
