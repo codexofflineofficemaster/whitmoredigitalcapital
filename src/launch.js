@@ -20,7 +20,7 @@ import { licences, licenceRuns, excluded, COUNTRIES } from './markets.js';
 import { rulesFor } from './knowledge.js';
 import { DRAFTS } from './country-drafts.js';
 import { connected, ipnReady, twoPerson } from './money.js';
-import { templates, templates as agreements } from './documents.js';
+import { templates } from './documents.js';
 import { items, pageLive, shown } from './proof.js';
 import { UNFINISHED } from './opening.js';
 import { BLOCKS } from './defaults.js';
@@ -69,7 +69,7 @@ export const STAGES = {
 /** Texts on the website that still read as unfinished, by name. */
 export const unfinished = () => [
   ...Object.entries(BLOCKS).filter(([k]) => UNFINISHED.test(block(k))).map(([, b]) => `${b.page}, ${b.label}`),
-  ...agreements().filter((d) => d.active && UNFINISHED.test(d.body)).map((d) => `Documents, ${d.title}`),
+  ...templates().filter((d) => d.active && UNFINISHED.test(d.body)).map((d) => `Documents, ${d.title}`),
   ...everyPlan().filter((p) => UNFINISHED.test(`${p.name} ${p.about} ${p.notice || ''}`)).map((p) => p.name),
 ];
 
