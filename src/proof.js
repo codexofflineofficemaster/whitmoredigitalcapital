@@ -15,7 +15,7 @@ const OPINIONS = ['Clean (unqualified)', 'Qualified', 'Adverse', 'No opinion giv
 export const PROOF = {
   company: { page: '/compliance', name: 'Company details', one: 'the company details', single: true, title: (d) => d.registered_name, fields: [
     ['registered_name', 'Registered legal name', 'text'], ['number', 'Registration number', 'text'], ['country', 'Country of registration', 'text'], ['registered', 'Date of registration', 'date', { optional: true }],
-    ['register_url', 'Link to the entry in the public company register', 'url'], ['address', 'Registered address', 'text', { hint: 'Shown on the website.' }],
+    ['address', 'Registered address', 'text', { hint: 'Shown on the website.' }],
     ['officer', 'Compliance officer', 'text', { optional: true, hint: 'Full name' }], ['about', 'How the company follows the rules', 'long', { optional: true }]] },
   licence: { page: '/compliance', name: 'Licences and registrations', one: 'a licence or registration', title: (d) => (d.regulator ? `${d.regulator}, ${d.number}` : ''), fields: [
     ['licence', 'Licence', 'licence', { hint: 'From the licence records, so the regulator, the number and the link to the register are always the same everywhere.' }], ['type', 'Kind of licence or registration', 'text'],
@@ -36,7 +36,7 @@ export const PROOF = {
     ['name', 'Full name', 'text'], ['role', 'Role', 'text'], ['bio', 'Short biography', 'long', { hint: 'Only facts that someone could check.' }], ['url', 'LinkedIn or other public profile', 'url', { optional: true }], ['pos', 'Position in the list', 'money', { optional: true }]] },
 };
 export const PAGE = {
-  '/compliance': { title: 'Company and permissions', desc: 'The registered company, its licences with links to the public registers, and the custodian and auditor it works with.', menu: 'With links to check' },
+  '/compliance': { title: 'Company and permissions', desc: 'The registered company, its licences with links to the public registers, and the custodian and auditor it works with.', menu: 'Details you can check' },
   '/proof': { title: 'Accounts and reserves', desc: 'Audited accounts, and what is held compared with what is owed to customers, checked by a named outside firm.', menu: 'Checked by outside firms' },
   '/results': { title: 'Monthly results', desc: 'The result of every plan after fees, month by month, including losses and corrections.', menu: 'Good and bad months' },
   '/leadership': { title: 'Leadership', desc: 'The people who run Whitmore Digital Capital, with their names, photos and backgrounds.', menu: 'Who runs the company' },
