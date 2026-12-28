@@ -107,6 +107,19 @@ export function savePerson(p, b) {
   run(`UPDATE crm_deals SET company_id=? WHERE person_id=? AND ${OPEN}`, firm, p.id);
 }
 
+/** What a deal may be worth, in whole US dollars, and when they will probably decide. Both are guesses of the one who handles it, and no customer sees them. */
+export function planDeal(d, { worth = '', decides = '' }) {
+  const n = String(worth).replace(/[\s,$]/g, ''), day = String(decides || '').trim(); if (n && !(/^\d+$/.test(n) && Number(n) <= 1e10)) wrong('Write the amount as a whole number of US dollars.'); if (day && !(/^\d{4}-\d\d-\d\d$/.test(day) && !Number.isNaN(Date.parse(day)))) wrong('Choose a day.');
+  run('UPDATE crm_deals SET worth=?,decides=?,updated=? WHERE id=?', n ? Number(n) : null, day || null, now(), d.id);
+}
+export const tagsOf = (person) => all('SELECT tag FROM crm_tags WHERE person_id=? ORDER BY tag', person).map((x) => x.tag);
+export const allTags = () => all('SELECT tag,count(*) n FROM crm_tags GROUP BY tag ORDER BY tag LIMIT 200').map((x) => x.tag);
+/** Labels in the team's own words, separated by commas. They replace the ones before. */
+export function setTags(person, text) {
+  const list = [...new Set(String(text || '').split(',').map((t) => clip(t, 30).toLowerCase()).filter(Boolean))]; if (list.length > 10) wrong('Ten labels for one person are the most.');
+  whole(() => { run('DELETE FROM crm_tags WHERE person_id=?', person); for (const t of list) run('INSERT INTO crm_tags VALUES(?,?)', person, t); });
+}
+
 // ---- Who handles it
 /**
  * Changes the owner in one step. rev is the number the person saw; if someone was faster, nothing changes. to: { kind: 'person', id }, { kind: 'ai' } or null for the shared queue.
@@ -268,12 +281,14 @@ export function merge(intoId, fromId, admin) {
       if (!same) { run('UPDATE crm_deals SET person_id=? WHERE id=?', into.id, d.id); continue; }
       if (FLOW.indexOf(d.stage) > FLOW.indexOf(same.stage)) run('UPDATE crm_deals SET stage=?,stage_at=? WHERE id=?', d.stage, d.stage_at, same.id);
       if (same.owner_kind === null && d.owner_kind) run('UPDATE crm_deals SET owner_kind=?,owner_id=?,owner_rev=owner_rev+1 WHERE id=?', d.owner_kind, d.owner_id, same.id);
+      run('UPDATE crm_deals SET worth=coalesce(worth,?),decides=coalesce(decides,?) WHERE id=?', d.worth, d.decides, same.id);
       for (const t of ['crm_moves', 'crm_events', 'crm_tasks', 'crm_meetings', 'crm_refs', 'outreach_items']) run(`UPDATE ${t} SET deal_id=? WHERE deal_id=?`, same.id, d.id);
       tell('merged', { kind: 'deal', from: d.id, into: same.id });
       run('INSERT INTO crm_merged VALUES(?,?,?,?,?)', 'deal', d.id, same.id, admin.id, now()); run('DELETE FROM crm_deals WHERE id=?', d.id);
     }
     for (const t of ['crm_events', 'crm_tasks', 'crm_meetings', 'consents', 'crm_refs', 'outreach_items', 'lead_facts']) run(`UPDATE ${t} SET person_id=? WHERE person_id=?`, into.id, from.id);
     run("UPDATE crm_people SET country=coalesce(country,?),region=CASE WHEN region='' THEN ? ELSE region END,company_id=coalesce(company_id,?),job=CASE WHEN job='' THEN ? ELSE job END,zone=CASE WHEN zone='' THEN ? ELSE zone END,inbound=coalesce(inbound,?),customer_id=coalesce(customer_id,?),paused=coalesce(paused,?),updated=? WHERE id=?", from.country, from.region, from.company_id, from.job, from.zone, from.inbound, from.customer_id, from.paused, now(), into.id);
+    run('INSERT OR IGNORE INTO crm_tags SELECT ?,tag FROM crm_tags WHERE person_id=?', into.id, from.id);
     tell('merged', { kind: 'person', from: from.id, into: into.id });
     run('INSERT INTO crm_merged VALUES(?,?,?,?,?)', 'person', from.id, into.id, admin.id, now()); run('DELETE FROM crm_apart WHERE a=? OR b=?', from.id, from.id); run('DELETE FROM crm_people WHERE id=?', from.id);
     if (out) { spreadOptOut(into.id, out); run('UPDATE consents SET withdrawn=? WHERE person_id=? AND withdrawn IS NULL', now(), into.id); cancelWaiting({ person: into.id }, 'This person asked us not to contact them.', `admin:${admin.id}`); }
@@ -348,7 +363,7 @@ export function joinLists() {
 const peopleOf = (email, customer) => all('SELECT DISTINCT p.* FROM crm_people p LEFT JOIN crm_points t ON t.person_id=p.id WHERE (t.kind=\'email\' AND t.code=?) OR (p.customer_id IS NOT NULL AND p.customer_id=?)', email ? codeOf('email', email) : '', customer ?? -1);
 export const crmData = (email, customer) => peopleOf(email, customer).map((p) => ({
   name: p.name, country: p.country, region: p.region, type: AUDIENCES[p.audience], job: p.job, time_zone: p.zone, company: one('SELECT name FROM crm_companies WHERE id=?', p.company_id)?.name ?? null, came_from: p.source, opted_out: p.opted_out, created: p.created,
-  addresses: pointsOf(p.id).map((x) => ({ kind: x.kind, value: x.value, source: x.source, added: x.created })), gathered: gathered(p.id), deals: dealsOf(p.id).map((d) => ({ product: productName(d.line), stage: STAGES[d.stage], about: d.interest, created: d.created })),
+  addresses: pointsOf(p.id).map((x) => ({ kind: x.kind, value: x.value, source: x.source, added: x.created })), gathered: gathered(p.id), deals: dealsOf(p.id).map((d) => ({ product: productName(d.line), stage: STAGES[d.stage], about: d.interest, worth_in_us_dollars: d.worth, probably_decides_on: d.decides, created: d.created })), tags: tagsOf(p.id),
   consents: all('SELECT channel,purpose,words,place,given,withdrawn FROM consents WHERE person_id=?', p.id), meetings: all('SELECT starts,minutes,topic,status FROM crm_meetings WHERE person_id=?', p.id),
   email_campaigns: all('SELECT c.name,r.state,r.why,r.created FROM campaign_people r JOIN campaigns c ON c.id=r.campaign_id WHERE r.person_id=?', p.id),
   messages: all('SELECT channel,text,state,why,sent,created FROM outreach_items WHERE person_id=?', p.id), decisions: all('SELECT at,action,outcome,channel FROM outreach_log WHERE person_id=? ORDER BY id', p.id),

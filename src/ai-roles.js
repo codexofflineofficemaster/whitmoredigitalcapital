@@ -5,7 +5,7 @@
 import { all, one, run, now, lock, setting, audit } from './db.js';
 import { PROVIDERS } from './defaults.js';
 import { askJson } from './ai.js';
-import { during, price } from './ai-usage.js';
+import { during, price, searchPrice } from './ai-usage.js';
 
 const wrong = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
 /** prompt: the role suggests next steps with words that the team can change, and a new version has to pass the fixed conversations first. link: where a role without AI does its work. */
@@ -16,7 +16,7 @@ export const ROLES = {
   helper: { name: 'Meeting helper', ai: true, job: 'sales', does: 'Turns rough notes into a summary. The one-page brief needs no AI.', person: 'Holding the meeting, and checking the notes' },
   analyst: { name: 'Advert and content analyst', ai: true, job: 'marketing', does: 'Suggests changes to adverts and their limits.', person: 'Any change to a live advert or budget' },
   conversation: { name: 'Conversation assistant', does: 'Sends reviewed answers when the mode is AI-run. It chooses them by phrases, so it costs nothing. The assistant of the website is set under AI.', person: 'Advice, complaints, legal and tax questions, money already sent, distress', link: '/admin/inbox/answers' },
-  researcher: { name: 'Researcher', does: 'Searches approved sources, fills gaps and notes the source, when a person asks for it.', person: 'A new data source', link: '/admin/leads' },
+  researcher: { name: 'Researcher', ai: true, job: 'sales', does: 'Searches the web for companies, when a person asks for it or a saved search is due. It is never asked about people.', person: 'A new data source, and who is written to' },
   scheduler: { name: 'Scheduler', does: 'Offers free times, books, moves and reminds, by plain rules.', person: 'Exceptions to working hours', link: '/admin/meetings' },
   checker: { name: 'Checker', does: 'Runs every rule on every message, and cannot be switched off.', person: 'Nobody can overrule it in the moment. The rule or the text has to change first.', link: '/admin/outreach' },
 };
@@ -39,6 +39,7 @@ export function roleWaits(role, { test = false } = {}) {
   if (!test && r.prompt) { const p = livePrompt(role); if (!p || p.tested !== `${r.provider} ${r.model}`) return `The instructions of "${r.name}" have not passed the test conversations with this model yet.`; }
   return '';
 }
+export { searchPrice as webPrice };
 export const livePrompt = (role) => one("SELECT * FROM ai_prompts WHERE role=? AND state='live'", role);
 /** Asks the provider of this role and keeps a record. key: a name for this one question, so that a repeat does not ask twice by mistake. */
 export async function askAs(role, { key, mode = 'assisted', refs = [], person = null, deal = null, prompt = null, test = false, ask = askJson } = {}, system, messages, needs = []) {

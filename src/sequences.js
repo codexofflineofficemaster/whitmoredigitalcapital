@@ -8,7 +8,7 @@ import * as C from './crm.js';
 import { PRODUCTS, AUDIENCES, getCopy, saveCopy } from './approvals.js';
 import { mayContact, stopped, PASSING } from './outreach-gate.js';
 import { prepare, attempt, getItem, supplierSays } from './outreach.js';
-import { post, letterProblem, service, onReport } from './sales-mail.js';
+import { post, letterProblem, service, coldOk, coldFull, onReport } from './sales-mail.js';
 import { codeOf } from './suppression.js';
 import { office, wall, workday, weekday, addDays } from './worktime.js';
 import { tellSales } from './sales.js';
@@ -109,7 +109,7 @@ onReport(heard);
 /** A bounce that came back to our own mailbox as a letter. */
 export const bounced = (itemId, raw, to = '') => {
   // Without our number, the last sales email to the address that failed is meant.
-  const item = getItem(itemId) || (to && one("SELECT i.* FROM outreach_items i JOIN crm_points p ON p.id=i.point_id WHERE p.code=? AND i.channel='email' AND i.campaign IS NOT NULL AND i.state IN ('sent','unknown') ORDER BY coalesce(i.sent,i.updated) DESC LIMIT 1", codeOf('email', to)));
+  const item = getItem(itemId) || (to && one("SELECT i.* FROM outreach_items i JOIN crm_points p ON p.id=i.point_id WHERE p.code=? AND i.channel='email' AND i.purpose='sales' AND i.state IN ('sent','unknown') ORDER BY coalesce(i.sent,i.updated) DESC LIMIT 1", codeOf('email', to)));
   if (item && /\b(status:\s*)?5\.\d{1,3}\.\d{1,3}\b|\b55[0-4]\b/i.test(raw)) heard({ event: `letter:${item.id}`, item, kind: 'bounced' });
 };
 
@@ -147,22 +147,26 @@ export function sweep() {
 // ---- The approval list
 export const getReview = (id) => one('SELECT v.*,r.campaign_id,r.person_id,r.deal_id,r.state rstate FROM mail_reviews v JOIN campaign_people r ON r.id=v.run_id WHERE v.id=?', Number(id) || 0);
 /** Checks that hold for email on top of mayContact(). They are asked at the approval and again just before sending. */
-export function mailProblems(r, copyId) {
-  const p = C.getPerson(r.person_id), c = getCampaign(r.campaign_id), out = [], s = service(), text = getCopy(copyId)?.text, bad = letterProblem(text), cold = isCold(p, c.line);
+export const mailProblems = (r, copyId) => { const c = getCampaign(r.campaign_id); return problems(C.getPerson(r.person_id), c.line, copyId, c); };
+/** The same for any email. Without copyId the words are not looked at. c: the campaign, if there is one. */
+export function problems(p, line, copyId, c = null) {
+  const out = [], s = service(), bad = copyId ? letterProblem(getCopy(copyId)?.text) : '', cold = isCold(p, line);
   if (bad) out.push(bad); if (setting('mail_on') !== '1') out.push('Email follow-up is not live yet. A super admin turns it on under Go live.'); if (!setting('postal_address')) out.push('The postal address of the company is missing.'); if (deadAddress(p)) out.push('This email address does not work.');
-  if (c.audience !== p.audience) out.push('This person is no longer of the kind that the campaign is for.');
-  if (s.optIn && !agreed(p, c.line)) out.push(`${s.name} asks that every receiver agreed first, and there is no consent on record.`);
-  if (cold) { if (p.audience === 'private') out.push('Cold email is never for private people.'); if (!c.cold || setting('cold_on') !== '1') out.push('Cold email is switched off.'); if (!c.supplier) out.push('Nobody noted that the address supplier allows this use.'); if (!s.cold) out.push(`${s.name} does not allow cold email.`); }
+  if (c && c.audience !== p.audience) out.push('This person is no longer of the kind that the campaign is for.');
+  if (s.optIn && !agreed(p, line)) out.push(`${s.name} asks that every receiver agreed first, and there is no consent on record.`);
+  if (cold) { if (p.audience === 'private') out.push('Cold email is never for private people.'); if ((c && !c.cold) || setting('cold_on') !== '1') out.push(c && !c.cold ? 'This campaign is not for people who never contacted us.' : 'Cold email is switched off, so nobody may write first to someone who never contacted us. A super admin decides that under Email campaigns, Sending.'); if (c && !c.supplier) out.push('Nobody noted that the address supplier allows this use.'); if (!coldOk()) out.push(`${s.name} does not allow cold email.`); }
   return out;
 }
 /** All checks for one message, without writing to the log. */
-export const checks = (v, admin) => [...mayContact(v.deal_id, 'email', v.campaign_id, getCopy(v.copy_id)?.text ?? '', { actor: { kind: 'person', id: admin.id }, save: false }).reasons.filter((x) => !PASSING.has(x.code)).map((x) => x.reason), ...mailProblems(v, v.copy_id)];
+export const checks = (v, admin) => [...mayContact(v.deal_id, 'email', v.campaign_id, getCopy(v.copy_id)?.text ?? '', { actor: actorOf(v, admin), save: false }).reasons.filter((x) => !PASSING.has(x.code)).map((x) => x.reason), ...mailProblems(v, v.copy_id)];
 const open = (v) => { if (!v || v.state !== 'waiting' || v.rstate !== 'active') wrong('This message is not waiting any more.', 409); const r = getRun(v.run_id), why = whyStop(r); if (why) { stopRun(r, why); wrong(`Follow-up stopped for this person. ${why}`, 409); } return r; };
+/** Emails for a deal that AI handles leave in the name of the assistant, after a sales manager read them. */
+const actorOf = (v, admin) => (C.getDeal(v.deal_id)?.owner_kind === 'ai' ? { kind: 'ai' } : { kind: 'person', id: admin.id });
 export function approve(v, admin) {
-  const r = open(v), c = getCampaign(v.campaign_id); if (c.state !== 'running') wrong('The campaign is not running.', 409);
+  const r = open(v), c = getCampaign(v.campaign_id); if (actorOf(v, admin).kind === 'ai' && !C.isManager(admin)) wrong('AI handles this deal. A sales manager approves its emails, or you take the deal over first.', 403); if (c.state !== 'running') wrong('The campaign is not running.', 409);
   const bad = mailProblems(v, v.copy_id); if (bad.length) wrong(bad.join(' '), 409);
   return C.whole(() => {
-    const p = prepare({ deal: r.deal_id, channel: 'email', campaign: c.id, copyId: v.copy_id, key: `campaign ${c.id}, person ${r.id}, step ${v.pos}, try ${v.again}`, actor: { kind: 'person', id: admin.id } }); if (!p.item) return p;
+    const p = prepare({ deal: r.deal_id, channel: 'email', campaign: c.id, copyId: v.copy_id, key: `campaign ${c.id}, person ${r.id}, step ${v.pos}, try ${v.again}`, actor: actorOf(v, admin) }); if (!p.item) return p;
     run("UPDATE mail_reviews SET state='approved',item_id=?,by_id=?,updated=? WHERE id=? AND state='waiting'", p.item.id, admin.id, now(), v.id); return p;
   }).item || wrong(checks(v, admin).join(' ') || 'This may not be sent now.', 409);
 }
@@ -188,7 +192,7 @@ export async function runMail(send = post) {
     sweep(); if (setting('mail_on') !== '1') return;
     for (const { id } of all("SELECT i.id FROM outreach_items i JOIN mail_reviews v ON v.item_id=i.id WHERE i.state='waiting' AND i.channel='email' AND i.send_at<=? ORDER BY i.send_at LIMIT 20", now())) {
       const r = runOf(id), c = r && getCampaign(r.campaign_id); if (!r || c.state !== 'running' || stopped(['all', 'channel:email', `campaign:${c.id}`])) continue;
-      if (one("SELECT count(*) n FROM outreach_items WHERE campaign=? AND state IN ('sending','sent','unknown') AND coalesce(sent,updated)>?", String(c.id), later(-24)).n >= c.day_max) continue;
+      if (one("SELECT count(*) n FROM outreach_items WHERE campaign=? AND state IN ('sending','sent','unknown') AND coalesce(sent,updated)>?", String(c.id), later(-24)).n >= c.day_max) continue; if (isCold(C.getPerson(r.person_id), c.line) && coldFull()) continue;
       const x = await attempt(id, () => {
         // The last look, in the same step as sending: an answer or an opt-out of this very second still counts.
         const fresh = getRun(r.id), no = fresh?.state !== 'active' ? fresh?.why || 'Follow-up was stopped.' : whyStop(fresh) || (getCampaign(c.id).state !== 'running' ? 'The campaign was paused.' : '') || mailProblems(fresh, getItem(id).copy_id).join(' ');

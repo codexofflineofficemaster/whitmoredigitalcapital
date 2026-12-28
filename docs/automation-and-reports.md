@@ -41,7 +41,8 @@ Free deals go to whoever sells that product in that country and has the fewest o
 |---|---|---|
 | Sales manager | A follow-up for a deal that stands still | Campaigns, limits, budgets |
 | Qualifier | A stage, or one question. Sorts unclear messages | Eligibility, refusing someone |
-| Writer | A running campaign that fits. Drafts of pages and posts | Sending and publishing |
+| Writer | A running campaign or an approved email that fits, or a new email in its own words. A first draft on the page where someone writes. Drafts of pages and posts | Sending and publishing |
+| Researcher | Companies found by searching the web, when a person asks or a daily search is due | A new source, and who is written to |
 | Meeting helper | A summary of rough notes | The meeting, and checking the notes |
 | Analyst | Changes to adverts | Every change |
 
@@ -50,6 +51,14 @@ A role works only when all of this is true: its switch is on, its provider is co
 AI gets no name, address, number, document or balance. It answers with structured data. Ordinary code checks it, and refuses anything outside the list, any selling claim and any request for a password or money. A person who seems pressured or in distress goes to a person, and selling to them is paused.
 
 The instructions of the first three roles have versions that the team can change under **Instructions and test conversations**. The words of the other questions (sorting, notes, drafts, advert ideas) are part of the program and have no test set of their own.
+
+## AI and the team (`/admin/ai-team`, `src/cover.js`)
+
+- **Away.** Someone in sales notes the first day away and the day they are back. In the mode AI-run, their open deals go to AI with `giveBack()`, and `comeBack()` returns them on that day. A deal that a colleague took over stays with the colleague. In any other mode the deals stay where they are.
+- **Deals that fit nobody.** The daily sharing out skips people who are away. If nobody fits, AI takes the deal, but only in the mode AI-run, with the Writer switched on and `ai_takes_free` ticked.
+- **Emails for deals that AI handles** need the approval of a sales manager, and new words need a second person after that. They leave with the actor `ai`, and end with a note that the AI assistant prepared them and that an answer reaches a person.
+- **Checks on what the Writer wrote.** `readWords()` in `src/sales-ai.js` refuses links, addresses, rates, promises and personal advice about money. When the fixed rules change, raise `RULES` there, so that the instructions have to pass the test conversations again.
+- **Daily searches.** A sales manager saves a search in a free source. The job `watch` runs it on working days, saves at most ten new companies with the address of their office, and skips those we have. It counts toward the monthly limit of the source.
 
 ## The reports
 
@@ -70,4 +79,4 @@ The instructions of the first three roles have versions that the team can change
 
 ## Tables
 
-`ai_roles, ai_prompts, ai_runs, ai_usage, ai_proposals, ai_drafts, ai_wrong, ai_handovers, sales_jobs, day_plans, sales_days`, in `src/automation-schema.js`.
+`ai_roles, ai_prompts, ai_runs, ai_usage, ai_proposals, ai_drafts, ai_wrong, ai_handovers, sales_jobs, day_plans, sales_days, staff_away, away_deals, lead_watches, watch_found, sales_goals`, in `src/automation-schema.js`.

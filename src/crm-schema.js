@@ -36,5 +36,8 @@ CREATE TABLE IF NOT EXISTS outreach_items(id TEXT PRIMARY KEY, key TEXT UNIQUE N
   point_id INTEGER NOT NULL REFERENCES crm_points(id) ON DELETE CASCADE, channel TEXT NOT NULL, campaign TEXT, copy_id INTEGER NOT NULL, text TEXT NOT NULL, actor_kind TEXT NOT NULL, actor_id INTEGER,
   state TEXT NOT NULL CHECK(state IN ('waiting','sending','sent','blocked','cancelled','failed','unknown')), tries INTEGER NOT NULL DEFAULT 0, why TEXT, supplier_ref TEXT, supplier_status TEXT, send_at TEXT NOT NULL, sent TEXT, created TEXT NOT NULL, updated TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS i_item_wait ON outreach_items(send_at) WHERE state='waiting'; CREATE INDEX IF NOT EXISTS i_item_person ON outreach_items(person_id);
-CREATE TABLE IF NOT EXISTS outreach_answers(event TEXT PRIMARY KEY, item_id TEXT NOT NULL REFERENCES outreach_items(id) ON DELETE CASCADE, status TEXT NOT NULL, created TEXT NOT NULL);`);
+CREATE TABLE IF NOT EXISTS outreach_answers(event TEXT PRIMARY KEY, item_id TEXT NOT NULL REFERENCES outreach_items(id) ON DELETE CASCADE, status TEXT NOT NULL, created TEXT NOT NULL);`);  const add = (t, c, type) => db.prepare(`PRAGMA table_info(${t})`).all().some((x) => x.name === c) || db.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${type}`);
+  // worth: whole US dollars this may become, as the salesperson guesses. decides: the day they will probably decide.
+  add('crm_deals', 'worth', 'INTEGER'); add('crm_deals', 'decides', 'TEXT');
+  db.exec('CREATE TABLE IF NOT EXISTS crm_tags(person_id INTEGER NOT NULL REFERENCES crm_people(id) ON DELETE CASCADE, tag TEXT NOT NULL, PRIMARY KEY(person_id,tag)); CREATE INDEX IF NOT EXISTS i_crm_tag ON crm_tags(tag)');
 }

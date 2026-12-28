@@ -17,12 +17,16 @@ const SALES = ['sales', 'sales_manage'], ANY = [...SALES, 'content', 'ads', 'con
 const SELL = [
   ['/admin/inbox', 'Answer people who wrote to us', 'Every question from customers, in one inbox', 'chat', ['tickets', 'sales']],
   ['/admin/crm/deals', 'See who we are talking to', 'Everyone who is interested, and how far we are', 'people', 'sales'],
-  ['/admin/leads', 'Find new customers', 'Search for companies and advisers who may need us', 'spark', 'sales'],
+  ['/admin/leads', 'Find new customers', 'Search for companies here, and get the email address of their office', 'spark', 'sales'],
   ['/admin/leads/services', 'Connect Apollo and other lead services', 'Enter each key once, and the whole team can search', 'gear', ['sales_manage', 'rules']],
   ['/admin/crm/new', 'Add someone I met', 'Write down a name, and never lose it', 'contacts', 'sales'],
+  ['/admin/crm/letters', 'Write an email to one person', 'Your own words, a first draft by AI, or a text that is already approved', 'mail', 'sales'],
   ['/admin/inbox/campaigns', 'Send follow-up emails', 'A few emails with days between them. Ready-made ones are included', 'send', 'sales'],
+  ['/admin/handbook', 'Know what to say', 'Each product in simple words, with answers to common questions', 'book', 'sales'],
+  ['/admin/ai-team', 'Let AI help, or be away', 'AI looks after your deals while you are gone', 'pulse', 'sales'],
   ['/admin/crm/calendar', 'See my meetings', 'What is planned, and with whom', 'calendar', 'sales'],
   ['/admin/webinars', 'Give an online talk', 'People sign up on the website, and get reminders', 'video', 'sales'],
+  ['/admin/goals', 'Set goals for the team', 'What each person should reach in a month', 'target', 'sales_manage'],
   ['/admin/reports', 'See how sales are going', 'New people, meetings and customers in numbers', 'chart', [...SALES, 'content', 'ads', 'rules']],
 ];
 const PROMOTE = [

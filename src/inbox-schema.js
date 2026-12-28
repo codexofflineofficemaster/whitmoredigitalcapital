@@ -14,6 +14,10 @@ CREATE INDEX IF NOT EXISTS i_inbox_question ON inbox_questions(ticket_id);
 CREATE TABLE IF NOT EXISTS ai_handbacks(id INTEGER PRIMARY KEY, deal_id INTEGER REFERENCES crm_deals(id) ON DELETE CASCADE, ticket_id INTEGER REFERENCES tickets(id) ON DELETE CASCADE, goal TEXT NOT NULL, limits TEXT NOT NULL DEFAULT '',
   summary TEXT NOT NULL DEFAULT '', until TEXT NOT NULL, admin_id INTEGER, created TEXT NOT NULL, ended TEXT, why TEXT, CHECK(deal_id IS NOT NULL OR ticket_id IS NOT NULL));
 CREATE TABLE IF NOT EXISTS reviewed_answers(copy_number INTEGER PRIMARY KEY, phrases TEXT NOT NULL, admin_id INTEGER, updated TEXT NOT NULL);
+-- One email to one person, outside a campaign. review: its words wait for a second person. ready: it is an outreach item, which has its own state.
+CREATE TABLE IF NOT EXISTS sales_letters(id INTEGER PRIMARY KEY AUTOINCREMENT, person_id INTEGER NOT NULL REFERENCES crm_people(id) ON DELETE CASCADE, deal_id INTEGER NOT NULL REFERENCES crm_deals(id) ON DELETE CASCADE, copy_id INTEGER NOT NULL,
+  state TEXT NOT NULL DEFAULT 'review' CHECK(state IN ('review','ready','stopped')), item_id TEXT, by_id INTEGER, ai INTEGER NOT NULL DEFAULT 0, why TEXT, created TEXT NOT NULL, updated TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS i_letter_person ON sales_letters(person_id);
 CREATE TABLE IF NOT EXISTS campaigns(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, line TEXT NOT NULL, audience TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'draft' CHECK(state IN ('draft','running','paused','ended')), why TEXT,
   cold INTEGER NOT NULL DEFAULT 0, supplier TEXT NOT NULL DEFAULT '', task_days INTEGER NOT NULL DEFAULT 3, rest_days INTEGER NOT NULL DEFAULT 90, day_max INTEGER NOT NULL DEFAULT 25,
   max_bounce REAL NOT NULL DEFAULT 3, max_complaint REAL NOT NULL DEFAULT 0.08, max_optout REAL NOT NULL DEFAULT 5, health_from TEXT, created_by INTEGER, created TEXT NOT NULL, updated TEXT NOT NULL);

@@ -21,7 +21,7 @@ export const startOf = (day) => moment(`${day}T00:00`, office()) || moment(`${da
 export const PKINDS = { meeting: 'Meeting', answer: 'Answer', approve: 'Approve an email', task: 'Follow-up', suggestion: 'Decide about a suggestion', stuck: 'Stands still' };
 const OPEN = "d.stage NOT IN ('customer','closed')", FREE = 'p.opted_out IS NULL AND p.paused IS NULL', stuckDays = () => Math.max(1, Number(setting('stuck_days')) || 7);
 /** Who sells: may use the sales pages, and did not only get them to manage. */
-const sellers = () => all('SELECT id,name,role,perms FROM admins WHERE disabled=0 ORDER BY id').filter((a) => JSON.parse(a.perms).includes('sales')).map((a) => { const h = one('SELECT lines,countries FROM meeting_hosts WHERE admin_id=?', a.id); return { id: a.id, name: a.name, lines: h ? JSON.parse(h.lines) : [], countries: h ? JSON.parse(h.countries) : [] }; });
+export const sellers = () => all('SELECT id,name,role,perms FROM admins WHERE disabled=0 ORDER BY id').filter((a) => JSON.parse(a.perms).includes('sales')).map((a) => { const h = one('SELECT lines,countries FROM meeting_hosts WHERE admin_id=?', a.id); return { id: a.id, name: a.name, lines: h ? JSON.parse(h.lines) : [], countries: h ? JSON.parse(h.countries) : [] }; });
 
 /** Deals without a next step where nothing happened for some days. */
 export const stuck = (where = '1=1', ...a) => all(`SELECT d.*,p.name,p.updated seen FROM crm_deals d JOIN crm_people p ON p.id=d.person_id WHERE ${OPEN} AND ${FREE} AND d.stage_at<? AND p.updated<? AND ${where}
@@ -31,10 +31,12 @@ export const stuck = (where = '1=1', ...a) => all(`SELECT d.*,p.name,p.updated s
 // ---- Sharing out
 /** Gives each free deal to someone who sells that product in that country, first to whoever has the fewest. In the mode AI-run it happens by itself. Otherwise a manager decides. */
 export function shareOut() {
-  const team = sellers(), load = new Map(team.map((a) => [a.id, one(`SELECT count(*) n FROM crm_deals d WHERE d.owner_id=? AND ${OPEN}`, a.id).n])); let given = 0, asked = 0, none = 0;
+  // Nobody gets a deal while they are away.
+  const team = sellers().filter((a) => !one('SELECT 1 FROM staff_away WHERE admin_id=? AND starts<=?', a.id, today())), aiFree = setting('ai_takes_free') === '1' && !roleWaits('writer'), load = new Map(team.map((a) => [a.id, one(`SELECT count(*) n FROM crm_deals d WHERE d.owner_id=? AND ${OPEN}`, a.id).n])); let given = 0, asked = 0, none = 0;
   const waiting = all("SELECT data FROM ai_proposals WHERE state='open' AND action='assign'"); for (const x of waiting) { const to = JSON.parse(x.data).to; if (load.has(to)) load.set(to, load.get(to) + 1); }
   for (const d of all(`SELECT d.*,p.country FROM crm_deals d JOIN crm_people p ON p.id=d.person_id WHERE d.owner_kind IS NULL AND ${OPEN} AND ${FREE} AND NOT EXISTS(SELECT 1 FROM ai_proposals x WHERE x.deal_id=d.id AND x.action='assign' AND x.rev=d.owner_rev) ORDER BY d.created,d.id LIMIT 500`)) {
-    const fit = team.filter((a) => (!a.lines.length || a.lines.includes(d.line)) && (!a.countries.length || !d.country || a.countries.includes(d.country))).sort((a, b) => load.get(a.id) - load.get(b.id) || a.id - b.id)[0]; if (!fit) { none++; continue; }
+    const fit = team.filter((a) => (!a.lines.length || a.lines.includes(d.line)) && (!a.countries.length || !d.country || a.countries.includes(d.country))).sort((a, b) => load.get(a.id) - load.get(b.id) || a.id - b.id)[0]; if (!fit && aiFree && modeFor({ channel: 'email', lead: d.id }) === 'ai') { C.transfer(d.id, { kind: 'ai' }, d.owner_rev); given++; continue; }
+    if (!fit) { none++; continue; }
     const mode = modeFor({ employee: fit.id, lead: d.id }); load.set(fit.id, load.get(fit.id) + 1);
     if (mode === 'ai') { C.transfer(d.id, { kind: 'person', id: fit.id }, d.owner_rev); given++; } else if (suggest({ key: `assign deal ${d.id}, change ${d.owner_rev}`, role: 'rules', mode, deal: d, action: 'assign', data: { to: fit.id }, why: `${fit.name} sells ${productName(d.line).toLowerCase()} and has the fewest open deals.` })) asked++;
   }
@@ -79,7 +81,7 @@ function askAi(day) {
   const most = Math.max(0, Number(setting('ai_day_max')) || 0), pick = {
     manager: () => stuck('d.owner_kind IS NOT NULL'),
     qualifier: () => all(`SELECT d.* FROM crm_deals d JOIN crm_people p ON p.id=d.person_id WHERE d.stage IN ('new','allowed','talking') AND ${FREE} AND EXISTS(SELECT 1 FROM inbox i WHERE i.deal_id=d.id AND i.risk IS NULL AND i.label IN ('question','interested') AND i.updated>?) ORDER BY d.id LIMIT 200`, new Date(Date.now() - 3 * 864e5).toISOString()),
-    writer: () => all(`SELECT d.* FROM crm_deals d JOIN crm_people p ON p.id=d.person_id WHERE d.stage IN ('allowed','talking','qualified') AND d.owner_kind='person' AND ${FREE} AND EXISTS(SELECT 1 FROM campaigns c WHERE c.state='running' AND c.cold=0 AND c.line=d.line AND c.audience=p.audience) AND NOT EXISTS(SELECT 1 FROM campaign_people c WHERE c.person_id=p.id AND (c.state='active' OR c.rest_until>?)) ORDER BY d.id LIMIT 200`, now()),
+    writer: () => all(`SELECT d.* FROM crm_deals d JOIN crm_people p ON p.id=d.person_id WHERE (d.stage IN ('allowed','talking','qualified') OR (d.stage='new' AND d.owner_kind='ai')) AND d.owner_kind IS NOT NULL AND ${FREE} AND (d.owner_kind='ai' OR EXISTS(SELECT 1 FROM campaigns c WHERE c.state='running' AND c.cold=0 AND c.line=d.line AND c.audience=p.audience)) AND NOT EXISTS(SELECT 1 FROM sales_letters l WHERE l.deal_id=d.id AND l.state='review') AND NOT EXISTS(SELECT 1 FROM campaign_people c WHERE c.person_id=p.id AND (c.state='active' OR c.rest_until>?)) ORDER BY d.id LIMIT 200`, now()),
   }; let n = 0; const taken = new Set();
   for (const [role, f] of Object.entries(pick)) {
     if (roleWaits(role)) continue; let left = most;
