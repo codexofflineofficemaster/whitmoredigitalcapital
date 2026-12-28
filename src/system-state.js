@@ -17,8 +17,10 @@ const FEEDS = [['prices', 'Prices', 10 / 60], ['charts', 'Price charts', 2], ['f
 const feeds = () => FEEDS.filter(([k]) => setting(k === 'news' ? 'news_on' : 'market_on') === '1').map(([k, name, hours]) => { const s = feedStatus(k), ok = !!s.fetched && Date.now() - Date.parse(s.fetched) < hours * HOUR; return { name, ok, url: '/admin/market', text: `${s.fetched ? `Last worked ${when(s.fetched)}` : 'Not loaded yet'}${!ok && s.error ? `. ${s.error}` : ''}` }; });
 function newestCopy() { const dir = process.env.BACKUP_DIR || '/var/backups/whitmore'; try { return fs.readdirSync(dir).filter((f) => /^whitmore-.*\.db$/.test(f)).map((f) => fs.statSync(path.join(dir, f)).mtime).sort((a, b) => b - a)[0]; } catch { return null; } }
 
-/** Each part as { name, ok, text, url }. url is the page where it is put right. */
-export function parts() {
+/** Which permission opens each page. Everyone who sees the list may open Settings. */
+const PERM = { '/admin/money': 'money', '/admin/investments': 'money', '/admin/loans': 'loans', '/admin/backups': 'super', '/admin/email': 'email', '/admin/chat': 'tickets', '/admin/search': 'content', '/admin/market': 'content', '/admin/ai': 'ai' };
+/** Each part as { name, ok, text, url }. url is the page where this person can put it right. */
+export function parts(admin) {
   const H = Object.fromEntries(all('SELECT * FROM health').map((x) => [x.key, x])), out = [];
   const add = (name, ok, text, url = '/admin/health') => out.push({ name, ok: !!ok, text, url });
   /** A part that keeps its last result. Without a reason to be off, it is simply not used yet, which is no fault. */
@@ -35,7 +37,7 @@ export function parts() {
   seen('Team calendars', 'calendar', '/admin/health', !!one('SELECT 1 FROM meeting_calendars'), 'Nobody connected one. It is optional.', true);
   seen('Robot check', 'turnstile', '/admin/settings', humanOn(), 'Off. It is optional, under Settings.', true);
   seen('Google search report', 'google_search', '/admin/search', setting('google_on') === '1' && googleReady(), 'Not connected. It is optional, under Search and AI.', true);
-  seen('Sanctions lists', 'sanctions', '/admin/compliance');
+  seen('Sanctions lists', 'sanctions', '/admin/health');
   seen('Investments', 'investments', '/admin/investments'); seen('Loans', 'loans', '/admin/loans');
   { const at = H.worker?.ok_at; add('Worker for AI jobs', at && Date.now() - Date.parse(at) < 5 * 60e3, at ? `Last seen ${when(at)}` : 'Not started yet.'); }
   seen('Payment provider', 'payments', '/admin/money', connected(), 'Not connected.', true);
@@ -44,5 +46,5 @@ export function parts() {
   if (!offsiteOn()) add('Off-site backup', false, 'Not set up, so backups are only on this server. A super admin can do it under Backups.', '/admin/backups');
   else for (const [name, key, kind, days] of [['Off-site backup', 'offsite_copy', 'copy', 2], ['Restore test', 'offsite_test', 'test', 8]]) { const ok = lastRun(kind), e = H[key]?.error; add(name, ok && !e && Date.now() - Date.parse(ok.started) < days * 864e5, `${e ? `${e} ` : ''}${ok ? `Last worked ${when(ok.started)}` : 'Not done yet.'}`, '/admin/backups'); }
   add('Disk space', free > 2e9, `${size(free)} free`);
-  return out;
+  return out.map((x) => (!PERM[x.url] || admin.can(PERM[x.url]) ? x : { ...x, url: '/admin/health' }));
 }

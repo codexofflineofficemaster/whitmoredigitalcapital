@@ -128,7 +128,7 @@ ${x.id && h`<fieldset class="panel"><legend>Send it</legend>${field('Send later,
 
   // ---- System health
   admin.get('/health', need('settings'), (req, res) => {
-    res.send(show(req, 'System health', h`${table(['Part', 'State', 'Detail'], parts().map((x) => [x.ok ? x.name : h`<a href="${x.url}">${x.name}</a>`, h`<span class="state ${x.ok ? 'on' : 'off'}">${x.ok ? 'Good' : 'Needs attention'}</span>`, x.text]), '')}<p>A copy on the same server does not help if the server itself is lost, so keep off-site backups on as well.</p>`));
+    res.send(show(req, 'System health', h`${table(['Part', 'State', 'Detail'], parts(req.admin).map((x) => [x.ok || x.url === '/admin/health' ? x.name : h`<a href="${x.url}">${x.name}</a>`, h`<span class="state ${x.ok ? 'on' : 'off'}">${x.ok ? 'Good' : 'Needs attention'}</span>`, x.text]), '')}<p>A copy on the same server does not help if the server itself is lost, so keep off-site backups on as well.</p>`));
   });
   admin.get('/activity/export', need('audit'), (req, res) => { audit(req.admin, 'Exported activity log'); download(res, `whitmore-activity-${now().slice(0, 10)}.csv`, 'text/csv; charset=utf-8', csv([['when', 'who', 'what', 'detail'], ...all('SELECT * FROM audit ORDER BY id').map((a) => [a.created, a.who, a.action, a.detail])])); });
 }

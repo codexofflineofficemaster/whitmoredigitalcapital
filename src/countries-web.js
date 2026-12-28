@@ -12,6 +12,7 @@ import { REGIONS } from './defaults.js';
 import { rulesFor } from './knowledge.js';
 import { STANCES, RULES, plainName, slugOf } from './countries.js';
 import * as M from './markets.js';
+import { serviceNow } from './go-live.js';
 import { rules as approvals, productName, CHANNELS } from './approvals.js';
 
 const WHO = ['content', 'settings', 'rules'], today = () => now().slice(0, 10), clean = (s, n) => String(s || '').replace(/\r/g, '').trim().slice(0, n);
@@ -27,7 +28,7 @@ function setJoining(c, open, admin) { setSetting('countries_off', [...closed().f
 export function countriesAdmin(admin, { show, table, stopped }) {
   const see = (req, res, next) => (mayCountries(req.admin) ? next() : need('content')(req, res, next)), listed = (c) => M.COUNTRIES.includes(c);
   const pageState = (c, r) => (closed().includes(c) ? 'No page, because registration is closed' : !r ? 'Page only, not in search engines' : r.stance === 'barred' ? 'Page with a warning, not in search engines' : 'In search engines');
-  const services = (c) => Object.entries(M.SERVICES).map(([s, name]) => ({ s, name, ...M.serviceOpen(s, c) }));
+  const services = (c) => Object.entries(M.SERVICES).map(([s, name]) => ({ s, name, ...serviceNow(s, c) }));
 
   const list = (req, msg) => {
     const off = closed(), q = String(req.query.q || '').trim().toLowerCase(), every = M.COUNTRIES.map((c) => [plainName(c), c, rulesFor(c)]).sort((a, b) => a[0].localeCompare(b[0])), odd = every.filter(([, c, r]) => r && (r.stance === 'barred') !== M.excluded(c)), rows = every.filter(([n]) => n.toLowerCase().includes(q));

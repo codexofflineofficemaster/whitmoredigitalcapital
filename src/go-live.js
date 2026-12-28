@@ -4,7 +4,7 @@
  * and says what stays off and why. Running it again is safe. Later phases add their own switch with addSwitch().
  */
 import { one, run, now, setting, setSetting, audit, plans, db } from './db.js';
-import { SERVICES, COUNTRIES, excluded, licenceFor, openAnywhere } from './markets.js';
+import { SERVICES, COUNTRIES, excluded, licenceFor, openAnywhere, serviceOpen } from './markets.js';
 import { plainName } from './countries.js';
 import { sha } from './security.js';
 
@@ -16,6 +16,12 @@ const SWITCHES = [];
 export function addSwitch(s) {
   if (!Object.hasOwn(SERVICES, s.service)) throw new Error(`Unknown service ${s.service}`);
   const at = SWITCHES.findIndex((x) => x.key === s.key); if (at < 0) SWITCHES.push(s); else SWITCHES[at] = s;
+}
+const MAIN = { deposits: 'money_on', investments: 'invest_on', loans: 'loans_on', outreach: 'outreach_on' };
+/** Whether a service really runs in a country now: the country's own state, and then the switch for the whole world. */
+export function serviceNow(service, country) {
+  const o = serviceOpen(service, country), s = SWITCHES.find((x) => x.key === MAIN[service]);
+  return o.allowed && s && !s.isOn() ? { allowed: false, code: 'switched_off', reason: `${s.name}: switched off everywhere, under Go live.` } : o;
 }
 export const switches = () => [...SWITCHES];
 /** Switches that a super admin stopped by hand. Go live leaves them off until someone starts them again. */

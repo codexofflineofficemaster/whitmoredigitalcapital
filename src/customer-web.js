@@ -19,7 +19,8 @@ import { SERIES } from './series-copy.js';
 import { suppressed, leftNews } from './suppression.js';
 import { currentCase, caseValidity } from './verification.js';
 import { hits, screeningPassed } from './compliance.js';
-import { SERVICES, serviceOpen } from './markets.js';
+import { SERVICES } from './markets.js';
+import { serviceNow } from './go-live.js';
 import { dealsOf, maySeePerson, isManager, STAGES } from './crm.js';
 import { productName } from './approvals.js';
 import { mayCountries } from './countries-web.js';
@@ -45,7 +46,7 @@ export function customerAdmin(admin, { show, table }) {
   const account = (c, can) => h`<dl class="facts"><div><dt>Contact</dt><dd>${c.name}, ${c.email}</dd></div><div><dt>Account</dt><dd>${c.kind === 'company' ? 'Company' : 'Individual'}, since ${date(c.created)}</dd></div><div><dt>Country</dt><dd>${can.countries ? h`<a href="/admin/countries/${c.country}">${countryName(c.country)}</a>` : countryName(c.country)}</dd></div><div><dt>Home currency</dt><dd>${c.currency}</dd></div><div><dt>Email</dt><dd>${c.verified ? 'Confirmed' : 'Not confirmed'}</dd></div><div><dt>Two-step login</dt><dd>${c.totp ? 'On' : 'Off'}</dd></div><div><dt>Accepted terms</dt><dd>${c.accepted || when(c.created)}</dd></div><div><dt>State</dt><dd>${c.disabled ? 'Blocked' : 'Can log in'}</dd></div></dl>`;
   const money = (c) => {
     const o = m.overview(c.id, c.currency), cash = (t) => h`${new Intl.NumberFormat('en-US', { style: 'currency', currency: o.currency }).format(t.value)}${t.missing && h` <small>without coins that have no price</small>`}`, d = m.deposits(c.id), p = m.payouts(c.id);
-    return h`${card('Money', h`<dl class="split3"><div><dt>Everything</dt><dd>${cash(o.total)}</dd></div><div><dt>Free to use</dt><dd>${cash(o.available)}</dd></div><div><dt>Invested, pledged or on hold</dt><dd>${cash({ value: o.invested.value + o.pledged.value + o.held.value, missing: o.invested.missing || o.pledged.missing || o.held.missing })}</dd></div></dl>${o.assets.length > 0 && h`<ul class="list">${o.assets.map((x) => h`<li><span>${m.assetName(x.asset)}</span><b>${m.units(x.asset, x.all)}</b></li>`)}</ul>`}`)}
+    return h`${card('Money', h`<dl class="facts"><div><dt>Everything</dt><dd>${cash(o.total)}</dd></div><div><dt>Free to use</dt><dd>${cash(o.available)}</dd></div><div><dt>Invested, pledged or on hold</dt><dd>${cash({ value: o.invested.value + o.pledged.value + o.held.value, missing: o.invested.missing || o.pledged.missing || o.held.missing })}</dd></div></dl>${o.assets.length > 0 && h`<ul class="list">${o.assets.map((x) => h`<li><span>${m.assetName(x.asset)}</span><b>${m.units(x.asset, x.all)}</b></li>`)}</ul>`}`)}
 ${card('Deposits', short(d.map((x) => line(x.credited_atomic ? m.units(x.asset, x.credited_atomic) : `$${x.price_usd} in ${m.symbol(x.asset)}`, when(x.created), DEPOSIT_STATE(x)))), { more: h`<a href="/admin/money">All deposits</a>` })}
 ${card('Withdrawals', short(p.map((x) => line(m.units(x.asset, x.atomic_amount), when(x.created), PAYOUT[x.status]))), { more: h`<a href="/admin/money">All withdrawals</a>` })}
 ${card('Investments', short(investments(c.id).map((x) => line(x.plan_name, x.status === 'signing' ? 'Waiting for the customer to sign' : investState(x), m.units(x.asset, nowWorth(x))))), { more: h`<a href="/admin/investments">All investments</a>` })}`;
@@ -55,7 +56,7 @@ ${card('Investments', short(investments(c.id).map((x) => line(x.plan_name, x.sta
     const k = currentCase(c.id), v = k && caseValidity(k.id), waiting = hits(c.id).filter((x) => x.status === 'open').length;
     return card('Identity check', h`<p>${k ? IDENTITY[k.status] : 'Not started'}${k?.status === 'approved' && v.valid_until && (v.valid_until > now() ? `, good until ${date(v.valid_until)}` : `, but it ran out on ${date(v.valid_until)}`)}.</p>${reviewer && h`<p>${waiting ? h`<b>${waiting} possible sanctions ${waiting === 1 ? 'match needs' : 'matches need'} a decision.</b>` : screeningPassed(c.id) ? 'The sanctions lists were checked and nothing is open.' : 'The sanctions check is not finished.'}</p><p>${k && k.status !== 'draft' && h`<a href="/admin/verification/${k.id}">Open the identity check</a> `}<a href="/admin/compliance">Sanctions and payments</a></p>`}`);
   };
-  const services = (c) => card('Open to them', h`<ul class="list">${Object.entries(SERVICES).filter(([s]) => s !== 'outreach').map(([s, name]) => { const o = serviceOpen(s, c.country); return h`<li><div>${name}${!o.allowed && h`<br><small>${o.reason}</small>`}</div><span class="state ${o.allowed ? 'on' : 'off'}">${o.allowed ? 'Open' : 'Closed'}</span></li>`; })}</ul>`);
+  const services = (c) => card('Open to them', h`<ul class="list">${Object.entries(SERVICES).filter(([s]) => s !== 'outreach').map(([s, name]) => { const o = serviceNow(s, c.country); return h`<li><div>${name}${!o.allowed && h`<br><small>${o.reason}</small>`}</div><span class="state ${o.allowed ? 'on' : 'off'}">${o.allowed ? 'Open' : 'Closed'}</span></li>`; })}</ul>`);
   const selling = (c, a) => {
     const people = all('SELECT * FROM crm_people WHERE customer_id=? ORDER BY id', c.id), mine = people.filter((p) => maySeePerson(a, p.id));
     const deals = mine.flatMap((p) => dealsOf(p.id)).filter((d) => isManager(a) || d.owner_kind !== 'person' || d.owner_id === a.id), next = mine.flatMap((p) => all("SELECT * FROM crm_meetings WHERE person_id=? AND status='booked' ORDER BY starts", p.id));
