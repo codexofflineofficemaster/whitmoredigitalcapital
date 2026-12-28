@@ -14,13 +14,13 @@ const socialLinks = () => setting('socials').match(/https:\/\/\S+/g) || [];
 const record = () => (pageLive('/compliance') && items('company')[0]?.data) || {};
 export function facts() {
   const c = record();
-  return { name: setting('company_name'), legal: c.registered_name || setting('legal_name'), line: block('company_line'), number: c.number, country: c.country, address: c.address, register: c.register_url, profiles: [...new Set([...socialLinks(), ...listed()])] };
+  return { name: setting('company_name'), legal: c.registered_name || setting('legal_name'), line: block('company_line'), number: c.number, country: c.country, address: c.address, profiles: [...new Set([...socialLinks(), ...listed()])] };
 }
 /** A short reference to the company, for pages that are about something else. */
 export const publisher = () => ({ '@type': 'Organization', '@id': ORG_ID, name: setting('company_name'), url: SITE_URL, logo: `${SITE_URL}/icons/icon-512.png` });
 /** The full description. The postal address for newsletters is private, so it is never used here. */
 export function organization() {
-  const f = facts(), same = [f.register, ...f.profiles].filter(Boolean);
+  const f = facts(), same = f.profiles;
   return { '@context': 'https://schema.org', ...publisher(), description: f.line, ...(f.legal && { legalName: f.legal }),
     ...(f.number && { identifier: { '@type': 'PropertyValue', propertyID: 'Registration number', value: f.number } }),
     ...(f.address && { address: { '@type': 'PostalAddress', streetAddress: f.address, ...(f.country && { addressCountry: f.country }) } }),
@@ -35,7 +35,7 @@ export function gaps() {
     [!!setting('google_tag') || setting('google_on') === '1', 'Google Search Console', 'Shows which pages Google has listed, and lets you ask it to list more.', '/admin/settings#search'],
     [!!setting('bing_tag'), 'Bing Webmaster Tools', 'Bing also feeds some AI tools.', '/admin/settings#search'],
     [!!f.legal, 'Registered legal name', 'Tells the company apart from others with a similar name.', '/admin/settings'],
-    [!!f.register, 'Company details, published with a link to the public register', 'The strongest proof of who the company is.', '/admin/proof'],
+    [!!f.number, 'Company details, published with the registration number', 'Lets anyone look the company up in the public register.', '/admin/proof'],
     [f.profiles.length > 0, 'At least one company profile, such as LinkedIn', 'Another website that says the same as this one.', '/admin/search#listings'],
     [!!all('SELECT 1 FROM writers WHERE visible=1 LIMIT 1').length, 'A named author or reviewer', 'Pages about money are trusted more with a qualified person behind them.', '/admin/authors'],
   ];

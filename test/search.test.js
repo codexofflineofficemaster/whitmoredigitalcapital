@@ -149,10 +149,10 @@ test('who we are: search engines get only the facts that were entered, and never
   setSetting('legal_name', 'Example Name LLC'); setSetting('postal_address', 'PO Box 12345, Secretville'); setSetting('socials', 'LinkedIn | https://www.linkedin.com/company/example');
   for (const u of ['/', '/about', '/press', '/es']) { o = await org(u); assert.equal(o.legalName, 'Example Name LLC', u); assert.deepEqual(o.sameAs, ['https://www.linkedin.com/company/example'], u); assert.equal(o['@id'], `${SITE_URL}/#organization`, u); }
   for (const u of ['/', '/about', '/press', '/llms.txt', '/llms-full.txt']) assert.ok(!(await c(u)).text.includes('Secretville'), u);
-  const P = await import('../src/proof.js'), v = { registered_name: 'Example Register LLC', number: 'X-1', country: 'Exampleland', register_url: 'https://register.example.com/x-1', address: '1 Example Street' }, who = one('SELECT * FROM admins ORDER BY id LIMIT 1'), id = P.save(who, 'company', 0, v);
+  const P = await import('../src/proof.js'), v = { registered_name: 'Example Register LLC', number: 'X-1', country: 'Exampleland', address: '1 Example Street' }, who = one('SELECT * FROM admins ORDER BY id LIMIT 1'), id = P.save(who, 'company', 0, v);
   assert.equal((await org()).legalName, 'Example Name LLC', 'a draft is not used'); P.publish(who, id, true); o = await org('/about');
-  assert.deepEqual([o.legalName, o.identifier.value, o.address.streetAddress, o.sameAs[0]], ['Example Register LLC', 'X-1', '1 Example Street', 'https://register.example.com/x-1']);
-  assert.match((await c('/about')).text, /Example Register LLC.*X-1.*register\.example\.com/s); assert.match((await c('/llms.txt')).text, /Registered name: Example Register LLC/);
+  assert.deepEqual([o.legalName, o.identifier.value, o.address.streetAddress, o.sameAs[0]], ['Example Register LLC', 'X-1', '1 Example Street', 'https://www.linkedin.com/company/example']);
+  assert.match((await c('/about')).text, /Example Register LLC.*X-1/s); assert.doesNotMatch((await boss('/admin/proof')).text, /public company register<|name="register_url"/); assert.match((await c('/llms.txt')).text, /Registered name: Example Register LLC/);
   const p = (await boss('/admin/search')).text; assert.match(p, /Can Google and AI tell who we are/); assert.match(p, /To do<\/span>[^]*?Google Search Console/);
 });
 test('search engines: every address in the site map opens without a redirect and names itself', async () => {
