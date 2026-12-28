@@ -76,6 +76,8 @@ function data(lang, text) {
     if (Array.isArray(v)) return v.map((x) => visit(x, k));
     if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([a, b]) => [a, a === 'inLanguage' ? locale(lang) : visit(b, a)]));
     if (typeof v !== 'string') return v;
+    // The company is the same one in every language.
+    if (k === '@id' && v.includes('#')) return v;
     if (v.startsWith(`${SITE_URL}/`) && !OUTSIDE.test(v.slice(SITE_URL.length))) return SITE_URL + prefixed(lang, v.slice(SITE_URL.length));
     if (!SAY.has(k)) return v;
     const t = book(lang).say(v); if (t === undefined && !same(v) && v !== setting('company_name')) whole = false;

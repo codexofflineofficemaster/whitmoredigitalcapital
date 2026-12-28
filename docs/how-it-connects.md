@@ -14,6 +14,7 @@ Each thing is kept in one place. Other pages show it and link to it, and never h
 | Where to begin with sales and marketing | `src/start-web.js`, at `/admin/start`. It only counts and links | The top of the menu |
 | "How this works" at the top of a page | `src/admin-help.js`, one entry for each address | The sales and marketing pages |
 | Ready-made email plans | `src/ready-texts.js`. Adding one saves its texts under Approved words | Email campaigns |
+| Who the company is | `src/identity.js`, from Settings, the published company details and the live listings | About, the home page, the press page, the data for search engines, `llms.txt`, and the to-do list under Search and AI |
 | Keeping robots out of forms | Settings (`src/human.js`). The Cloudflare keys are entered once, and every public form and the chat use them | Every public form, System health |
 | What a role may do | `src/staff-roles.js` | Team |
 | One customer | `/admin/customers/:id` (`src/customer-web.js`) | Linked from money, investments, loans, identity checks, documents and the sales record |

@@ -204,6 +204,8 @@ CREATE TABLE IF NOT EXISTS ai_mentions(id INTEGER PRIMARY KEY, month TEXT NOT NU
     swap('articles', 'body', 'ways-to-hold-crypto', `[Whitmore's plans](/invest) are in this group, and are not open yet.`,
       `[Whitmore's plans](/invest) are in this group.`);
   },
+  // 28 December 2026: a question page that says what the company is.
+  () => { for (const a of loadAnswers().filter((x) => x.slug === 'what-is-whitmore-digital-capital')) run("INSERT OR IGNORE INTO answers(slug,question,short,topic,body,related,status,updated,published) VALUES(?,?,?,?,?,?,'published',?,?)", a.slug, a.question, a.summary, a.topic, a.body, a.related || '', now(), now()); },
 ];
 db.exec('BEGIN IMMEDIATE');
 try {

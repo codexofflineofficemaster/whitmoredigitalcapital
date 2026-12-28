@@ -21,11 +21,11 @@ import { link, sendTemplate } from './mail.js';
 import { sourceOf, touch, CHANNELS } from './sources.js';
 import { leadFrom, cleanName } from './sales.js';
 import { startSeries } from './series.js';
-import { knowledge, byline, credit, listed } from './knowledge.js';
+import { knowledge, byline, credit } from './knowledge.js';
+import { organization, website, publisher, facts } from './identity.js';
 
 export const pub = Router();
 pub.use(pages, marketPages, knowledge);
-const org = () => ({ '@context': 'https://schema.org', '@type': 'Organization', name: setting('company_name'), url: SITE_URL, logo: `${SITE_URL}/icons/icon-512.png`, sameAs: [...(setting('socials').match(/https:\/\/\S+/g) || []), ...listed()] });
 const planTable = () => h`<div class="plans">${plans('invest').map((p) => h`<article><h3>${p.name}</h3><p>${p.about}</p><dl><div><dt>Term</dt><dd>${p.term}</dd></div><div><dt>Withdrawing</dt><dd>${p.notice}</dd></div><div><dt>Minimum</dt><dd>${money(p.minimum)}</dd></div></dl><p class="more"><a href="/invest/${p.slug}">About ${p.name.replace('Whitmore ', '')}</a></p></article>`)}</div>`;
 const returnTool = h`<form class="tool" id="return-tool"><div class="inputs">
 <label>Plan value at the start<span class="pre"><i>$</i><input id="rt-value" inputmode="decimal" value="1,000,000"></span></label>
@@ -43,14 +43,16 @@ ${select('Loan', 'plan', plans('loan').map((p, i) => [i, `${p.name}, ${p.months}
 
 useLoanTool(loanTool);
 const EARN = [['Digital asset investments', 'Holding established assets for long-term growth.', 'Loses when prices fall.'], ['Institutional lending', 'Interest from asset-backed loans and private credit.', 'Loses when a borrower fails.'], ['Blockchain participation', 'Rewards for helping to run eligible networks.', 'Loses when the token falls or the network penalises a mistake.'], ['Quantitative strategies', 'Rule-based trading on small, repeated differences.', 'Loses when markets behave in new ways.']];
-list('/', 'Home', block('home_intro'));
+const homeDesc = () => `${facts().line} See the costs, the lock-ups and what you could lose before you decide anything.`;
+PAGES.set('/', { title: 'Home', get desc() { return homeDesc(); }, body: () => '' });
 pub.get('/', (req, res) => {
   const latest = all("SELECT slug,title,summary,topic FROM articles WHERE status='published' ORDER BY id LIMIT 4"), cards = coinCards(4), stories = news(5, 2), lands = joinCountries();
-  res.send(page(req, { title: setting('company_name'), cls: 'home', desc: block('home_intro'), schema: [org(), { '@context': 'https://schema.org', '@type': 'WebSite', name: setting('company_name'), url: SITE_URL }],
+  res.send(page(req, { title: setting('company_name'), cls: 'home', desc: homeDesc(), schema: [organization(), website()],
     body: h`<section class="hero"><div class="wrap"><div><h1>${block('home_title')}</h1><p>${block('home_intro')}</p><p class="row"><a class="btn light" href="/plan-finder">Find a plan</a><a class="quiet" href="/register">Create an account</a></p></div></div>${seal}</section>${strip()}
 <nav class="wrap doors" aria-label="Start here"><a href="/invest"><b>Invest</b><span>Share in a plan's actual results, up or down.</span></a><a href="/fixed-term"><b>Fix a rate</b><span>Commit crypto for ${span()}.</span></a><a href="/loans"><b>Borrow</b><span>Raise cash without selling your crypto.</span></a><a href="/companies"><b>For companies</b><span>Treasury reserves and working capital.</span></a></nav>
 <section class="wrap band"><div class="split"><h2>Investment plans: everyone in a plan gets the same percentage</h2><p>Choose by how long you can leave the money, from ${shortest()} months up. No plan carries a target or promised return, because results depend on markets.</p></div>${planTable()}<p class="row"><a href="/compare">Compare every plan side by side</a><a href="/investment-options">See every way to invest, including what we are studying</a></p></section>
 ${coinBand('tint')}
+<section class="wrap band"><div class="split"><h2>Who we are</h2><p>${facts().line} <a href="/about">About the company</a></p></div></section>
 <section class="wrap band"><div class="split"><h2>Where a return would come from, and how it could be lost</h2><p>Four activities produce the result of each plan. Costs are taken off, and what is left is shared equally by percentage.</p></div><div class="earn">${EARN.map(([t, up, down]) => h`<div><h3>${t}</h3><p>${up}</p><p class="down">${down}</p></div>`)}</div><p><a href="/how-returns-are-earned">How returns are earned</a></p></section>
 <section class="tint"><div class="wrap band"><div class="split"><h2>Fixed terms: know the rate before you join</h2><p>Each term shows what leaving early costs. It is not a bank deposit and is not FDIC insured.</p></div>${terms()}<p><a href="/fixed-term">How the fixed-term plan works, and its risks</a></p></div></section>
 <section class="wrap band duo"><div><h2>Borrow without selling</h2><p>${block('loans_intro')}</p><ol class="steps"><li>Apply and send documents</li><li>A person reviews and decides</li><li>Both sides sign</li><li>You pledge crypto and receive the loan</li></ol><p class="row"><a href="/how-borrowing-works">Borrowing, in full</a><a href="/loan-health">What happens if prices fall</a></p></div>${loanTool()}</section>
@@ -83,7 +85,7 @@ pub.get('/learn/:slug', (req, res, next) => {
   const a = one("SELECT * FROM articles WHERE slug=? AND status='published'", req.params.slug);
   if (!a) return next();
   const more = all("SELECT slug,title FROM articles WHERE status='published' AND id<>? ORDER BY topic=? DESC,id LIMIT 4", a.id, a.topic);
-  res.send(page(req, { title: a.title, desc: a.summary, type: 'article', schema: [{ '@context': 'https://schema.org', '@type': 'Article', headline: a.title, image: `${SITE_URL}/icons/share.png`, inLanguage: 'en', description: a.summary, dateModified: a.updated, datePublished: a.published || undefined, author: org(), publisher: org(), mainEntityOfPage: SITE_URL + req.path, ...credit(a, SITE_URL + req.path) }, crumbs(['Home', '/'], ['Learn', '/learn'], [a.title, req.path])],
+  res.send(page(req, { title: a.title, desc: a.summary, type: 'article', schema: [{ '@context': 'https://schema.org', '@type': 'Article', headline: a.title, image: `${SITE_URL}/icons/share.png`, inLanguage: 'en', description: a.summary, dateModified: a.updated, datePublished: a.published || undefined, author: publisher(), publisher: publisher(), mainEntityOfPage: SITE_URL + req.path, ...credit(a, SITE_URL + req.path) }, crumbs(['Home', '/'], ['Learn', '/learn'], [a.title, req.path])],
     body: h`<article>${hero(a.title, a.summary)}${byline(a)}${doc(a.body, h`<p class="fine">${Math.max(1, Math.round(a.body.split(/\s+/).length / 220))} minute read. Updated ${date(a.updated)}. Education only, not financial, legal or tax advice.</p>`)}</article>${related(more.map((m) => `/learn/${m.slug}`))}` }));
 });
 
@@ -161,7 +163,8 @@ pub.get('/sitemap.xml', (_q, res) => { const updated = Object.fromEntries(all("S
 pub.get('/:key.txt', (req, res, next) => (req.params.key === setting('indexnow_key') ? res.type('text/plain').send(req.params.key) : next()));
 pub.get('/robots.txt', (_q, res) => res.type('text/plain').send(`User-agent: *\nDisallow: /admin\nDisallow: /account\nDisallow: /chat\nDisallow: /market.json\nDisallow: /search\nDisallow: /newsletter\nDisallow: /meeting/\nDisallow: /webinars/place/\n\nSitemap: ${SITE_URL}/sitemap.xml\n`));
 pub.get('/.well-known/security.txt', (_q, res) => res.type('text/plain').send(`Contact: ${SITE_URL}/contact\nExpires: ${new Date(Date.now() + 180 * 864e5).toISOString()}\nPolicy: ${SITE_URL}/acceptable-use\nPreferred-Languages: en\n`));
+const whoWeAre = () => { const f = facts(); return ['## The company', `- Name: ${f.name}`, f.legal && `- Registered name: ${f.legal}`, f.number && `- Registration number: ${f.number}`, f.country && `- Country of registration: ${f.country}`, f.register && `- Public register: ${f.register}`, `- Website: ${SITE_URL}`, ...f.profiles.map((u) => `- Profile: ${u}`), `- More: ${SITE_URL}/about`, '- Other companies have similar names. Check that this website links to a page, a profile or a register entry before you take it to be about this company.'].filter(Boolean).join('\n'); };
 /** The whole website as plain text, for AI assistants that read a site in one go. */
-pub.get('/llms-full.txt', (_q, res) => res.type('text/plain').send(`# ${setting('company_name')}\n\n> ${openStatus()}\n\n${publicPages().map((p) => `## ${p.title}\n${SITE_URL}${p.path}\n\n${p.desc}\n\n${(p.guide ? p.text : p.text.replace(/ \| /g, '\n')).trim()}`).join('\n\n')}\n`));
-pub.get('/llms.txt', (_q, res) => res.type('text/plain').send(`# ${setting('company_name')}\n\n> ${block('home_intro')} ${openStatus()}\n\nThe full text of every page: ${SITE_URL}/llms-full.txt\n\n## Main pages\n${[...PAGES].map(([u, x]) => `- [${x.title}](${SITE_URL}${u}): ${x.desc}`).concat(planPages().map(([u, t, d]) => `- [${t}](${SITE_URL}${u}): ${d}`)).join('\n')}\n\n## Guides\n${all("SELECT slug,title,summary FROM articles WHERE status='published'").map((a) => `- [${a.title}](${SITE_URL}/learn/${a.slug}): ${a.summary}`).join('\n')}\n\n## Questions and countries\n${publicPages().filter((p) => p.kind).map((p) => `- [${p.title}](${SITE_URL}${p.path}): ${p.desc}`).join('\n')}\n`));
+pub.get('/llms-full.txt', (_q, res) => res.type('text/plain').send(`# ${setting('company_name')}\n\n> ${facts().line} ${openStatus()}\n\n${whoWeAre()}\n\n${publicPages().map((p) => `## ${p.title}\n${SITE_URL}${p.path}\n\n${p.desc}\n\n${(p.guide ? p.text : p.text.replace(/ \| /g, '\n')).trim()}`).join('\n\n')}\n`));
+pub.get('/llms.txt', (_q, res) => res.type('text/plain').send(`# ${setting('company_name')}\n\n> ${facts().line} ${openStatus()}\n\n${whoWeAre()}\n\nThe full text of every page: ${SITE_URL}/llms-full.txt\n\n## Main pages\n${[...PAGES].map(([u, x]) => `- [${x.title}](${SITE_URL}${u}): ${x.desc}`).concat(planPages().map(([u, t, d]) => `- [${t}](${SITE_URL}${u}): ${d}`)).join('\n')}\n\n## Guides\n${all("SELECT slug,title,summary FROM articles WHERE status='published'").map((a) => `- [${a.title}](${SITE_URL}/learn/${a.slug}): ${a.summary}`).join('\n')}\n\n## Questions and countries\n${publicPages().filter((p) => p.kind).map((p) => `- [${p.title}](${SITE_URL}${p.path}): ${p.desc}`).join('\n')}\n`));
 export { raw };
