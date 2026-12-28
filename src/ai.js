@@ -52,7 +52,7 @@ async function searchAndAnswer(provider, question) {
     let container;
     for (let i = 0; i < 6; i++) {
       const r = await c.beta.messages.create({ model, max_tokens: 16000, messages, output_config: { effort: 'low' }, tools: [{ type: 'web_search_20260318', name: 'web_search', max_uses: 4 }], ...(container && { container }), betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' });
-      used(provider, r.model || model, r.usage?.input_tokens, r.usage?.output_tokens);
+      used(provider, r.model || model, r.usage?.input_tokens, r.usage?.output_tokens, r.usage?.server_tool_use?.web_search_requests);
       for (const b of r.content) if (b.type === 'text') { text.push(b.text); for (const x of b.citations || []) if (x.url) links.push(x.url); }
       if (r.stop_reason === 'end_turn') return { text: text.join(''), links };
       if (r.stop_reason !== 'pause_turn') throw new Error(`The model stopped early (${r.stop_reason}).`);
@@ -64,7 +64,7 @@ async function searchAndAnswer(provider, question) {
   const r = await fetch('https://api.openai.com/v1/responses', { method: 'POST', signal: AbortSignal.timeout(300000), headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` }, body: JSON.stringify({ model, input: question, tools: [{ type: 'web_search' }], store: false }) });
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(`${PROVIDERS[provider]}: ${d.error?.message || r.status}`);
-  used(provider, d.model || model, d.usage?.input_tokens, d.usage?.output_tokens);
+  used(provider, d.model || model, d.usage?.input_tokens, d.usage?.output_tokens, (d.output || []).filter((o) => o.type === 'web_search_call').length);
   const parts = (d.output || []).flatMap((o) => o.content || []).filter((c) => c.type === 'output_text');
   return { text: parts.map((c) => c.text).join(''), links: parts.flatMap((c) => c.annotations || []).filter((a) => a.type === 'url_citation' && a.url).map((a) => a.url) };
 }

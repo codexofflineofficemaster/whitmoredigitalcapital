@@ -3,6 +3,7 @@ import './db.js';
 import { report } from './health.js';
 import { work } from './jobs.js';
 import './sales-ai.js';
+import './cover.js';
 
 let last = 0;
 const loop = async () => {
