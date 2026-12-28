@@ -15,6 +15,17 @@
   }
 
   if (admin) {
+    // ---- "How this works". Whoever hid the box of a page keeps it hidden there. The class is set before the box is drawn.
+    const page = document.body.dataset.help;
+    if (page) {
+      let hid = read('help-hidden', []); if (!Array.isArray(hid)) hid = [];
+      const draw = () => document.body.classList.toggle('no-how', hid.includes(page)); draw();
+      document.addEventListener('DOMContentLoaded', () => {
+        const off = $('#how-off'), on = $('#how-on'), turn = (hide) => { hid = hid.filter((x) => x !== page); if (hide) hid.push(page); write('help-hidden', hid); draw(); (hide ? on : off).focus(); };
+        off.addEventListener('click', () => turn(true)); on.addEventListener('click', () => turn(false)); on.hidden = false;
+      });
+    }
+
     // ---- Pinned pages. A page the person may no longer open has no link in the menu, so it is not shown here either.
     let pins = read('menu-pins', []); if (!Array.isArray(pins)) pins = [];
     const box = el('section', 'pinned'); box.setAttribute('aria-label', 'Pinned pages');

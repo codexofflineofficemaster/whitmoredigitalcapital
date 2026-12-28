@@ -13,9 +13,11 @@ import { ownAddresses, joinFacts, gathered } from './lead-facts.js';
 import { validZone } from './worktime.js';
 import { tell } from './signals.js';
 
-export const STAGES = { new: 'New', allowed: 'Allowed', talking: 'Talking', qualified: 'Qualified', meeting: 'Meeting', decision: 'Decision', account: 'Account', customer: 'Customer', closed: 'Closed' };
+export const STAGES = { new: 'New', allowed: 'Ready to contact', talking: 'Talking', qualified: 'Good fit', meeting: 'Meeting', decision: 'Deciding', account: 'Opening an account', customer: 'Customer', closed: 'Closed' };
 /** What has to be true before a deal leaves each stage. Shown to staff; canMove() checks the parts a program can check. */
 export const NEXT = { new: 'The source, the country and permission to contact are known.', allowed: 'A first approved message, or a reply to their question.', talking: 'Need, timing and type of customer are clear.', qualified: 'Evidence of eligibility, where it is required.', meeting: 'The meeting was held and its notes are saved.', decision: 'The person decides, without pressure or deadline tricks.', account: 'Identity check and signing in the existing system.', customer: 'Support takes over.', closed: 'A reminder later, if they asked for one.' };
+/** What each stage means, for someone who never worked in sales. */
+export const MEANS = { new: 'Just came in. Nobody has written yet.', allowed: 'We know who they are, and may write to them.', talking: 'We are writing with each other.', qualified: 'We can help them, and they may use the product.', meeting: 'A meeting is planned or was held.', decision: 'They are thinking about it. Give them time.', account: 'They said yes and are signing up.', customer: 'They are a customer now.', closed: 'Finished, without becoming a customer.' };
 export const FLOW = Object.keys(STAGES).filter((s) => s !== 'closed');
 const OPEN = "stage NOT IN ('customer','closed')";
 const wrong = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };

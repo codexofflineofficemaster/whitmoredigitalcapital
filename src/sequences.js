@@ -167,7 +167,7 @@ export function approve(v, admin) {
   }).item || wrong(checks(v, admin).join(' ') || 'This may not be sent now.', 409);
 }
 export function skip(v, admin) { const r = open(v); C.whole(() => { run("UPDATE mail_reviews SET state='skipped',by_id=?,updated=? WHERE id=?", admin.id, now(), v.id); advance(r); }); }
-/** Other words for this one person. A second person approves them under Sales wording before they can leave. */
+/** Other words for this one person. A second person approves them under Approved words before they can leave. */
 export function edit(v, text, admin) {
   open(v); const c = getCopy(v.copy_id), bad = letterProblem(text); if (bad) wrong(bad); if (String(text).trim() === c.text) wrong('Nothing was changed.');
   const s = saveCopy({ name: `${c.name.slice(0, 90)}, for deal ${v.deal_id}`, product: c.product, language: c.language, text }, admin); if (s.claims) wrong(s.claims[0]); run('UPDATE mail_reviews SET copy_id=?,updated=? WHERE id=?', s.copy.id, now(), v.id);

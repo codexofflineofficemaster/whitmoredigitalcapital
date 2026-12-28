@@ -134,7 +134,7 @@ export function dayTotals(day) {
   const p = period(day, day), a = pipeline(p).totals, s = speed(p), z = safety(p), x = aiAndPeople(p);
   return { leads: a.leads, qualified: a.qualified, meetings: a.meetings, customers: a.customers, closed: a.closed, asked: s.asked, sent: z.sent, blocked: z.blocked, optouts: z.optouts, complaints: z.complaints, bounces: z.bounces, assisted: x.modes[0].unchanged + x.modes[0].edited, alone: x.modes[1].alone, ai_cents: Math.round(x.roles.reduce((n, r) => n + (r.cents || 0), 0) * 100) / 100 };
 }
-export const DAY_NAMES = { leads: 'New leads', qualified: 'Qualified', meetings: 'Meetings held', customers: 'New customers', closed: 'Closed', asked: 'Conversations started', sent: 'Messages sent', blocked: 'Messages blocked', optouts: 'Opt-outs', complaints: 'Complaints', bounces: 'Bounces', assisted: 'AI drafts used', alone: 'Done by AI', ai_cents: 'AI cost, US cents' };
+export const DAY_NAMES = { leads: 'New leads', qualified: 'Good fit', meetings: 'Meetings held', customers: 'New customers', closed: 'Closed', asked: 'Conversations started', sent: 'Messages sent', blocked: 'Messages blocked', optouts: 'Opt-outs', complaints: 'Complaints', bounces: 'Bounces', assisted: 'AI drafts used', alone: 'Done by AI', ai_cents: 'AI cost, US cents' };
 export function saveDay(day) { if (startOf(addDays(day, 1)) > now()) wrong('That day is not over yet.', 409); run('INSERT INTO sales_days VALUES(?,?,?) ON CONFLICT DO NOTHING', day, JSON.stringify(dayTotals(day)), now()); }
 export const daysIn = (p) => all('SELECT * FROM sales_days WHERE day BETWEEN ? AND ? ORDER BY day', p.from, p.to).map((x) => ({ day: x.day, ...JSON.parse(x.data) }));
 

@@ -45,6 +45,8 @@ import { safetyAdmin } from './safety-web.js';
 import { platformAdmin } from './platform-web.js';
 import { documentAdmin } from './documents-web.js';
 import { MENU, maySee } from './admin-menu.js';
+import { HELP, helpKey } from './admin-help.js';
+import { startAdmin } from './start-web.js';
 import { WAITING } from './compliance.js';
 import { proofAdmin } from './proof-web.js';
 import { languagesAdmin } from './i18n/admin.js';
@@ -56,8 +58,9 @@ import { isEmail } from './public.js';
 export const admin = Router();
 const bare = (_req, title, body, msg) => gate(title, body, msg);
 const COUNT = { ...CONTENT_COUNT, ...SALES_COUNT, ...CRM_COUNT, '/admin/inbox': waitingCount, '/admin/verification': "SELECT count(*) n FROM kyc_cases WHERE status='submitted'", '/admin/compliance': WAITING, '/admin/loans': "SELECT count(*) n FROM money_loans WHERE status IN ('submitted','pledged')", '/admin/fraud': "SELECT count(*) n FROM fraud_alerts WHERE status='open'", '/admin/complaints': "SELECT count(*) n FROM tickets t LEFT JOIN complaints c ON c.ticket_id=t.id WHERE t.category='complaint' AND c.answered IS NULL", '/admin/money': "SELECT (SELECT count(*) FROM money_payouts WHERE status IN ('held','approved'))+(SELECT count(*) FROM money_deposits WHERE credit='review' OR alert IS NOT NULL OR (status='unverified' AND credit='none'))+(SELECT count(*) FROM company_approvers WHERE status='accepted') n", '/admin/chat': `SELECT count(*) n FROM tickets WHERE channel IN ${LIVE} AND status<>'closed' AND wants=1` };
+const helpBox = (req) => { const k = helpKey(req.baseUrl + req.path); return k && { key: k, text: HELP[k][0], steps: HELP[k][1] }; };
 const show = (req, title, body, msg, actions) => panel(req, {
-  title, body, kind: 'admin', logout: '/admin/logout', msg: msg || (req.query.ok ? note('good', 'Saved.') : req.query.gone ? note('good', 'Deleted.') : ''), exact: ['/admin'],
+  title, body, kind: 'admin', help: helpBox(req), logout: '/admin/logout', msg: msg || (req.query.ok ? note('good', 'Saved.') : req.query.gone ? note('good', 'Deleted.') : ''), exact: ['/admin'],
   groups: MENU.map(([t, l]) => [t, l.filter(([, , p]) => maySee(req.admin, p)).map(([u, n, , i, find, also]) => [u, n, i, typeof COUNT[u] === 'function' ? COUNT[u](req.admin) : COUNT[u] ? one(COUNT[u]).n : 0, find, also])]),
   user: { name: req.admin.name, note: roleName(req.admin) }, actions: actions ?? h`<a class="btn plain to-site" href="/">View the site</a>`,
 });
@@ -117,6 +120,7 @@ adminMore(admin, { show, table, stopped });
 documentAdmin(admin, { show, table, stopped });
 safetyAdmin(admin, { show, table });
 rulesAdmin(admin, { show, table, stopped });
+startAdmin(admin, { show });
 crmAdmin(admin, { show, table });
 campaignsAdmin(admin, { show, table });
 meetingAdmin(admin, { show });
@@ -266,7 +270,7 @@ admin.get('/contacts', need('contacts'), (req, res) => {
   const q = `%${String(req.query.q || '').trim()}%`, { can } = req.admin, sales = can('sales');
   const list = all("SELECT c.*,(SELECT id FROM customers WHERE email=c.email) customer FROM contacts c WHERE email LIKE ? OR coalesce(name,'') LIKE ? OR coalesce(company,'') LIKE ? OR source LIKE ? ORDER BY id DESC LIMIT 300", q, q, q, q);
   const record = (c) => { const p = sales && one('SELECT person_id FROM crm_points WHERE code=?', pointCode('email', c.email))?.person_id; return h`${c.customer && can('customers') && h`<a href="/admin/customers/${c.customer}">Account</a> `}${p && maySeePerson(req.admin, p) && h`<a href="/admin/crm/people/${p}">Sales record</a>`}`; };
-  res.send(show(req, 'Contacts', h`<p>People who confirm the newsletter on the website appear here by themselves. <a href="/admin/newsletters">Newsletters</a> and <a href="/admin/series">email series</a> go only to them.</p>${sales && h`<p>Do you have a list of people from elsewhere? ${can('sales_manage') && h`<a href="/admin/crm/import">Import it</a> into the customer records, and keep`}${!can('sales_manage') && 'Keep'} the proof that they agreed under <a href="/admin/leads/files">Lists and consent</a>.</p>`}<div class="bar"><form class="find"><input name="q" aria-label="Search contacts" placeholder="Email, name, company or source" value="${req.query.q || ''}"><button class="btn small">Search</button></form><a class="btn small plain" href="/admin/contacts/export">Download all as a spreadsheet</a></div>${table(['Email', 'Name', 'Company', 'Source', 'Newsletter', 'Records'], list.map((c) => [c.email, c.name, c.company, c.source, leftNews(c.email) ? 'Never email' : h`${c.confirmed ? 'Subscribed' : 'Not confirmed'}<form method="post" action="/admin/contacts/off"><input type="hidden" name="id" value="${c.id}"><button class="linkish">Never email</button></form>`, record(c)]), 'No contacts found.')}`));
+  res.send(show(req, 'Newsletter readers', h`<p>People who confirm the newsletter on the website appear here by themselves. <a href="/admin/newsletters">Newsletters</a> and <a href="/admin/series">email series</a> go only to them.</p>${sales && h`<p>Do you have a list of people from elsewhere? ${can('sales_manage') && h`<a href="/admin/crm/import">Import it</a> into the customer records, and keep`}${!can('sales_manage') && 'Keep'} the proof that they agreed under <a href="/admin/leads/files">Lists and consent</a>.</p>`}<div class="bar"><form class="find"><input name="q" aria-label="Search contacts" placeholder="Email, name, company or source" value="${req.query.q || ''}"><button class="btn small">Search</button></form><a class="btn small plain" href="/admin/contacts/export">Download all as a spreadsheet</a></div>${table(['Email', 'Name', 'Company', 'Source', 'Newsletter', 'Records'], list.map((c) => [c.email, c.name, c.company, c.source, leftNews(c.email) ? 'Never email' : h`${c.confirmed ? 'Subscribed' : 'Not confirmed'}<form method="post" action="/admin/contacts/off"><input type="hidden" name="id" value="${c.id}"><button class="linkish">Never email</button></form>`, record(c)]), 'No contacts found.')}`));
 });
 
 // ---- Email designs and outbox
@@ -407,7 +411,7 @@ admin.post('/settings', need('settings'), async (req, res) => {
 
 // ---- Team (super admins only)
 const teamPage = (req, msg) => show(req, 'Team', h`${all('SELECT * FROM admins ORDER BY id').map((a) => h`<details class="edit"><summary><b>${a.name}</b> ${a.email}, ${roleName(a)}${a.disabled ? ', blocked' : a.totp ? '' : ', not set up yet'}</summary>${a.id === req.admin.id ? h`<p>This is you. Another super admin can change your access.</p>` : h`<form method="post" class="form"><input type="hidden" name="id" value="${a.id}">${roleFields(a)}<div class="row"><button class="btn" name="do" value="save">Save access</button><button class="btn plain" name="do" value="invite">Send a new setup link</button><button class="btn ${a.disabled ? 'plain' : 'danger'}" name="do" value="${a.disabled ? 'enable' : 'disable'}">${a.disabled ? 'Allow log in' : 'Block'}</button></div></form>`}</details>`)}
-<h2>Add a team member</h2><form method="post" class="form">${field('Name', 'name', { attrs: 'maxlength="80"' })}${field('Email', 'email', { type: 'email' })}${roleFields({ role: 'sales', perms: '[]' })}<button class="btn" name="do" value="add">Send invitation</button></form>${card('What each role can open', table(['Role', 'Access'], [...Object.values(ROLES).map((x) => [x.name, x.can]), ['Partner', 'No login. A private link under Lead sources, Partners, shows their own referrals']]))}`, msg);
+<h2>Add a team member</h2><form method="post" class="form">${field('Name', 'name', { attrs: 'maxlength="80"' })}${field('Email', 'email', { type: 'email' })}${roleFields({ role: 'sales', perms: '[]' })}<button class="btn" name="do" value="add">Send invitation</button></form>${card('What each role can open', table(['Role', 'Access'], [...Object.values(ROLES).map((x) => [x.name, x.can]), ['Partner', 'No login. A private link under Find new customers, Partners, shows their own referrals']]))}`, msg);
 const roleFields = (a) => h`${select('Role', 'role', [...Object.entries(ROLES).filter(([, x]) => x.perms).map(([k, x]) => [k, x.name]), ['admin', 'Admin, only what is ticked below'], ['super', 'Super admin (identity documents still need their own tick below)']], a.role)}<fieldset class="ticks"><legend>Can use</legend><div class="checks">${Object.entries(PERMS).map(([k, t]) => h`<label class="check"><input type="checkbox" name="perms" value="${k}" ${raw(JSON.parse(a.perms).includes(k) ? 'checked' : '')}> <span>${t}</span></label>`)}</div></fieldset>`;
 admin.get('/team', need('super'), (req, res) => res.send(teamPage(req)));
 export function invite(id) { const a = one('SELECT * FROM admins WHERE id=?', id); const url = link(`/admin/setup?t=${makeToken('invite', id, 2 * 864e5)}`); sendTemplate('invite', a.email, { name: a.name, link: url }); return url; }

@@ -2,6 +2,7 @@
 
 | Area | Staff page | Public page |
 | --- | --- | --- |
+| Start page: what waits, what to do, and what is missing before the first sales email | `/admin/start` | |
 | Enquiries and follow-ups (now under People and deals and Today) | `/admin/crm/deals` | Contact page, "Investment plans or loans" and "adviser or partner" |
 | Customer records, after the move from the enquiries (see [sales-records.md](sales-records.md)) | `/admin/crm` | |
 | Shared inbox, email campaigns and meeting briefs (see [inbox-and-email.md](inbox-and-email.md)) | `/admin/inbox` | |
@@ -14,7 +15,7 @@
 | Daily plan, suggestions, queue, AI roles and the six reports (see [automation-and-reports.md](automation-and-reports.md)) | `/admin/today`, `/admin/reports` | `/partner/…`, a private link |
 | Welcome and follow-up emails | `/admin/series` | |
 
-The Email series page uses the "Newsletters, email series and contacts" permission. The others use "Enquiries, meetings, webinars, reviews and channel reports".
+The Automatic emails page uses the "Newsletters, email series and contacts" permission. The others use "Enquiries, meetings, webinars, reviews and channel reports".
 
 A super admin gives each person a role under Team. Sales staff, sales managers, support, marketing, finance and compliance have a fixed set of permissions, listed in `src/staff-roles.js`. Admin uses the ticks on that page.
 
