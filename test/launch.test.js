@@ -30,6 +30,18 @@ test('the retired licence and lawyer section is absent from the checklist and la
   }
   assert.equal((await boss.go('/admin/launch/legal-pages', { do: 'sign' })).status, 404);
 });
+test('the NOWPayments written acceptance form is retired without removing payment setup', async () => {
+  for (const url of ['/admin/launch', '/admin/launch?show=all']) {
+    const page = await boss.go(url);
+    assert.equal(page.status, 200);
+    assert.doesNotMatch(page.text, /payments-yes|Ask NOWPayments to accept your business in writing/);
+    if (url.includes('show=all')) {
+      assert.match(page.text, /id="payments"/);
+      assert.match(page.text, /id="wallet"/);
+    }
+  }
+  assert.equal((await boss.go('/admin/launch/payments-yes', { do: 'sign' })).status, 404);
+});
 test('a step follows its own record, and says that a person entered it', async () => {
   assert.equal(at('legal-name').done, false); setSetting('legal_name', 'Sample Holdings'); assert.equal(at('legal-name').done, true);
   const p = (await boss.go('/admin/launch?show=all')).text; assert.match(p, /Filled in\. The site cannot tell whether it is right/);
