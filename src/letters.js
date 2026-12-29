@@ -1,5 +1,5 @@
 /**
- * One sales email to one person, outside a campaign. An approved text can leave at once. Someone's own words wait until a second person approves them, and then leave by themselves.
+ * One sales email to one person, outside a campaign. An approved text can leave at once. Someone's own words wait until a reviewer approves them, and then leave by themselves.
  * Nothing here is a way around a rule: outreach-gate.js and the checks of email campaigns are asked when the email is prepared and again just before it leaves.
  *   write({ deal, copy } or { deal, subject, text, language }, admin)   makes a letter
  *   runLetters()                                                          once a minute: prepares what was approved, and sends it
@@ -37,7 +37,7 @@ export function write(b, admin, { ai = false } = {}) {
   }
   return C.whole(() => {
     const id = Number(run('INSERT INTO sales_letters(person_id,deal_id,copy_id,by_id,ai,created,updated) VALUES(?,?,?,?,?,?,?)', d.person_id, d.id, copy.id, admin.id, ai ? 1 : 0, now(), now()).lastInsertRowid);
-    if (copy.state === 'approved') ready(getLetter(id)); else C.event(d.person_id, 'Wrote an email. It waits for a second person.', { deal: d.id, admin: admin.id });
+    if (copy.state === 'approved') ready(getLetter(id)); else C.event(d.person_id, 'Wrote an email. It waits for a reviewer.', { deal: d.id, admin: admin.id });
     const l = getLetter(id); if (l.state === 'stopped') wrong(l.why, 409); return l;
   });
 }
@@ -64,7 +64,7 @@ let busy = false;
 export async function runLetters(send = post) {
   if (busy) return; busy = true;
   try {
-    for (const l of all("SELECT l.* FROM sales_letters l JOIN copy_blocks c ON c.id=l.copy_id WHERE l.state='review' AND c.state<>'review' ORDER BY l.id LIMIT 100")) C.whole(() => (getCopy(l.copy_id).state === 'approved' ? ready(l) : end(l, 'The second person did not approve these words.')));
+    for (const l of all("SELECT l.* FROM sales_letters l JOIN copy_blocks c ON c.id=l.copy_id WHERE l.state='review' AND c.state<>'review' ORDER BY l.id LIMIT 100")) C.whole(() => (getCopy(l.copy_id).state === 'approved' ? ready(l) : end(l, 'The reviewer did not approve these words.')));
     if (setting('mail_on') !== '1') return;
     for (const l of all("SELECT l.* FROM sales_letters l JOIN outreach_items i ON i.id=l.item_id WHERE l.state='ready' AND i.state='waiting' AND i.send_at<=? ORDER BY i.send_at LIMIT 20", now())) {
       const p = C.getPerson(l.person_id), d = C.getDeal(l.deal_id); if (!p || !d || stopped(['all', 'channel:email']) || (isCold(p, d.line) && coldFull())) continue;
@@ -77,6 +77,6 @@ export async function runLetters(send = post) {
   } finally { busy = false; }
 }
 /** In words, for the page of a person. */
-export const lettersOf = (person) => all('SELECT l.*,a.name who FROM sales_letters l LEFT JOIN admins a ON a.id=l.by_id WHERE l.person_id=? ORDER BY l.id DESC LIMIT 20', person).map((l) => { const i = l.item_id && getItem(l.item_id); return { ...l, text: getCopy(l.copy_id)?.text || '', item: i, said: l.state === 'review' ? 'Waits for a second person' : l.state === 'stopped' ? `Not sent. ${l.why}` : i ? `${i.state === 'waiting' ? 'Leaves in the next minutes' : STATES[i.state]}${i.why ? `. ${i.why}` : ''}` : '' }; });
+export const lettersOf = (person) => all('SELECT l.*,a.name who FROM sales_letters l LEFT JOIN admins a ON a.id=l.by_id WHERE l.person_id=? ORDER BY l.id DESC LIMIT 20', person).map((l) => { const i = l.item_id && getItem(l.item_id); return { ...l, text: getCopy(l.copy_id)?.text || '', item: i, said: l.state === 'review' ? 'Waiting for review' : l.state === 'stopped' ? `Not sent. ${l.why}` : i ? `${i.state === 'waiting' ? 'Leaves in the next minutes' : STATES[i.state]}${i.why ? `. ${i.why}` : ''}` : '' }; });
 export const goingOut = (l) => l.state === 'review' || l.item?.state === 'waiting';
 on('merged', ({ kind, from, into }) => run(`UPDATE sales_letters SET ${kind === 'deal' ? 'deal_id' : 'person_id'}=? WHERE ${kind === 'deal' ? 'deal_id' : 'person_id'}=?`, into, from));

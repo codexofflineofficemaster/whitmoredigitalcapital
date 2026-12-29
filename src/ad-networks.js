@@ -1,3 +1,4 @@
+import { needsOther } from './review-policy.js';
 /**
  * Connections to advert and social networks. Every network here is a practice one: it shows nothing to anyone and costs nothing.
  * A real one uses the same interface: connect(key, adapter). Everything is found by our own key, so asking twice never makes two.
@@ -46,7 +47,7 @@ export function saveNetworkRule(b, admin) {
 export function confirmNetworkRule(id, admin) {
   const r = getRule(id);
   if (r?.state !== 'recorded') wrong('This rule is not waiting.', 409);
-  if (r.recorded_by === admin.id) wrong('Someone else must confirm this.', 403);
+  if (needsOther(r.recorded_by, admin)) wrong('Someone else must confirm this.', 403);
   run("UPDATE network_rules SET state='confirmed',confirmed_by=?,confirmed=? WHERE id=?", admin.id, now(), r.id); audit(admin, 'Confirmed a network rule', `${networkName(r.network)}, rule ${r.id}`);
 }
 export function endNetworkRule(id, admin) { if (run("UPDATE network_rules SET state='ended',ended_by=?,ended=? WHERE id=? AND state<>'ended'", admin.id, now(), Number(id) || 0).changes) audit(admin, 'Ended a network rule', `Rule ${id}`); }

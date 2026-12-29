@@ -1,3 +1,4 @@
+import { migrateReviews, reviewGuards } from './review-schema.js';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { DATA_DIR } from './env.js';
@@ -228,6 +229,7 @@ CREATE TABLE IF NOT EXISTS ai_mentions(id INTEGER PRIMARY KEY, month TEXT NOT NU
     ]) run(`UPDATE answers SET ${col}=replace(${col},?,?) WHERE slug=?`, from, to, slug);
   },
 ];
+migrateReviews(db);
 db.exec('BEGIN IMMEDIATE');
 try {
   const done = one('PRAGMA user_version').user_version;
@@ -235,6 +237,7 @@ try {
   if (done < STEPS.length) db.exec(`PRAGMA user_version=${STEPS.length}`);
   documentStore(db); run('INSERT OR IGNORE INTO templates VALUES(?,?,?)', 'document', TEMPLATES.document.subject, TEMPLATES.document.body);
   rulesSchema(db); crmSchema(db); contentSchema(db); leadsSchema(db);
+  reviewGuards(db);
   salesSchema(db); // Safe to repeat, so it has no number of its own.
   meetingSchema(db);
   inboxSchema(db);

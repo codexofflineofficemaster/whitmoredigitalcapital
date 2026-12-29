@@ -11,8 +11,7 @@ CREATE INDEX IF NOT EXISTS i_content_due ON content_items(state,publish_at);
 CREATE TABLE IF NOT EXISTS content_drafts(copy_id INTEGER PRIMARY KEY, sources TEXT NOT NULL, created TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS network_rules(id INTEGER PRIMARY KEY AUTOINCREMENT, network TEXT NOT NULL, purpose TEXT NOT NULL CHECK(purpose IN ('advert','post')), product TEXT NOT NULL, countries TEXT NOT NULL,
   said TEXT NOT NULL, source TEXT NOT NULL, permission TEXT NOT NULL DEFAULT '', targets INTEGER NOT NULL DEFAULT 0, valid_to TEXT NOT NULL,
-  state TEXT NOT NULL DEFAULT 'recorded' CHECK(state IN ('recorded','confirmed','ended')), recorded_by INTEGER NOT NULL, recorded TEXT NOT NULL, confirmed_by INTEGER, confirmed TEXT, ended_by INTEGER, ended TEXT,
-  CHECK(confirmed_by IS NULL OR confirmed_by<>recorded_by));
+  state TEXT NOT NULL DEFAULT 'recorded' CHECK(state IN ('recorded','confirmed','ended')), recorded_by INTEGER NOT NULL, recorded TEXT NOT NULL, confirmed_by INTEGER, confirmed TEXT, ended_by INTEGER, ended TEXT);
 CREATE TRIGGER IF NOT EXISTS network_rules_kept BEFORE DELETE ON network_rules BEGIN SELECT RAISE(ABORT,'immutable record'); END;
 CREATE TRIGGER IF NOT EXISTS network_rules_fixed BEFORE UPDATE ON network_rules WHEN ${['network', 'purpose', 'product', 'countries', 'said', 'source', 'permission', 'targets', 'valid_to', 'recorded_by', 'recorded'].map((c) => `NEW.${c} IS NOT OLD.${c}`).join(' OR ')} OR OLD.state='ended' BEGIN SELECT RAISE(ABORT,'immutable record'); END;
 CREATE TABLE IF NOT EXISTS network_links(network TEXT PRIMARY KEY, live INTEGER NOT NULL DEFAULT 1, budget INTEGER NOT NULL DEFAULT 0, timeout INTEGER NOT NULL DEFAULT 20000, fails INTEGER NOT NULL DEFAULT 0, held_until TEXT, error TEXT);

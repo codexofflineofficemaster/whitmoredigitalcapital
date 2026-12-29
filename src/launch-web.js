@@ -1,6 +1,9 @@
 /** Steps to go live: the page with every step, the card on the overview, and signing for work that was done elsewhere. The steps themselves are in src/launch.js. */
 import { h, raw, date } from './html.js';
-import { field, note } from './views.js';
+import { saveRules, twoPerson } from './money.js';
+import { separateReviewer } from './review-policy.js';
+import { whole } from './crm.js';
+import { field, note, select } from './views.js';
 import { now, setting, setSetting, audit } from './db.js';
 import { limit } from './auth.js';
 import { card } from './panel.js';
@@ -36,12 +39,33 @@ ${s.how === 'word' && (s.done ? a.can(s.sign || 'super') && h`<form method="post
     const go = (o) => { const q = new URLSearchParams(Object.entries({ who, show: every ? 'all' : '', ...o }).filter(([, v]) => v)).toString(); return q ? `${url}?${q}` : url; }, chip = (t, o, on) => h`<a href="${go(o)}" ${raw(on ? 'aria-current="true"' : '')}>${t}</a>`;
     return show(req, 'Steps to go live', h`${card(live ? 'The website is open' : left.length ? `${left.length} ${left.length === 1 ? 'step' : 'steps'} left before you can go live` : 'Everything needed is done', h`<p>${must.length - left.length} of ${must.length} needed steps are done.${all.length > must.length && ` Another ${all.filter((s) => !s.must && !s.done).length} can wait until later.`}</p>${bar(must.length - left.length, must.length)}
 ${left.length ? live && h`<p class="note warn">Some needed steps are open again. Look at them soon.</p>` : a.can('super') ? h`<p><a class="btn" href="/admin/go-live">${live ? 'Open Go live' : 'Go live'}</a></p>` : h`<p>A super admin can press Go live.</p>`}<p class="fine">"Checked by the site" means that the site tested it. "Filled in" and "Signed" mean that a person said so, because the site cannot see it.</p>`)}
+${a.can('super') && card('Approval settings', h`<form class="form" method="post" action="${url}/approval-settings">
+<p>One person can complete both steps if they have the required permissions. Each decision is recorded. Choosing two people requires an independent reviewer.</p>
+${select('Withdrawals and loan payouts', 'money', [[1, 'Two people'], [0, 'One person']], Number(twoPerson()))}
+${select('Outreach, content, supplier terms and advertising', 'reviews', [[1, 'Two people'], [0, 'One person']], Number(separateReviewer()))}
+<button class="btn small">Save approval settings</button></form>`)}
 <nav class="seg crm-tabs" aria-label="Which steps">${chip('What is left', { show: '' }, !every)}${chip('Everything', { show: 'all' }, every)}</nav><nav class="seg crm-tabs" aria-label="Who does it">${chip('Everyone', { who: '' }, !who)}${Object.keys(L.WHO).map((k) => chip(L.whoName(k), { who: k }, who === k))}</nav>
 ${!list.length && h`<p class="note good">Nothing is left here.</p>`}${Object.entries(L.STAGES).map(([k, [title, about]]) => { const mine = list.filter((s) => s.stage === k), of = all.filter((s) => s.stage === k); return mine.length > 0 && card(title, h`<p>${about}</p><ul class="ready steps">${mine.map((s) => step(s, a, s.key === failed.key ? failed.body : {}, s.key === next))}</ul>`, { more: h`<small>${of.filter((s) => s.done).length} of ${of.length} done</small>` }); })}
 ${a.can('super') && h`<details class="edit"><summary><b>Name of your lawyer</b> ${setting('launch_lawyer') || 'Not entered'}</summary><form method="post" action="${url}" class="form">${field('Name', 'lawyer', { value: setting('launch_lawyer'), optional: true, hint: 'Shown on this page only, beside the steps for the lawyer.', attrs: 'maxlength="80"' })}<button class="btn small">Save</button></form></details>`}`, msg);
   };
   admin.get('/launch', may, (req, res) => res.send(page(req)));
   admin.post('/launch', may, (req, res) => { if (!req.admin.can('super')) return res.status(403).send('Only a super admin can change this.'); setSetting('launch_lawyer', String(req.body.lawyer || '').trim().slice(0, 80)); audit(req.admin, 'Changed the name of the lawyer', setting('launch_lawyer')); return res.redirect(303, `${url}?ok=1`); });
+  admin.post('/launch/approval-settings', may, limit('approval-settings', 10, 10), (req, res) => {
+    if (!req.admin.can('super')) return res.status(403).send('Only a super admin can change this.');
+    const { money, reviews } = req.body;
+    if (![money, reviews].every((v) => v === '0' || v === '1')) return res.status(400).send('Select both approval settings.');
+    try {
+      whole(() => {
+        saveRules(req.admin.id, { two_person: money });
+        setSetting('review_two_person', reviews);
+        audit(req.admin, 'Changed outreach review policy', reviews === '0' ? 'One person' : 'Two people');
+      });
+    } catch (e) {
+      if (!e.status) throw e;
+      return res.status(e.status).send(page(req, note('bad', e.message)));
+    }
+    return res.redirect(303, `${url}?ok=1`);
+  });
   admin.post('/launch/:key', may, limit('launch', 60, 10), (req, res) => {
     try { if (req.body.do === 'undo') L.undo(req.params.key, req.admin); else L.sign(req.params.key, req.body, req.admin); } catch (e) { if (!e.status) throw e; return res.status(e.status).send(page(req, note('bad', e.message), { key: req.params.key, body: req.body })); }
     return res.redirect(303, `${url}?ok=1&show=all#${req.params.key}`);

@@ -1,3 +1,4 @@
+import { needsOther } from './review-policy.js';
 /** Legal approvals: which product may be offered to whom, where and through which channel. And the exact words that may be sent. Both are kept in versions. */
 import { all, one, run, now, audit } from './db.js';
 import { COUNTRIES, excluded, day } from './markets.js';
@@ -23,7 +24,7 @@ export const ruleName = (r) => `rule ${r.rule}, version ${r.version}`;
 const realDay = (s) => /^\d{4}-\d\d-\d\d$/.test(s || '') && !Number.isNaN(Date.parse(s));
 
 /**
- * Records a new rule, or a new version of `rule`. An "allow" rule waits for a second person. A "block" rule works at once, because stopping something should never wait.
+ * Records a new rule, or a new version of `rule`. An "allow" rule waits for a reviewer. A "block" rule works at once, because stopping something should never wait.
  */
 export function saveRule(b, admin) {
   const pick = (v, from) => [...new Set([v || []].flat())].filter((x) => (Array.isArray(from) ? from.includes(x) : Object.hasOwn(from, x))), t = (k, n = 500) => String(b[k] ?? '').trim().slice(0, n);
@@ -46,11 +47,11 @@ export function saveRule(b, admin) {
   return getRule(id);
 }
 const replaceOlder = (r, admin) => run("UPDATE legal_approvals SET state='replaced',ended_by=?,ended=?,why='A newer version counts' WHERE rule=? AND version<? AND state IN ('confirmed','recorded')", admin.id, now(), r.rule, r.version);
-/** Nobody confirms their own record, whatever their role. */
+/** Confirmation is always explicit, even with one reviewer. */
 export function confirmRule(id, admin) {
   const r = getRule(id);
   if (!r || r.state !== 'recorded') wrong('This approval is not waiting for confirmation.', 409);
-  if (r.recorded_by === admin.id) wrong('Someone else must confirm this. The person who records a legal approval cannot confirm it.', 403);
+  if (needsOther(r.recorded_by, admin)) wrong('Someone else must confirm this. The person who records a legal approval cannot confirm it.', 403);
   if (r.valid_to < day()) wrong('This approval has already run out.', 409);
   replaceOlder(r, admin); run("UPDATE legal_approvals SET state='confirmed',confirmed_by=?,confirmed=? WHERE id=?", admin.id, now(), r.id);
   audit(admin, 'Confirmed a legal approval', `Rule ${r.rule}, version ${r.version}`); return getRule(id);
@@ -59,8 +60,8 @@ export function withdrawRule(id, admin, why) {
   const r = getRule(id), said = String(why || '').trim().slice(0, 500);
   if (!r || !['recorded', 'confirmed'].includes(r.state)) wrong('This rule has already ended.', 409);
   if (!said) wrong('Write why the rule ends.');
-  // Taking away a block opens something, so it needs a second person as well.
-  if (r.effect === 'block' && r.recorded_by === admin.id) wrong('Someone else must lift a block that you set.', 403);
+  // Taking away a block opens something, so apply the same review policy.
+  if (r.effect === 'block' && needsOther(r.recorded_by, admin)) wrong('Someone else must lift a block that you set.', 403);
   run("UPDATE legal_approvals SET state='withdrawn',ended_by=?,ended=?,why=? WHERE id=?", admin.id, now(), said, r.id); audit(admin, 'Ended a rule', `Rule ${r.rule}, version ${r.version}. ${said}`);
 }
 /** Finds the rule that decides. Returns { rule } or { code, reason, rule? }, where rule is the version that came closest. */
@@ -97,7 +98,7 @@ export function saveCopy(b, admin) {
 export function reviewCopy(id, ok, admin) {
   const c = getCopy(id);
   if (!c || !['review', 'approved'].includes(c.state) || (ok && c.state !== 'review')) wrong('This text is not waiting for review.', 409);
-  if (ok && c.written_by === admin.id) wrong('Someone else must approve words that you wrote.', 403);
+  if (ok && needsOther(c.written_by, admin)) wrong('Someone else must approve words that you wrote.', 403);
   if (ok) { run("UPDATE copy_blocks SET state='replaced' WHERE number=? AND version<? AND state IN ('review','approved')", c.number, c.version); run("UPDATE copy_blocks SET state='approved',approved_by=?,approved=? WHERE id=?", admin.id, now(), c.id); } else run("UPDATE copy_blocks SET state='withdrawn' WHERE id=?", c.id);
   audit(admin, ok ? 'Approved sales wording' : 'Withdrew sales wording', `Text ${c.number}, version ${c.version}`);
 }

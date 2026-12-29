@@ -5,7 +5,7 @@ export function leadsSchema(db) {
 CREATE TABLE IF NOT EXISTS data_sources(id INTEGER PRIMARY KEY AUTOINCREMENT, source INTEGER NOT NULL, version INTEGER NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('supplier','register')), connector TEXT,
   link TEXT NOT NULL, read_on TEXT NOT NULL, uses TEXT NOT NULL, channels TEXT NOT NULL, keep_days INTEGER NOT NULL CHECK(keep_days>0), approval TEXT NOT NULL DEFAULT '', valid_to TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '',
   practice INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL CHECK(state IN ('recorded','confirmed','replaced','withdrawn')), recorded_by INTEGER, recorded TEXT NOT NULL, confirmed_by INTEGER, confirmed TEXT, ended_by INTEGER, ended TEXT, why TEXT,
-  UNIQUE(source,version), CHECK(confirmed_by IS NULL OR confirmed_by IS NOT recorded_by), CHECK(kind='register' OR approval<>''));
+  UNIQUE(source,version), CHECK(kind='register' OR approval<>''));
 CREATE UNIQUE INDEX IF NOT EXISTS i_source_one ON data_sources(source) WHERE state='confirmed';
 CREATE TRIGGER IF NOT EXISTS data_sources_kept BEFORE DELETE ON data_sources BEGIN SELECT RAISE(ABORT,'immutable record'); END;
 CREATE TRIGGER IF NOT EXISTS data_sources_fixed BEFORE UPDATE ON data_sources WHEN ${fixed.concat('practice').map((c) => `NEW.${c} IS NOT OLD.${c}`).join(' OR ')} BEGIN SELECT RAISE(ABORT,'immutable record'); END;

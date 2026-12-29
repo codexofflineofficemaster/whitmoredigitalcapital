@@ -30,6 +30,21 @@ test('the retired licence and lawyer section is absent from the checklist and la
   }
   assert.equal((await boss.go('/admin/launch/legal-pages', { do: 'sign' })).status, 404);
 });
+test('one authorized admin satisfies both money and loan staffing in single-person mode', async () => {
+  const previous = t.setting('money_two_person');
+  try {
+    setSetting('money_two_person', '1');
+    assert.equal(at('two-money').done, false);
+    setSetting('money_two_person', '0');
+    assert.equal(at('two-money').done, true);
+    assert.doesNotMatch((await boss.go('/admin/launch')).text, /id="two-money"/);
+    run('UPDATE admins SET disabled=1 WHERE id=?', boss.id);
+    assert.equal(at('two-money').done, false);
+  } finally {
+    run('UPDATE admins SET disabled=0 WHERE id=?', boss.id);
+    setSetting('money_two_person', previous);
+  }
+});
 test('the NOWPayments written acceptance form is retired without removing payment setup', async () => {
   for (const url of ['/admin/launch', '/admin/launch?show=all']) {
     const page = await boss.go(url);

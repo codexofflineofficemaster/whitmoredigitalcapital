@@ -77,7 +77,7 @@ export function campaignProblems(c, { at = now(), save = false, actor } = {}) {
   if (!connection(c.network).live) add('network_off', `${networkName(c.network)} is stopped.`);
   const no = networkBlocks(c.network, 'advert', page.product, page.countries, at); if (no) add('network_rule', no);
   if (page.state !== 'published') add('page', 'The landing page is not published.'); else for (const r of pageProblems(page, { at }).list) add(r.code, r.reason);
-  if (!list.length) add('advert', 'No advert has words that a second person approved.');
+  if (!list.length) add('advert', 'No advert has words that a reviewer approved.');
   for (const a of list) {
     const text = liveCopy(a.copy).text, claims = wordProblems(text); if (claims.length) add('claims', claims[0]);
     if (!hasRisk(text, aim)) add('risk', 'The risk line is missing from an advert. Save its words again.');

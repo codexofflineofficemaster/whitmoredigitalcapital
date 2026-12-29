@@ -48,13 +48,13 @@ export function wordProblems(text) {
 }
 const LONG = { page: true, post: false, advert: false };
 const risk = (kind, product, language) => (Object.hasOwn(LONG, kind) ? riskText(product, language, LONG[kind]) : '');
-/** The whole text that a second person approves: the headline, the words, and the risk text that this kind needs. */
+/** The whole text that a reviewer approves: the headline, the words, and the risk text that this kind needs. */
 export const compose = ({ kind, product, language, headline, body }) => [String(headline).trim(), String(body).replace(/\r/g, '').trim(), risk(kind, product, language)].filter(Boolean).join('\n\n');
 export function split(text) { const [headline, ...rest] = String(text || '').split('\n\n'); return { headline, body: rest.join('\n\n') }; }
 /** The words as someone wrote them, without the risk text. */
 export function words(text, { kind, product, language }) { const r = risk(kind, product, language), { headline, body } = split(text); return { headline, body: r && body.endsWith(r) ? body.slice(0, -r.length).trim() : body }; }
 export const hasRisk = (text, { kind, product, language }) => String(text).endsWith(risk(kind, product, language));
-/** Saves new words as a version that waits for a second person. Returns the copy, or throws with `claims`. */
+/** Saves new words as a version that waits for a reviewer. Returns the copy, or throws with `claims`. */
 export function saveWords({ kind, product, language, number, name }, { headline, body }, admin) {
   const h1 = String(headline || '').trim().slice(0, 200), text = String(body || '').trim(), most = { advert: 400, post: 1500 }[kind];
   if (!h1 || /\n/.test(h1) || !text) wrong('Write a headline and the text.');
@@ -107,7 +107,7 @@ export function copyItem(id, b, admin) {
 /** Everything that stands against it now, as [{ code, reason }]. Asked when it is scheduled, when it goes out, and for a page at every visit. */
 export function problems(x, { save = false, at = now(), actor } = {}) {
   const c = liveCopy(x.copy), out = [];
-  if (!c) return { list: [{ code: 'text', reason: 'A second person has not approved the words yet.' }], licences: [] };
+  if (!c) return { list: [{ code: 'text', reason: 'A reviewer has not approved the words yet.' }], licences: [] };
   const claims = wordProblems(c.text); if (claims.length) out.push({ code: 'claims', reason: claims[0] });
   if (c.product !== x.product || c.language !== x.language) out.push({ code: 'text', reason: 'The approved words are for another product or language.' });
   if (!hasRisk(c.text, x)) out.push({ code: 'risk', reason: 'The risk text is missing from the end of the approved words. Save the words again.' });
@@ -128,15 +128,15 @@ export function schedule(id, at, admin) {
   if (Number.isNaN(Date.parse(when))) wrong('Check the date and time.');
   if (x.kind === 'webinar' && x.ref) wrong('Change the time under Webinars, so that everyone with a place is told.', 409);
   if (KINDS[x.kind].byHand) { run('UPDATE content_items SET publish_at=?,updated=? WHERE id=?', new Date(when).toISOString(), now(), x.id); return; }
-  if (!['approved', 'scheduled', 'stopped'].includes(stage(x)) && !(x.state === 'withdrawn' && x.kind === 'page')) wrong(x.state === 'open' ? 'A second person has to approve the words first.' : 'This is already out, or on its way.', 409);
-  if (!liveCopy(x.copy)) wrong('A second person has to approve the words first.', 409);
+  if (!['approved', 'scheduled', 'stopped'].includes(stage(x)) && !(x.state === 'withdrawn' && x.kind === 'page')) wrong(x.state === 'open' ? 'A reviewer has to approve the words first.' : 'This is already out, or on its way.', 409);
+  if (!liveCopy(x.copy)) wrong('A reviewer has to approve the words first.', 409);
   const { list } = problems(x, { save: true, actor: { kind: 'person', id: admin.id } }); if (list.length) wrong(`Not possible yet. ${list.map((r) => r.reason).join(' ')}`, 409);
   run("UPDATE content_items SET state='scheduled',publish_at=?,why=NULL,updated=? WHERE id=?", new Date(when).toISOString(), now(), x.id); audit(admin, 'Scheduled content', `${x.title}, ${new Date(when).toISOString()}`);
 }
 /** For a video, which a person puts up. */
 export function doneByHand(id, link, admin) {
   const x = getItem(id); if (!x || !KINDS[x.kind].link) wrong('This is not published by hand.', 409);
-  if (!liveCopy(x.copy)) wrong('A second person has to approve the words first.', 409);
+  if (!liveCopy(x.copy)) wrong('A reviewer has to approve the words first.', 409);
   if (!isLink(String(link || '')) && !String(link || '').startsWith(`${SITE_URL}/`)) wrong('Add the https:// link.');
   run("UPDATE content_items SET state='published',link=?,publish_at=coalesce(publish_at,?),updated=? WHERE id=?", String(link).slice(0, 500), now(), now(), x.id); audit(admin, 'Published content', x.title);
 }
@@ -193,7 +193,7 @@ for (const [signal, kind] of [['article', 'guide'], ['newsletter', 'newsletter']
 /** Turns the approved words into a draft under Webinars, where the speaker, the time and the link are added. */
 export function setUpWebinar(id, admin) {
   const x = getItem(id); if (x?.kind !== 'webinar' || made(x)) wrong('This webinar is already set up.', 409);
-  const c = liveCopy(x.copy) || wrong('A second person has to approve the words first.', 409), { headline, body } = words(c.text, x);
+  const c = liveCopy(x.copy) || wrong('A reviewer has to approve the words first.', 409), { headline, body } = words(c.text, x);
   const w = draftWebinar({ title: headline.slice(0, 120), about: body, starts: x.publish_at });
   run('UPDATE content_items SET ref=?,why=NULL,updated=? WHERE id=?', String(w), now(), x.id); audit(admin, 'Set up a webinar from the content calendar', x.title); return w;
 }
