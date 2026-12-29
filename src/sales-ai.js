@@ -57,7 +57,7 @@ ${MAY[role].includes('task') ? '{"action":"task","title":"what the salesperson s
 {"action":"none","why":"one short sentence"}`;
 const question = (role, text, data) => [`${text}\n\n${rules(role)}`, [{ role: 'user', content: JSON.stringify(data) }], ['action', 'why']];
 const ADVICE = /\b(i|we) (would )?(recommend|advise|suggest) (you |that you )?(to )?(invest|buy|put|choose|take|borrow|deposit)\b|\byou should (invest|buy|put|choose|take|borrow|deposit)\b|\b(best|right|perfect|ideal) (plan|choice|option|investment|loan) for you\b/i;
-/** The words of an email that AI wrote. A second person still reads them before they leave. */
+/** The words of an email that AI wrote. A reviewer still reads them before they leave. */
 function readWords(out) {
   const no = (m) => wrong(`The text could not be used. ${m}`, 422), subject = String(out?.subject || '').replace(/\s+/g, ' ').trim().slice(0, 150), text = String(out?.text || '').replace(/\r/g, '').trim(), all = `${subject}\n${text}`;
   if (!subject || text.length < 40 || text.length > 3000) no('The subject or the text is missing, or too long.'); const bad = [...checkSelling(all), letterProblem(`Subject: ${subject}\n\n${text}`)].filter(Boolean); if (bad.length) no(bad[0]);
@@ -178,7 +178,7 @@ export function openProposals(admin) {
   return all(`SELECT x.*,p.name,d.line,d.stage,d.owner_kind,d.owner_id FROM ai_proposals x JOIN crm_deals d ON d.id=x.deal_id JOIN crm_people p ON p.id=x.person_id WHERE x.state='open' AND ${C.seesDeal(admin)} ${C.isManager(admin) ? '' : "AND x.action<>'assign'"} ORDER BY x.id LIMIT 200`).map((x) => ({ ...x, data: JSON.parse(x.data) }));
 }
 /** In words, for the page. */
-export const inWords = (x) => ({ task: () => `${x.data.title} (${x.data.days === 0 ? 'today' : x.data.days === 1 ? 'in 1 working day' : `in ${x.data.days} working days`})`, stage: () => `Move to ${C.STAGES[x.data.stage]}`, campaign: () => `Add to "${Q.getCampaign(x.data.campaign)?.name || 'a campaign that is gone'}"`, letter: () => `Send the approved email "${x.data.subject}"`, email: () => `Send this email. A second person reads it before it leaves. ${x.data.subject}: ${x.data.text}`, assign: () => `Give ${productName(x.line).toLowerCase()} to ${one('SELECT name FROM admins WHERE id=?', x.data.to)?.name || 'someone who left'}` })[x.action]();
+export const inWords = (x) => ({ task: () => `${x.data.title} (${x.data.days === 0 ? 'today' : x.data.days === 1 ? 'in 1 working day' : `in ${x.data.days} working days`})`, stage: () => `Move to ${C.STAGES[x.data.stage]}`, campaign: () => `Add to "${Q.getCampaign(x.data.campaign)?.name || 'a campaign that is gone'}"`, letter: () => `Send the approved email "${x.data.subject}"`, email: () => `Send this email. A reviewer reads it before it leaves. ${x.data.subject}: ${x.data.text}`, assign: () => `Give ${productName(x.line).toLowerCase()} to ${one('SELECT name FROM admins WHERE id=?', x.data.to)?.name || 'someone who left'}` })[x.action]();
 
 // ---- What became of draft replies
 const tidy = (s) => String(s || '').normalize('NFKC').replace(/\s+/g, ' ').trim(), bag = (s) => new Set(tidy(s).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2).map((w) => sha(w).slice(0, 8)));

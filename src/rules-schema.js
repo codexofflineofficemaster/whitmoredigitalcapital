@@ -24,11 +24,11 @@ CREATE TABLE IF NOT EXISTS legal_approvals(id INTEGER PRIMARY KEY AUTOINCREMENT,
   product TEXT NOT NULL, audiences TEXT NOT NULL, countries TEXT NOT NULL, channels TEXT NOT NULL, consent INTEGER NOT NULL DEFAULT 1, lawyer TEXT NOT NULL, document TEXT NOT NULL,
   valid_from TEXT NOT NULL, valid_to TEXT, reason TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('recorded','confirmed','replaced','withdrawn')),
   recorded_by INTEGER, recorded TEXT NOT NULL, confirmed_by INTEGER, confirmed TEXT, ended_by INTEGER, ended TEXT, why TEXT, UNIQUE(rule,version),
-  CHECK(effect='block' OR valid_to IS NOT NULL), CHECK(confirmed_by IS NULL OR confirmed_by IS NOT recorded_by));
+  CHECK(effect='block' OR valid_to IS NOT NULL));
 ${kept('legal_approvals')}${fixed('legal_approvals', ['id', 'rule', 'version', 'effect', 'product', 'audiences', 'countries', 'channels', 'consent', 'lawyer', 'document', 'valid_from', 'valid_to', 'reason', 'recorded_by', 'recorded'])}
 CREATE TABLE IF NOT EXISTS copy_blocks(id INTEGER PRIMARY KEY AUTOINCREMENT, number INTEGER NOT NULL, version INTEGER NOT NULL, name TEXT NOT NULL, product TEXT NOT NULL, language TEXT NOT NULL,
   text TEXT NOT NULL, print TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'review' CHECK(state IN ('review','approved','replaced','withdrawn')),
-  written_by INTEGER, written TEXT NOT NULL, approved_by INTEGER, approved TEXT, UNIQUE(number,version), CHECK(approved_by IS NULL OR approved_by IS NOT written_by));
+  written_by INTEGER, written TEXT NOT NULL, approved_by INTEGER, approved TEXT, UNIQUE(number,version));
 ${kept('copy_blocks')}${fixed('copy_blocks', ['id', 'number', 'version', 'name', 'product', 'language', 'text', 'print', 'written_by', 'written'])}
 CREATE TABLE IF NOT EXISTS suppressions(id INTEGER PRIMARY KEY, code TEXT NOT NULL, kind TEXT NOT NULL, scope TEXT NOT NULL DEFAULT 'all', reason TEXT NOT NULL, source TEXT NOT NULL, created TEXT NOT NULL, lifted TEXT);
 CREATE UNIQUE INDEX IF NOT EXISTS i_suppressed ON suppressions(code,scope) WHERE lifted IS NULL;

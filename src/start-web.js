@@ -6,6 +6,7 @@ import { card } from './panel.js';
 import { icon } from './art.js';
 import { maySee } from './admin-menu.js';
 import { mailMissing } from './sales-mail.js';
+import { separateReviewer } from './review-policy.js';
 import { salesSteps } from './launch.js';
 import { anyReal } from './ad-networks.js';
 import { waitingCount } from './desk-web.js';
@@ -48,7 +49,7 @@ export function startAdmin(admin, { show }) {
       sells && [n("SELECT count(*) n FROM crm_tasks t WHERE t.done IS NULL AND t.due<=? AND (t.owner=? OR (t.owner IS NULL AND EXISTS(SELECT 1 FROM crm_deals d WHERE d.id=t.deal_id AND d.owner_id=?)))", now(), a.id, a.id), 'follow-ups due', '/admin/today', 'check'],
       sells && [n("SELECT count(*) n FROM crm_deals d WHERE d.owner_kind IS NULL AND d.stage IN ('new','allowed')"), 'new people nobody handles', '/admin/crm/deals?owner=none', 'people'],
       sells && [waitingFor(a).length, 'emails to approve', '/admin/inbox/approve', 'send'],
-      a.can('rules') && [n("SELECT count(*) n FROM copy_blocks WHERE state='review' AND written_by IS NOT ?", a.id), 'texts to approve', '/admin/wording', 'page'],
+      a.can('rules') && [n("SELECT count(*) n FROM copy_blocks WHERE state='review' AND (? OR written_by IS NOT ?)", Number(!separateReviewer()), a.id), 'texts to approve', '/admin/wording', 'page'],
       a.can('ads') && [n('SELECT count(*) n FROM ad_alerts WHERE seen IS NULL'), 'advert alerts', '/admin/adverts', 'target'],
     ].filter((x) => x && x[0] > 0);
     const real = anyReal(), tile = ([u, t, d, i, p, network]) => maySee(a, p) && h`<a class="do" href="${u}"><span>${icon(i)}</span><div><b>${t}</b><small>${d}${network && !real && '. Practice only, until a network is connected'}</small></div></a>`;

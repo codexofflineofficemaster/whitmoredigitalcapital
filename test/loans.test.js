@@ -99,14 +99,14 @@ test('a declined customer can ask for a second person', () => {
   l.decide(ben, id, 'decline', { message: 'Still too low' }); assert.throws(() => l.askAgain(c.id, id), /not possible/);
 });
 
-test('nothing is pledged before approval and signature, and the payout needs a second person', async () => {
+test('nothing is pledged before signature and payout follows the approval setting', async () => {
   goTo('2027-01-10'); price(); const c = customer('flow'), id = randomUUID(), key = randomUUID(); fund(c, BTC, '1');
   l.saveApplication(c.id, form(), id); papers(c, id); l.submitApplication(c.id, id); assert.throws(() => l.pledge(c.id, id, '0.4', key), /not ready/);
   let sent; links.paper = (event, _c, words) => { sent = [event, words]; return true; }; links.signed = () => false;
   l.decide(ann, id, 'approve', { amount: '8000' }); assert.equal(sent[0], 'loan'); assert.match(sent[1].fee, /\$80\.00 \(1%\)/); assert.throws(() => l.pledge(c.id, id, '0.4', key), /Sign the agreement first/); links.paper = () => false; links.signed = () => true;
   assert.throws(() => l.pledge(c.id, id, '0.2399', key), /at least 0\.24 BTC/); l.pledge(c.id, id, '0.24', key); l.pledge(c.id, id, '0.24', key); assert.equal(has(c, BTC, 'pledged'), '0.24');
   assert.throws(() => l.payOut(ann, id), /another team member/); price(40000); assert.throws(() => l.payOut(ben, id), /security has fallen to 120%/);
-  goTo('2027-01-11'); assert.throws(() => l.payOut(ben, id), /no fresh price/); price(); l.payOut(ben, id); assert.throws(() => l.payOut(ben, id), /not ready/);
+  goTo('2027-01-11'); assert.throws(() => l.payOut(ben, id), /no fresh price/); price(); m.saveRules(boss, { two_person: '0' }); try { l.payOut(ann, id); } finally { m.saveRules(boss, { two_person: '1' }); } assert.throws(() => l.payOut(ben, id), /not ready/);
   assert.equal(has(c, USDT, 'available'), '7920'); assert.equal(l.loan(id).end_day, '2027-07-11');
   assert.throws(() => m.requestWithdrawal(c.id, BTC, '0.9', '1BoatSLRHtKNngkdXEeobR76b53LETtpyT', randomUUID()), /do not have/, 'pledged crypto cannot leave');
   for (const [p, k] of [[`/account/loans/${id}`, c.cookie], ['/account/loans', c.cookie], ['/account', c.cookie], ['/admin/loans', session('admin', ann)], [`/admin/loans/${id}`, session('admin', ann)]]) assert.equal((await go(p, k)).status, 200, p);

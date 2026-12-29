@@ -406,5 +406,5 @@ export function saveFees(admin, b) {
 export function saveRules(admin, { two_person }) {
   const who = superAdmin(admin);
   setSetting('money_two_person', two_person === '0' ? '0' : '1');
-  audit(who, 'Changed the deposit and withdrawal rules', `${twoPerson() ? 'Two people' : 'One person'} for each withdrawal`);
+  audit(who, 'Changed withdrawal and loan payout rules', `${twoPerson() ? 'Two people' : 'One person'} for each withdrawal and loan payout`);
 }

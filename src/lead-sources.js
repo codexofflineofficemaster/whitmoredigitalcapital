@@ -1,7 +1,8 @@
+import { needsOther } from './review-policy.js';
 /**
  * Finding companies and people through registers and suppliers, and lists from events and partners.
  * Every detail is saved with its source. Nothing here gives permission to contact anyone: mayContact() still decides, and also reads what the source allows.
- * Outside data comes in only while the switch is on, the terms of the source are confirmed by a second person, and a lawyer's approval and a licence for outreach exist for that country.
+ * Outside data comes in only while the switch is on, the terms of the source are confirmed by a reviewer, and a lawyer's approval and a licence for outreach exist for that country.
  */
 import { all, one, run, now, lock, setting, setSetting, audit } from './db.js';
 import { COUNTRIES, excluded, serviceOpen, findCountry, isLink, day } from './markets.js';
@@ -39,7 +40,7 @@ addSwitch({
   key: 'sourcing_on', name: 'Lead sources', service: 'outreach', isOn: () => setting('sourcing_on') === '1', set: (on) => setSetting('sourcing_on', on ? '1' : '0'),
   ready: () => (sources().some((s) => !s.practice && !ranOut(s)) ? '' : 'No lead service is connected yet. Connect one under Lead services.'),
 });
-/** Records the terms as they were read. They count after a second person confirms them. */
+/** Records the terms as they were read. They count after a reviewer confirms them. */
 export function saveTerms(b, admin) {
   const t = (k, n = 500) => String(b[k] ?? '').trim().slice(0, n), old = b.source ? one('SELECT * FROM data_sources WHERE source=? ORDER BY version DESC LIMIT 1', Number(b.source) || 0) : null;
   if (b.source && !old) wrong('That source does not exist.', 404); if (old?.practice) wrong('The terms of practice sources are fixed.', 409);
@@ -55,7 +56,7 @@ export function saveTerms(b, admin) {
   audit(admin, 'Recorded supplier terms', `${name}, version ${version}`); return readTerms(n);
 }
 export function confirmTerms(n, admin) {
-  const t = readTerms(n); if (t?.state !== 'recorded') wrong('These terms are not waiting for confirmation.', 409); if (t.recorded_by === admin.id) wrong('Someone else must confirm this. The person who records the terms cannot confirm them.', 403); if (ranOut(t)) wrong('These terms are already due for another look.', 409);
+  const t = readTerms(n); if (t?.state !== 'recorded') wrong('These terms are not waiting for confirmation.', 409); if (needsOther(t.recorded_by, admin)) wrong('Someone else must confirm this. The person who records the terms cannot confirm them.', 403); if (ranOut(t)) wrong('These terms are already due for another look.', 409);
   whole(() => { run("UPDATE data_sources SET state='replaced',ended_by=?,ended=?,why='A newer version counts' WHERE source=? AND version<? AND state IN ('confirmed','recorded')", admin.id, now(), t.source, t.version); run("UPDATE data_sources SET state='confirmed',confirmed_by=?,confirmed=? WHERE id=?", admin.id, now(), t.id); });
   audit(admin, 'Confirmed supplier terms', `${t.name}, version ${t.version}`);
 }
@@ -329,7 +330,7 @@ export function startFree(b, admin) {
   whole(() => { for (const { c, limits: l } of list) { const t = agreeService(c.key, { read: '1' }, admin); if (!l?.credits) setLimit(t.source, FREE_MONTH, admin); } });
 }
 export const FREE_MONTH = 300;
-/** Records the terms of a service with everything that is known about it filled in. The same rules apply as for any other source, so a second person confirms them. */
+/** Records the terms of a service with everything that is known about it filled in. The same rules apply as for any other source, so a reviewer confirms them. */
 export function agreeService(name, b, admin) {
   const c = service(name), next = new Date(Date.now() + 365 * 864e5).toISOString().slice(0, 10), old = one('SELECT source FROM data_sources WHERE connector=? ORDER BY source DESC LIMIT 1', c.key)?.source; if (b.read !== '1') wrong('Read the terms first, and tick the box.');
   return whole(() => { const t = saveTerms({ source: old || '', name: c.name, kind: c.kind, connector: c.key, link: c.terms.link, read_on: day(), valid_to: next, uses: c.terms.uses, use_email: c.terms.email, use_linkedin: 'no', keep_days: b.keep_days || c.terms.days || KEEP_DAYS, approval: b.approval }, admin); if (b.credits !== undefined && b.credits !== '') setLimit(t.source, b.credits, admin); return t; });
