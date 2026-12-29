@@ -15,7 +15,7 @@ import { sha } from './security.js';
 import { SITE_URL } from './env.js';
 import { canSend, canRead, ownRoutes } from './mail.js';
 import { letterProblem } from './sales-mail.js';
-import { copyBlocks, rules } from './approvals.js';
+import { copyBlocks } from './approvals.js';
 import { modeFor } from './outreach-gate.js';
 import { licences, licenceRuns } from './markets.js';
 import { connected, ipnReady, twoPerson } from './money.js';
@@ -112,8 +112,6 @@ export const STEPS = [
 
   // ---- Sales and marketing
   { key: 'ready-email', stage: 'sales', title: 'Have one email approved', why: 'Take a ready-made one, and let the second person approve it.', who: 'team', how: 'check', sales: true, url: '/admin/inbox/campaigns/ready', can: 'sales_manage', do: ['Choose the product, and add a ready-made plan.', 'The second person reads the words under Approved words, and presses Approve.'], done: () => copyBlocks().some((c) => c.state === 'approved' && !letterProblem(c.text)) },
-  { key: 'outreach-licence', stage: 'sales', title: 'Enter the licences for writing to people', why: 'Choose "Outreach" on the licence of each country where you want to write to people.', who: 'lawyer', how: 'record', sales: true, url: '/admin/licences', can: 'rules', do: ['Open the licence, tick Outreach if it allows that, and press Save.'], done: () => running('outreach') },
-  { key: 'outreach-rule', stage: 'sales', title: 'Write down what the lawyer allows', why: 'For which product, to whom, and in which countries.', who: 'lawyer', how: 'record', sales: true, url: '/admin/approvals', can: 'rules', do: ['One person records what the lawyer said.', 'A second person confirms it.'], done: () => rules().some((r) => r.effect === 'allow' && r.state === 'confirmed' && (!r.valid_to || r.valid_to >= today())) },
   { key: 'free-sources', stage: 'sales', title: 'Set up the free lead sources', why: 'Your team can then find companies and the email address of their office. No account and no key are needed.', who: 'team', how: 'check', url: '/admin/leads/services', can: 'rules', do: ['Read the rules of each source, tick the box, and press Set up.', 'A second person confirms them on the same page.'], done: () => { const l = freeSources(), n = l.filter((s) => s.agreed && s.limits?.credits > 0).length; return { done: n >= 3, note: `${n} of ${l.length} set up` }; } },
   { key: 'ai-cover', stage: 'sales', title: 'Let AI work by itself when people are away', why: 'AI then looks after the deals of whoever is away. A person still approves every sales email.', who: 'owner', how: 'check', url: '/admin/outreach', can: 'super', do: ['Switch on the AI sales team first.', 'Open Stop sending, and choose "AI-run" for the whole company.', 'Staff note when they are away under AI and the team.'], done: () => modeFor({ channel: 'email' }) === 'ai' },
   { key: 'lead-service', stage: 'sales', title: 'Connect Apollo or another paid lead service', why: 'It finds named people at companies. The free sources find companies only, so this one is a choice.', who: 'owner', how: 'check', url: '/admin/leads/services', can: 'sales_manage', do: ['Paste the key of the service.', 'Send the service the ready question, record its yes, and let a second person confirm it.', 'Set how much it may use in a month.'], done: () => leadServices().some((s) => s.key && s.agreed && s.limits?.credits > 0) },

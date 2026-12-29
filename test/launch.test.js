@@ -65,4 +65,13 @@ test('Go live stays closed until every needed step is done, and then opens', asy
   assert.equal(M.serviceOpen('loans', 'DE').allowed, false);
   assert.equal(M.serviceOpen('investments', 'IT').allowed, false);
 });
-test('the start page for sales uses the same steps', async () => { const p = (await boss.go('/admin/start')).text; assert.match(p, /Have one email approved/); assert.match(p, /Press Go live/); assert.equal(L.salesSteps().length, 7); });
+test('the retired outreach tasks are absent from both checklists', async () => {
+  assert.ok(!L.STEPS.some((step) => ['outreach-licence', 'outreach-rule'].includes(step.key)));
+  for (const url of ['/admin/launch', '/admin/launch?show=all', '/admin/start']) {
+    const page = await boss.go(url);
+    assert.equal(page.status, 200);
+    assert.doesNotMatch(page.text, /Enter the licences for writing to people|Write down what the lawyer allows|Show the licences on the website/);
+    if (url === '/admin/launch?show=all') assert.match(page.text, /Set up the free lead sources/);
+  }
+});
+test('the start page for sales uses the same steps', async () => { const p = (await boss.go('/admin/start')).text; assert.match(p, /Have one email approved/); assert.match(p, /Press Go live/); assert.equal(L.salesSteps().length, 5); });
