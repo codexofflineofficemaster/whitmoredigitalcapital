@@ -10,19 +10,17 @@
  *   print(): for 'word', the text or figures that were signed for. When they change, the step opens again.
  *   can: the permission that opens url. sign: who may sign ('super' if left out). sales: also needed before the first sales email.
  */
-import { all, one, run, now, setting, audit, block, blockRaw, plans } from './db.js';
+import { all, one, run, now, setting, audit, block, plans } from './db.js';
 import { sha } from './security.js';
 import { SITE_URL } from './env.js';
 import { canSend, canRead, ownRoutes } from './mail.js';
 import { letterProblem } from './sales-mail.js';
 import { copyBlocks, rules } from './approvals.js';
 import { modeFor } from './outreach-gate.js';
-import { licences, licenceRuns, excluded, COUNTRIES } from './markets.js';
-import { rulesFor } from './knowledge.js';
-import { DRAFTS } from './country-drafts.js';
+import { licences, licenceRuns } from './markets.js';
 import { connected, ipnReady, twoPerson } from './money.js';
 import { templates } from './documents.js';
-import { items, pageLive, shown } from './proof.js';
+import { items, pageLive } from './proof.js';
 import { UNFINISHED } from './opening.js';
 import { BLOCKS } from './defaults.js';
 import { gaps } from './identity.js';
@@ -47,7 +45,6 @@ const running = (service) => licences().some((l) => licenceRuns(l) && l.services
 const CUSTOMER = ['deposits', 'investments', 'loans'];
 /** Whether a service is still planned. Before the first licence nobody knows, so everything counts. */
 const wants = (...list) => list.some(running) || !CUSTOMER.some(running);
-const LEGAL_TEXTS = ['terms_body', 'privacy_body', 'cookies_body', 'risk_body', 'complaints_body', ...['disclosures', 'aml_policy', 'acceptable_use', 'electronic_documents', 'legal'].flatMap((k) => ['heading', 'intro', 'text'].map((x) => `page_${k}_${x}`))];
 const FIGURES = ['min_months', 'management_fee', 'loan_fee', 'loan_warn', 'loan_sale', 'loan_hours', 'crypto_fee', 'crypto_fee_usd', 'bank_fee', 'bank_fee_usd', 'convert_fee', 'network_costs', 'provider_cost'];
 const everyPlan = () => ['invest', 'fixed', 'loan'].flatMap((k) => plans(k));
 const gap = (title) => () => !!gaps().find(([, t]) => t === title)?.[0];
@@ -57,7 +54,6 @@ export const WHO = { owner: 'The owner', lawyer: 'Your lawyer', team: 'Someone o
 export const whoName = (who) => (who === 'lawyer' && setting('launch_lawyer')) || WHO[who];
 export const STAGES = {
   company: ['The company', 'Who you are. These facts appear on the website and in every agreement.'],
-  law: ['Licences and the lawyer', 'What the law asks for. Your lawyer does most of this part.'],
   money: ['Products and money', 'What you offer, what it costs, and how money comes in and goes out.'],
   people: ['The team', 'The people who check, approve and answer.'],
   safety: ['Safety and connections', 'Email, backups and protection. Most of these take a few minutes each.'],
@@ -79,16 +75,6 @@ export const STEPS = [
   { key: 'company-details', stage: 'company', title: 'Publish the company details', why: 'People look for the registration number before they trust you with money.', who: 'owner', must: true, how: 'record', url: '/admin/proof', can: 'proof', do: ['Open Compliance and proof pages, and choose Company details.', 'Fill in the name, the number and the country. The address is optional.', 'Press Publish.'], done: () => items('company').length > 0 && pageLive('/compliance') },
   { key: 'postal', stage: 'company', title: 'Enter the postal address', why: 'The law asks for it at the end of marketing emails. The website never shows it.', who: 'owner', must: true, how: 'record', sales: true, url: '/admin/settings', can: 'settings', do: ['Open Settings and find Company.', 'Write the postal address. A PO box is allowed in the United States.', 'Press Save.'], done: () => !!setting('postal_address') },
   { key: 'firms', stage: 'company', title: 'Name the custodian and the auditor', why: 'The website can say who holds the coins and who checks the accounts.', who: 'owner', how: 'record', url: '/admin/proof', can: 'proof', do: ['Choose Custodian, auditor and other firms.', 'Add each firm that has a signed contract with you, and press Publish.'], done: () => { const have = items('partner').map((x) => x.data.role); return share(['Custodian', 'Auditor'].filter((r) => have.includes(r)).length, 2, 'named'); } },
-
-  // ---- Licences and the lawyer
-  { key: 'licences', stage: 'law', title: 'Enter the licences', why: 'A service opens in a country only when its licence is here.', who: 'lawyer', must: true, how: 'record', url: '/admin/licences', can: 'rules', do: ['For each country, have ready: the regulator, the licence number, the services it covers, the dates, and the link to the entry in the public register.', 'Add them one by one, or fill in the spreadsheet on that page and upload it.', 'Countries without a licence stay closed. You can add them later.'], done: () => { const n = new Set(licences().filter((l) => licenceRuns(l) && l.services.some((s) => CUSTOMER.includes(s))).map((l) => l.country)).size; return { done: n > 0, note: n ? `${n} ${n === 1 ? 'country has' : 'countries have'} a licence for customers` : '' }; } },
-  { key: 'licences-real', stage: 'law', title: 'Compare every licence with the public register', why: 'The site cannot tell whether a licence is real. A person has to look it up.', who: 'lawyer', must: true, how: 'word', sign: 'rules', url: '/admin/licences', can: 'rules', do: ['Open the link to the register beside each licence.', 'Check the name of the company, the number, the services and the dates.', 'Correct what is different, then sign below. When a licence changes, this step opens again.'], ready: () => (licences().some((l) => licenceRuns(l)) ? '' : 'Enter the licences first.'), print: () => licences().filter((l) => l.state === 'active').map((l) => [l.id, l.country, l.number]).sort((a, b) => a[0] - b[0]) },
-  { key: 'licences-shown', stage: 'law', title: 'Show the licences on the website', why: 'Until then, the website tells every visitor that no licence has been published.', who: 'owner', how: 'record', url: '/admin/proof', can: 'proof', do: ['Open Compliance and proof pages, and choose Licences and registrations.', 'Choose the licence, and write what it allows and what it does not.', 'Press Publish. The home page, the help page and the country pages change by themselves.'], ready: () => (licences().some((l) => licenceRuns(l)) ? '' : 'Enter the licences first.'), done: () => pageLive('/compliance') && shown('licence').length > 0 },
-  { key: 'closed-countries', stage: 'law', title: 'Check where people may open an account', why: 'Some countries ban these services, and nobody there should be able to join.', who: 'lawyer', must: true, how: 'word', sign: 'rules', url: '/admin/countries', can: 'rules', do: ['Read the list of countries that are banned or closed for new accounts.', 'Add or lift a ban under Banned countries, if the law says something else.', 'Sign below. When the list changes, this step opens again.'], print: () => [COUNTRIES.filter(excluded).sort(), setting('countries_off').split(',').filter(Boolean).sort()] },
-  { key: 'legal-pages', stage: 'law', title: 'Have the legal pages read by a lawyer', why: 'The terms, the privacy notice and the other legal pages are drafts until a lawyer has read them.', who: 'lawyer', must: true, how: 'word', sign: 'rules', url: '/admin/pages', can: 'content', do: ['Give the lawyer these pages: terms, privacy, cookies, risk, disclosures, complaints, money laundering policy, acceptable use, electronic documents and legal information.', 'Ask also whether you have to register with a data protection authority.', 'Put the corrections in under Pages, and set the date of the legal pages under Settings.', 'Sign below. When the words change, this step opens again.'], print: () => LEGAL_TEXTS.map(blockRaw) },
-  { key: 'agreements', stage: 'law', title: 'Have the customer agreements read by a lawyer', why: 'Customers sign these. Each new version has to be read again.', who: 'lawyer', must: true, how: 'record', url: '/admin/documents/templates', can: 'documents', do: ['Open each document and give its wording to the lawyer.', 'Ask for three things that are not in them: which law and courts apply, who legally owns pledged crypto during a loan, and whether it may be lent to others.', 'Change what the lawyer asks for.', 'Write the name of the lawyer under Legal check.'], done: () => { const l = templates().filter((t) => t.active); return share(l.filter((t) => t.lawyer).length, l.length, 'read'); } },
-  { key: 'aml-officer', stage: 'law', title: 'Appoint the person responsible for money laundering rules', why: 'Someone has to decide about suspicious payments and report them.', who: 'lawyer', must: true, how: 'word', sign: 'rules', url: '/admin/compliance', can: 'kyc_review', do: ['Ask the lawyer what each licence says about this role.', 'Appoint the person in writing.', 'Sign below, with where the letter is kept.'] },
-  { key: 'country-pages', stage: 'law', title: 'Review the country pages that are still drafts', why: 'A country has a page on the website only once somebody has checked its rules.', who: 'lawyer', how: 'record', url: '/admin/countries', can: 'content', do: ['Open a country that is marked Draft, and read its sources.', 'Correct the text and press Save. That puts it on the website.'], done: () => { const l = COUNTRIES.filter((c) => DRAFTS[c]); return share(l.filter((c) => rulesFor(c)).length, l.length, 'reviewed'); } },
 
   // ---- Products and money
   { key: 'returns', stage: 'money', title: 'Enter the return of every fixed term', why: 'A fixed term cannot be offered without a rate. The other plans have no rate on purpose: their return is the result that you publish after each month.', who: 'owner', must: () => wants('investments'), how: 'record', url: '/admin/plans', can: 'plans', do: ['Open Plans and loans, and find Fixed terms.', 'Fill in the rate in % a year, or set the term to not shown.', 'Press Save.'], done: () => { const l = plans('fixed'); return l.length ? share(l.filter((p) => Number(p.rate) > 0).length, l.length, 'have a rate') : { done: plans('invest').length > 0, note: 'No fixed term is shown' }; } },

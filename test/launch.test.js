@@ -2,7 +2,7 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { start, licence } from './sales-helper.js';
-const t = await start('launch', { gate: true }), { run, now, setSetting, one } = t, L = await import('../src/launch.js'), G = await import('../src/go-live.js'), M = await import('../src/markets.js'), D = await import('../src/documents.js');
+const t = await start('launch', { gate: true }), { run, now, setSetting, one } = t, L = await import('../src/launch.js'), G = await import('../src/go-live.js'), M = await import('../src/markets.js');
 const boss = t.staff('Bea', [], 'super'), ruth = t.staff('Ruth', ['rules'], 'compliance'), sam = t.staff('Sam', ['sales'], 'sales'), wendy = t.staff('Wendy', ['content', 'ads'], 'marketing');
 after(t.stop);
 const at = (key) => L.look(L.STEPS.find((s) => s.key === key)), day = now().slice(0, 10), signing = (key, o = {}) => ({ do: 'sign', person: 'Dana Example, lawyer', proof: 'Letter of 3 May, in the safe', day, sure: '1', seen: L.seen(L.STEPS.find((s) => s.key === key)), ...o });
@@ -14,32 +14,41 @@ test('every step is complete, and its page opens', async () => {
   run("UPDATE admins SET perms='[]' WHERE id=?", boss.id);
 });
 test('people see the list only when they work on it, and links only to pages they may open', async () => {
-  assert.equal((await sam.go('/admin/launch')).status, 403); assert.equal((await sam.go('/admin/launch/legal-pages', signing('legal-pages'))).status, 403);
+  assert.equal((await sam.go('/admin/launch')).status, 403); assert.equal((await sam.go('/admin/launch/figures', signing('figures'))).status, 403);
   for (const p of [boss, ruth, wendy]) { const r = await p.go('/admin/launch?show=all'); assert.equal(r.status, 200); for (const u of new Set([...r.text.matchAll(/class="btn small[^"]*" href="(\/admin[^"#]*)/g)].map((x) => x[1]))) assert.equal((await p.go(u)).status, 200, `${p.name} ${u}`); }
   assert.match((await boss.go('/admin')).text, /needed steps are done/); assert.doesNotMatch((await sam.go('/admin')).text, /needed steps are done/);
+});
+test('the retired licence and lawyer section is absent from the checklist and launch requirements', async () => {
+  const removed = ['licences', 'licences-real', 'licences-shown', 'closed-countries', 'legal-pages', 'agreements', 'aml-officer', 'country-pages'];
+  assert.equal(Object.hasOwn(L.STAGES, 'law'), false);
+  assert.equal(L.list().some((step) => removed.includes(step.key)), false);
+  for (const url of ['/admin/launch', '/admin/launch?show=all']) {
+    const page = await boss.go(url);
+    assert.equal(page.status, 200);
+    assert.doesNotMatch(page.text, /Licences and the lawyer/);
+    for (const key of removed) assert.ok(!page.text.includes(`id="${key}"`), key);
+  }
+  assert.equal((await boss.go('/admin/launch/legal-pages', { do: 'sign' })).status, 404);
 });
 test('a step follows its own record, and says that a person entered it', async () => {
   assert.equal(at('legal-name').done, false); setSetting('legal_name', 'Sample Holdings'); assert.equal(at('legal-name').done, true);
   const p = (await boss.go('/admin/launch?show=all')).text; assert.match(p, /Filled in\. The site cannot tell whether it is right/);
   assert.doesNotMatch((await boss.go('/admin/launch')).text, /id="legal-name"/, 'the short list leaves out what is done');
   setSetting('smtp_host', 'mail.example.test'); setSetting('smtp_from', 'a@example.test'); assert.equal(at('email').done, false, 'set up is not the same as working'); well('mail'); assert.equal(at('email').done, true);
-  const docs = D.templates().filter((x) => x.active); assert.equal(at('agreements').done, false); for (const d of docs) D.markChecked(boss, d.slug, d.version, 'Dana Example'); assert.equal(at('agreements').done, true);
-  D.publishVersion(boss, docs[0].slug, { title: docs[0].title, body: `${docs[0].body}\n\nOne more line.`, version: docs[0].version }); assert.equal(at('agreements').done, false, 'a new version has to be read again');
-  D.markChecked(boss, docs[0].slug, docs[0].version + 1, 'Dana Example');
 });
-test('someone signs for work done elsewhere, and it opens again when the words change', async () => {
-  const url = '/admin/launch/legal-pages'; assert.equal((await wendy.go(url, signing('legal-pages'))).status, 403); assert.equal(at('legal-pages').done, false);
-  for (const o of [{ person: '' }, { proof: 'x' }, { day: '2999-01-01' }, { day: 'soon' }, { sure: '' }]) assert.equal((await ruth.go(url, signing('legal-pages', o))).status, 400, JSON.stringify(o));
-  assert.match((await ruth.go(url, signing('legal-pages', { sure: '' }))).text, /Letter of 3 May/, 'nothing has to be typed twice');
-  assert.equal((await ruth.go(url, signing('legal-pages'))).status, 303); assert.equal(at('legal-pages').done, true);
-  const p = (await boss.go('/admin/launch?show=all')).text; assert.match(p, /Signed by Ruth\. Done by Dana Example, lawyer/); assert.match(p.split('id="legal-pages"')[1].split('</summary>')[0], /^(?!.*Checked by the site)/s);
-  const old = signing('legal-pages'); run("INSERT INTO blocks VALUES('terms_body','New terms')"); assert.equal(at('legal-pages').done, false); assert.equal(at('legal-pages').again, true); assert.equal((await ruth.go(url, old)).status, 409, 'they had read the old words');
-  assert.equal((await ruth.go(url, signing('legal-pages'))).status, 303); assert.equal((await ruth.go(url, { do: 'undo' })).status, 303); assert.equal(at('legal-pages').done, false); assert.throws(() => run('DELETE FROM launch_signs'), /immutable/);
-  assert.equal((await boss.go('/admin/launch/legal-name', signing('legal-pages'))).status, 400, 'nobody can sign for what the site reads itself'); assert.equal((await boss.go('/admin/launch/nothing', { do: 'undo' })).status, 404);
+test('someone signs for work done elsewhere, and it opens again when the figures change', async () => {
+  const url = '/admin/launch/figures'; assert.equal((await wendy.go(url, signing('figures'))).status, 403); assert.equal(at('figures').done, false);
+  for (const o of [{ person: '' }, { proof: 'x' }, { day: '2999-01-01' }, { day: 'soon' }, { sure: '' }]) assert.equal((await boss.go(url, signing('figures', o))).status, 400, JSON.stringify(o));
+  assert.match((await boss.go(url, signing('figures', { sure: '' }))).text, /Letter of 3 May/, 'nothing has to be typed twice');
+  assert.equal((await boss.go(url, signing('figures'))).status, 303); assert.equal(at('figures').done, true);
+  const p = (await boss.go('/admin/launch?show=all')).text; assert.match(p, /Signed by Bea\. Done by Dana Example, lawyer/); assert.match(p.split('id="figures"')[1].split('</summary>')[0], /^(?!.*Checked by the site)/s);
+  const old = signing('figures'); setSetting('loan_fee', '3.125'); assert.equal(at('figures').done, false); assert.equal(at('figures').again, true); assert.equal((await boss.go(url, old)).status, 409, 'they had read the old figures');
+  assert.equal((await boss.go(url, signing('figures'))).status, 303); assert.equal((await boss.go(url, { do: 'undo' })).status, 303); assert.equal(at('figures').done, false); assert.throws(() => run('DELETE FROM launch_signs'), /immutable/);
+  assert.equal((await boss.go('/admin/launch/legal-name', signing('figures'))).status, 400, 'nobody can sign for what the site reads itself'); assert.equal((await boss.go('/admin/launch/nothing', { do: 'undo' })).status, 404);
 });
 test('a service that nobody has a licence for asks for nothing', () => {
   assert.equal(at('loan-rates').must, true); M.recordLicence(M.readLicence(licence('DE', ['investments'])).value, ruth);
-  assert.equal(at('loan-rates').must, false); assert.equal(at('payments').must, false); assert.equal(at('returns').must, true); assert.equal(at('licences').done, true); assert.equal(at('licences-real').done, false);
+  assert.equal(at('loan-rates').must, false); assert.equal(at('payments').must, false); assert.equal(at('returns').must, true);
 });
 test('Go live stays closed until every needed step is done, and then opens', async () => {
   const code = () => G.seen(G.preview()); assert.throws(() => G.goLive(boss, code()), /not finished yet/);
@@ -51,7 +60,9 @@ test('Go live stays closed until every needed step is done, and then opens', asy
   for (const s of L.STEPS.filter((x) => x.how === 'word' && x.must)) if (at(s.key).must && !at(s.key).done) assert.equal((await boss.go(`/admin/launch/${s.key}`, signing(s.key))).status, 303, s.key);
   assert.deepEqual(L.left().map((s) => s.key), []); assert.match((await boss.go('/admin/launch')).text, /Everything needed is done/); assert.match((await boss.go('/admin/go-live?confirm=1')).text, /Confirm and go live/);
   assert.equal((await boss.go('/admin/go-live', { do: 'live', sure: '1', seen: code() })).status, 303); assert.equal(M.serviceOpen('investments', 'DE').allowed, true); assert.doesNotMatch((await boss.go('/admin')).text, /needed steps are done/);
-  M.recordLicence(M.readLicence(licence('FR', ['investments'])).value, ruth); assert.equal(at('licences-real').done, false, 'a new licence has to be looked up'); G.goLive(boss, code()); assert.equal(M.serviceOpen('investments', 'FR').allowed, true, 'what is open can be brought up to date');
-  G.closeAll(boss); assert.throws(() => G.goLive(boss, code()), /Compare every licence/);
+  M.recordLicence(M.readLicence(licence('FR', ['investments'])).value, ruth); G.goLive(boss, code()); assert.equal(M.serviceOpen('investments', 'FR').allowed, true, 'what is open can be brought up to date');
+  G.closeAll(boss); assert.deepEqual(G.stepsLeft(), []); G.goLive(boss, code());
+  assert.equal(M.serviceOpen('loans', 'DE').allowed, false);
+  assert.equal(M.serviceOpen('investments', 'IT').allowed, false);
 });
 test('the start page for sales uses the same steps', async () => { const p = (await boss.go('/admin/start')).text; assert.match(p, /Have one email approved/); assert.match(p, /Press Go live/); assert.equal(L.salesSteps().length, 7); });
